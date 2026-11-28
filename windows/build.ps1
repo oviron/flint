@@ -25,7 +25,7 @@ Push-Location $root
 try {
     if (-not $Version) {
         # Windows PowerShell turns git's complaint about no tag into an error.
-        try { $Version = (git describe --tags --match 'v[0-9]*' 2>$null) -replace '^v', '' } catch { $Version = '' }
+        try { $Version = (git describe --tags --match 'v[0-9]*' 2>$null) -replace '^.*v(?=[0-9])', '' } catch { $Version = '' }
         if (-not $Version) { $Version = '0.0.0-dev' }
     }
     $short = ($Version -split '[-+]')[0]

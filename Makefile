@@ -3,7 +3,7 @@
 # The version comes from the last v* tag: v0.2.0 builds 0.2.0, a commit after it
 # 0.2.0-3-gabc1234. The bundle takes the numbers only, and its build number is
 # the count of commits, so each build is newer than the one before.
-VERSION ?= $(shell git describe --tags --match 'v[0-9]*' 2>/dev/null | sed 's/^v//')
+VERSION ?= $(shell git describe --tags --match 'v[0-9]*' 2>/dev/null | sed -E 's/^.*v([0-9])/\1/')
 ifeq ($(VERSION),)
 VERSION := 0.0.0-dev
 endif
