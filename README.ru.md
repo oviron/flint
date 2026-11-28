@@ -167,9 +167,27 @@ make sign-release TAG=v0.1.0
 
 </details>
 
-## Android-версия
+## Экосистема Flint
 
-- **[Flint для Android](https://github.com/oviron/flint-android/blob/main/README.ru.md)** — Android-клиент на том же ядре mihomo через прямой JNI.
+Flint устроен как набор небольших независимых репозиториев. Приложения и Android JNI-библиотека — самостоятельные проекты, а форки `mihomo` и `utls` — **временные наборы патчей**, которые существуют только пока апстрим отстаёт по конкретным актуальным фичам (свежие TLS-отпечатки браузеров и совместимость с Xray-core 26.11.9); по мере принятия изменений в апстриме патчи убираются.
+
+```mermaid
+flowchart LR
+  FD["<b>oviron/flint</b><br/>macOS · Windows"] --> MH
+  FA["<b>oviron/flint-android</b><br/>Android-клиент"] --> LM["<b>oviron/libmihomo-android</b><br/>Android JNI .aar"]
+  LM -. "стабильные: апстрим" .-> UP["MetaCubeX/mihomo"]
+  LM -. "сборки compat/full" .-> MH["<b>oviron/mihomo</b><br/>временные патчи"]
+  MH --> UT["<b>oviron/utls</b><br/>временные патчи"]
+  MH -. "ребейз на теги" .-> UP
+```
+
+| Репозиторий | Роль | Статус |
+| :--- | :--- | :--- |
+| **[oviron/flint](https://github.com/oviron/flint/blob/main/README.ru.md)** | Нативный десктопный клиент (macOS AppKit, Windows WPF) | Самостоятельный продукт |
+| **[oviron/flint-android](https://github.com/oviron/flint-android/blob/main/README.ru.md)** | Android-клиент (Flutter + Kotlin Material 3) | Самостоятельный продукт |
+| **[oviron/libmihomo-android](https://github.com/oviron/libmihomo-android/blob/main/README.ru.md)** | Отдельная Android JNI-библиотека `.aar` поверх mihomo | Самостоятельная библиотека |
+| **[oviron/mihomo](https://github.com/oviron/mihomo/blob/compat/README.ru.md)** | Слои патчей поверх `MetaCubeX/mihomo` (`utls` / `compat` / `full`) | Временный форк до апстрима |
+| **[oviron/utls](https://github.com/oviron/utls/blob/oviron/README.ru.md)** | Firefox 158, Chrome 155, фикс P-256 key share и zstd CVE | Временный форк до апстрима |
 
 ## Лицензия и благодарности
 

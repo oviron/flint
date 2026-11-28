@@ -167,9 +167,27 @@ make sign-release TAG=v0.1.0
 
 </details>
 
-## Companion App
+## Flint Ecosystem
 
-- **[Flint for Android](https://github.com/oviron/flint-android)** — Android client using the same mihomo core via direct JNI.
+Flint is a small set of focused repositories. The apps and Android JNI bridge are standalone projects; the `mihomo` and `utls` forks are **temporary patchsets** maintained only while upstream catches up on specific features (current browser TLS fingerprints and Xray-core 26.11.9 interoperability), and their patches are dropped as upstream merges them.
+
+```mermaid
+flowchart LR
+  FD["<b>oviron/flint</b><br/>macOS · Windows"] --> MH
+  FA["<b>oviron/flint-android</b><br/>Android app"] --> LM["<b>oviron/libmihomo-android</b><br/>Android JNI .aar"]
+  LM -. "stable: upstream" .-> UP["MetaCubeX/mihomo"]
+  LM -. "compat/full builds" .-> MH["<b>oviron/mihomo</b><br/>temporary patchset"]
+  MH --> UT["<b>oviron/utls</b><br/>temporary patchset"]
+  MH -. "rebased onto" .-> UP
+```
+
+| Repository | Role | Lifecycle |
+| :--- | :--- | :--- |
+| **[oviron/flint](https://github.com/oviron/flint)** | Native desktop client (macOS AppKit, Windows WPF) | Standalone app |
+| **[oviron/flint-android](https://github.com/oviron/flint-android)** | Android client (Flutter + Kotlin Material 3) | Standalone app |
+| **[oviron/libmihomo-android](https://github.com/oviron/libmihomo-android)** | Standalone Android JNI `.aar` library wrapping mihomo | Standalone library |
+| **[oviron/mihomo](https://github.com/oviron/mihomo)** | Layered patchset on `MetaCubeX/mihomo` (`utls` / `compat` / `full`) | Temporary upstream bridge |
+| **[oviron/utls](https://github.com/oviron/utls)** | Firefox 158, Chrome 155, P-256 key-share & zstd CVE fixes | Temporary upstream bridge |
 
 ## License & Acknowledgements
 
