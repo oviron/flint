@@ -1,169 +1,179 @@
+<div align="center">
+
+<img src="assets/icon-1024.png" alt="Flint" width="128" height="128">
+
 # Flint
 
-A native desktop proxy client for macOS and Windows, built around the
-[mihomo](https://github.com/MetaCubeX/mihomo) core. Each system gets its own
-native app: AppKit on macOS, WPF on Windows. The two look and behave the
-same and share one Go engine underneath.
+**Native desktop proxy client for macOS and Windows, built on the mihomo core.**
 
-Flint runs the `compat` layer of [oviron/mihomo](https://github.com/oviron/mihomo),
-the same core used by the Android app [oviron/flint-android](https://github.com/oviron/flint-android).
+**English** · [Русский](README.ru.md)
 
-Status: early, used daily by its author. Linux is planned.
+<p>
+  <a href="https://github.com/oviron/flint/releases/latest"><img src="https://img.shields.io/github/v/release/oviron/flint?style=flat-square&color=FF6B00&logo=github" alt="Latest Release"></a>
+  <a href="https://github.com/oviron/flint/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/oviron/flint/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status"></a>
+  <a href="https://github.com/oviron/flint/releases/latest"><img src="https://img.shields.io/badge/platforms-macOS%2015%2B%20%7C%20Windows%2010%2B-162B3D?style=flat-square" alt="Platforms"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/oviron/flint?style=flat-square&color=2B6CB0" alt="GPL-3.0 License"></a>
+</p>
 
-## What it does
+<p>
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#updates--verification">Verification</a> ·
+  <a href="#how-it-runs">Architecture</a> ·
+  <a href="#building-from-source">Build</a> ·
+  <a href="https://github.com/oviron/flint-android">Android App</a>
+</p>
 
-- Imports servers from share links (VLESS, Hysteria2, TUIC, Trojan, Shadowsocks,
-  VMess), base64 subscriptions, Xray JSON, Clash configs and Throne entries.
-  An entry with a field the importer does not understand is refused with the
-  field named, never imported with the setting silently dropped.
-- Keeps subscriptions up to date, measures servers, and shows where each one lets
-  traffic out.
-- Routes by policy: everything through the server, local network direct, or a
-  policy of your own in mihomo's rule syntax.
-- Three modes:
-  - **Port only** (the default): a local HTTP/SOCKS port, nothing else changes.
-  - **System proxy**: the port, with the system proxy pointed at it.
-  - **TUN**: all traffic of the computer, with an optional guard that lets
-    nothing leave past the tunnel, also when the core dies.
-- Lives in the menu bar or the notification area, with a global shortcut and
-  start at login. English and Russian.
+<br>
 
-## Installing
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/macos-servers-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/macos-servers-light.png">
+  <img src="docs/screenshots/macos-servers-dark.png" alt="Flint — Servers view on macOS" width="840">
+</picture>
 
-Download the files from the
-[latest release](https://github.com/oviron/flint/releases/latest).
+</div>
 
-**macOS** 15 or later, Apple silicon: open `Flint-<version>-macos-arm64.dmg`
-and drag Flint to Applications. The app is not signed by Apple yet, so the
-first start is refused. Open it once, then go to System Settings, Privacy &
-Security, and click Open Anyway. Or, in Terminal:
+---
 
-```sh
-xattr -dr com.apple.quarantine /Applications/Flint.app
-```
+Flint pairs a single shared Go engine with a genuine native window on each OS — **AppKit** on macOS and **WPF** (.NET Framework 4.8) on Windows. No Electron, no embedded browser, no bundled runtime. Closing the window releases its memory while Flint stays quietly in the menu bar or notification area.
 
-**Windows** 10 2004 or later, x64 or Arm64: run
-`Flint-<version>-windows-<arch>-setup.exe`. It installs for the current user
-and needs no administrator rights. The files are not signed by Microsoft yet,
-so SmartScreen may stop the first start: click More info, then Run anyway.
+Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.com/oviron/mihomo) — the same core available in the companion Android app, [oviron/flint-android](https://github.com/oviron/flint-android). Linux support is planned.
 
-**Portable, Windows**: unpack `Flint-<version>-windows-<arch>-portable.zip`
-anywhere, a USB stick included, and run `Flint.exe`. A file named `portable`
-beside it keeps the servers and settings in the `data` folder next to it, so
-the folder can be carried to another computer. That folder holds the keys of
-your servers: keep it where others cannot read it. TUN works as in the
-installed app: the first time it is turned on, on each computer, the system
-asks for an administrator and installs the helper. One Flint runs at a
-time: while the installed app runs, a portable copy says so and does not start,
-and the other way round.
+## Features
 
-The helper stays on the computer when the app is gone. To remove it, open
-Settings, System helper, and click Remove, with the connection off; do this
-before you remove the app or leave a computer with a portable copy. From the
-command line:
+- **Strict, lossless import:** accepts share links (`VLESS`, `Hysteria2`, `TUIC`, `Trojan`, `Shadowsocks`, `VMess`), base64 subscriptions, Xray JSON, Clash YAML, Throne entries, and QR codes. If an entry contains a field Flint does not understand, it refuses that entry and names the field instead of silently connecting with a dropped setting.
+- **Three connection modes:**
+  - **Port Only** *(default)* — local HTTP/SOCKS5 mixed port (`127.0.0.1:7890`), leaving OS settings untouched.
+  - **System Proxy** — local port plus OS proxy settings pointed at it, restored automatically on disconnect.
+  - **TUN** — whole-host tunnel with an optional kill-switch guard (`pf` on macOS, WFP on Windows) that blocks leaks including IPv6, even if the core crashes.
+- **Routing policies & visual editor:** switch between built-in policies (*Russia direct*, *Local addresses direct*, *Everything through the server*) or write your own using domain lists, GeoSite/GeoIP rule sets, and raw mihomo rules.
+- **Real latency & exit inspection:** measures warm-connection response times, detects each server's actual exit country and IP, tracks live upload/download throughput, and lets you inspect or close individual connections.
+- **Subscriptions & backups:** scheduled subscription updates with traffic quota display (`Subscription-Userinfo`), plus encrypted-permission (`0600`) full JSON backups.
+- **Built for daily desktop use:** menu bar / tray popover, global connect shortcut, launch at login, optional LAN sharing with Basic/SOCKS5 authentication, English & Russian UI, and an optional **Captain Flint** pirate icon in Settings.
 
-```sh
-sudo /Applications/Flint.app/Contents/MacOS/flintctl helper uninstall
-```
+## Screenshots
 
-On Windows, in PowerShell as administrator, from the app's folder:
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/macos-routing-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/macos-routing-light.png">
+        <img src="docs/screenshots/macos-routing-dark.png" alt="Routing policies" width="420">
+      </picture>
+      <br><sub><b>Routing policies</b> — built-in & custom split tunneling</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/macos-connections-dark.png" alt="Live connections" width="420">
+      <br><sub><b>Live connections</b> — inspect rules, traffic & close sessions</sub>
+    </td>
+  </tr>
+</table>
+</div>
 
-```powershell
-.\flintctl.exe helper uninstall
-```
+## Install
 
-### Updates
+Download the latest build from [GitHub Releases](https://github.com/oviron/flint/releases/latest).
 
-Flint looks for a newer release on GitHub once a day; Settings turns that
-off and checks by hand. The app in Applications and the installed Windows copy
-update themselves: the new version is downloaded, checked, and put in place,
-and Flint restarts. A portable copy, or an app run from elsewhere, opens the
-release page instead. Updating to a version with a newer helper asks for the
-administrator the next time TUN is turned on.
+| Platform | Artifact | Requirements & Notes |
+| :--- | :--- | :--- |
+| **macOS** *(Apple Silicon)* | `Flint-<version>-macos-arm64.dmg` / `.zip` | macOS 15+. Drag `Flint.app` to Applications. |
+| **Windows** *(Installer)* | `Flint-<version>-windows-<x64\|arm64>-setup.exe` | Windows 10 2004+. Per-user install, no admin rights required. |
+| **Windows** *(Portable)* | `Flint-<version>-windows-<x64\|arm64>-portable.zip` | Unpack anywhere; keeps state in `data\` next to `Flint.exe`. |
 
-The app installs a file only when `SHA256SUMS.sig`, an Ed25519 signature of
-the sums made with the project's key, checks against the key built into it,
-and the file's sum is the one the signed sums give.
+<details>
+<summary><b>First launch on macOS & Windows (unsigned builds)</b></summary>
 
-### Checking a download
+- **macOS:** Flint is not notarized by Apple yet. On first launch, open it once, then go to **System Settings → Privacy & Security → Open Anyway**, or strip the quarantine attribute:
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Flint.app
+  ```
+- **Windows:** SmartScreen may warn on first run because the binaries are not Authenticode-signed yet. Click **More info → Run anyway**.
 
-Every release lists the SHA-256 sum of each file in `SHA256SUMS`, and GitHub
-keeps a build provenance attestation of each: a signed record of the workflow
-and the commit it was built from.
+</details>
+
+<details>
+<summary><b>Portable mode & removing the TUN helper</b></summary>
+
+- **Portable (Windows):** A file named `portable` beside `Flint.exe` stores servers and settings in a `data\` folder next to the program so it can live on a USB drive. That folder holds your server keys — keep it private. Only one Flint instance runs at a time.
+- **Removing the TUN helper:** If you enabled TUN mode, Flint installed a small privileged helper that remains on the system after removing the app. Before deleting Flint (or leaving a shared computer with a portable copy), disconnect and go to **Settings → System helper → Remove**, or run:
+  ```sh
+  # macOS
+  sudo /Applications/Flint.app/Contents/MacOS/flintctl helper uninstall
+  ```
+  ```powershell
+  # Windows (PowerShell as Administrator, from the app folder)
+  .\flintctl.exe helper uninstall
+  ```
+
+</details>
+
+## Updates & Verification
+
+Flint checks GitHub Releases once a day (configurable in Settings). Installed macOS and Windows copies download, verify, and apply updates automatically; portable copies open the release page.
+
+An update is only offered and installed if:
+1. `SHA256SUMS.sig` verifies against the project's **Ed25519** public key compiled into Flint.
+2. The downloaded archive matches the SHA-256 digest in the signed `SHA256SUMS`.
+
+Every release also publishes GitHub **SLSA build provenance attestations** tying each file to the exact workflow run and tag:
 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing
 gh attestation verify Flint-<version>-macos-arm64.dmg -R oviron/flint
 ```
 
-When a release also carries `SHA256SUMS.asc`, the sums are signed with the key
-`1139 C91B 6525 883E 6783 DCF0 4A94 DA48 8A4C 5033`:
+When `SHA256SUMS.asc` is present, it is signed with GPG key `1139 C91B 6525 883E 6783 DCF0 4A94 DA48 8A4C 5033`:
 
 ```sh
 gpg --verify SHA256SUMS.asc SHA256SUMS
 ```
 
-## How it runs
+## How It Runs
 
-The app runs the port and the system proxy itself: the core is a child process
-of the app, running as you, and quitting the app turns the connection off. Only
-TUN needs administrator rights. The first time you pick TUN, the app installs a
-small privileged helper (a launchd daemon on macOS, a service on Windows) through
-the system's prompt. The helper accepts only servers and rules the app's own
-checks produce, and builds the core's config itself.
+- **Least privilege by default:** *Port Only* and *System Proxy* run the mihomo core as an unprivileged child process owned by your user. Quitting Flint stops the core immediately.
+- **On-demand TUN helper:** Only *TUN* mode requires administrator rights. The first time you select TUN, Flint prompts to install a minimal privileged helper (`launchd` daemon on macOS, Windows Service on Windows). The helper never accepts raw mihomo YAML from the unprivileged UI — it validates typed server and rule structures and compiles the core config itself.
+- **CLI included:** `flintctl` drives server import, listing, selection, policies, latency checks, and TUN control from the terminal. Run `flintctl` with no arguments for usage.
 
-On macOS the window and the menu bar item are one process that links the engine
-as a library. On Windows `Flint.exe` holds the engine and the tray icon, and
-the window is a separate process that exists only while it is open. It runs on
-the .NET Framework that Windows carries, so it brings no runtime of its own.
+## Building from Source
 
-## Building
+<details>
+<summary><b>Build instructions (macOS, Windows, releasing)</b></summary>
 
-macOS, with Go and the Command Line Tools:
+**macOS** (Go + Xcode Command Line Tools):
 
 ```sh
 make check   # gofmt, go vet, go test
-make app     # dist/Flint.app, ad hoc signed
+make app     # builds ad-hoc signed dist/Flint.app
 ```
 
-The version comes from the last `v*` git tag.
-
-Windows, with Go and the .NET SDK:
+**Windows** (Go + .NET SDK):
 
 ```powershell
-windows\build.ps1   # everything into dist\windows\Flint
+windows\build.ps1   # builds everything into dist\windows\Flint
 ```
 
-`flintctl` is the command line: import, list, select, policies, and the
-tunnel. Run it without arguments for the full list.
+See [AGENTS.md](AGENTS.md) for repository layout, architecture invariants, and CI checks.
 
-`AGENTS.md` describes the layout, the constraints and the checks in more detail.
-
-## Releasing
-
-Add the release's section to `CHANGELOG.md`, then tag the commit:
+**Releasing:** add the version notes to [CHANGELOG.md](CHANGELOG.md), tag `vX.Y.Z`, push the tag so `release.yml` builds and attests all artifacts, then verify provenance and sign `SHA256SUMS` from the maintainer's Mac:
 
 ```sh
 git tag -a v0.1.0 -m v0.1.0 && git push origin v0.1.0
-```
-
-The release workflow builds both systems, writes the sums and the
-attestations, and publishes the release with the notes from the changelog. A
-version with a hyphen, such as `v0.1.0-rc.1`, is published as a pre-release.
-
-Then sign the sums on the Mac that holds the signing key in its keychain: the
-apps offer a release only once it is signed. The sums are signed only after
-`gh attestation verify` confirms the release workflow made them from the tag.
-
-```sh
 make sign-release TAG=v0.1.0
 ```
 
-## License
+</details>
 
-GPL-3.0, as mihomo. See [LICENSE](LICENSE).
+## Companion App
 
-## Acknowledgements
+- **[Flint for Android](https://github.com/oviron/flint-android)** — Android client using the same mihomo core via direct JNI.
+
+## License & Acknowledgements
+
+Released under the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
 
 - [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) — proxy core (GPL-3.0).
 - [WireGuard for Windows](https://git.zx2c4.com/wireguard-windows) — WFP firewall filter plumbing in `internal/wfp` (MIT).
