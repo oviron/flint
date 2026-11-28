@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/helper"
+	"github.com/oviron/flint/internal/helper"
 )
 
 // isolated gives the engine its own store and no helper to reach.
 func isolated(t *testing.T) {
 	t.Helper()
-	t.Setenv("FLCLASH_HOME", t.TempDir())
+	t.Setenv("FLINT_HOME", t.TempDir())
 	if runtime.GOOS == "windows" {
-		t.Setenv("FLCLASH_HELPER_SOCK", fmt.Sprintf(`\\.\pipe\flclash-test-none-%d`, time.Now().UnixNano()))
+		t.Setenv("FLINT_HELPER_SOCK", fmt.Sprintf(`\\.\pipe\flint-test-none-%d`, time.Now().UnixNano()))
 		return
 	}
 	dir, err := os.MkdirTemp("", "fl")
@@ -25,7 +25,7 @@ func isolated(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	t.Setenv("FLCLASH_HELPER_SOCK", filepath.Join(dir, "none.sock"))
+	t.Setenv("FLINT_HELPER_SOCK", filepath.Join(dir, "none.sock"))
 }
 
 func handle(t *testing.T, req Request) Reply {

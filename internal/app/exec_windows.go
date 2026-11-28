@@ -8,7 +8,7 @@ import (
 )
 
 // CoreName is the file name of the core binary.
-const CoreName = "flclash-core.exe"
+const CoreName = "flint-core.exe"
 
 // hide keeps the core from flashing a console window over the app.
 func hide(cmd *exec.Cmd) {

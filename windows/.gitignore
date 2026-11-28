@@ -1,5 +1,6 @@
 bin/
 obj/
 *.user
-# Made by build.ps1 from assets/icon-1024.png.
-/FlClash.ico
+# Made by build.ps1 from assets/icon-1024.png and assets/icon-pirate-1024.png.
+/Flint.ico
+/FlintPirate.ico

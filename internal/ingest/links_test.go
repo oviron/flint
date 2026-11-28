@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/say"
 )
 
 func mustParse(t *testing.T, link string) Server {

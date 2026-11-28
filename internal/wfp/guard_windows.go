@@ -95,7 +95,7 @@ var convertIndexToLuid = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("Conve
 // openSession opens a dynamic session: what it adds goes away with it, and
 // with this process.
 func openSession() (uintptr, error) {
-	display, err := createWtFwpmDisplayData0("FlClash", "FlClash guard")
+	display, err := createWtFwpmDisplayData0("Flint", "Flint guard")
 	if err != nil {
 		return 0, err
 	}
@@ -120,7 +120,7 @@ func install(session uintptr, r Rules) error {
 	if bo.filters, err = windows.GenerateGUID(); err != nil {
 		return err
 	}
-	display, err := createWtFwpmDisplayData0("FlClash", "FlClash guard")
+	display, err := createWtFwpmDisplayData0("Flint", "Flint guard")
 	if err != nil {
 		return err
 	}

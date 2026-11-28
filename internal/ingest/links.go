@@ -4,7 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/say"
 	"net"
 	"net/url"
 	"sort"

@@ -26,7 +26,7 @@ func createPrivate(dir string) (*os.File, error) {
 	sa.Length = uint32(unsafe.Sizeof(sa))
 	suffix := make([]byte, 6)
 	rand.Read(suffix)
-	path := filepath.Join(dir, ".flclash-"+hex.EncodeToString(suffix))
+	path := filepath.Join(dir, ".flint-"+hex.EncodeToString(suffix))
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err

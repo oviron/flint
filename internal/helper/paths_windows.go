@@ -8,16 +8,16 @@ import (
 
 	winio "github.com/tailscale/go-winio"
 
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/say"
 )
 
 // PipeName is where the supervisor listens: a named pipe that only the
 // system and the user the helper was installed for may open.
-const PipeName = `\\.\pipe\flclash-helper`
+const PipeName = `\\.\pipe\flint-helper`
 
 // SocketPath is the pipe the supervisor listens on.
 func SocketPath() string {
-	if path := os.Getenv("FLCLASH_HELPER_SOCK"); path != "" {
+	if path := os.Getenv("FLINT_HELPER_SOCK"); path != "" {
 		return path
 	}
 	return PipeName
@@ -30,7 +30,7 @@ func BaseDir() string {
 	if base == "" {
 		base = `C:\ProgramData`
 	}
-	return filepath.Join(base, "FlClash")
+	return filepath.Join(base, "Flint")
 }
 
 // StateDir is where the core that runs as the system keeps its files.
@@ -45,5 +45,5 @@ func dial(timeout time.Duration) (net.Conn, error) {
 }
 
 func notInstalled() error {
-	return say.New("the helper is not installed: run flclashctl helper install as administrator")
+	return say.New("the helper is not installed: run flintctl helper install as administrator")
 }

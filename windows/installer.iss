@@ -1,10 +1,10 @@
-; The Windows installer: FlClash for the current user, no administrator rights.
-; The release workflow builds it from dist\windows\FlClash:
+; The Windows installer: Flint for the current user, no administrator rights.
+; The release workflow builds it from dist\windows\Flint:
 ;
-;   iscc /DVersion=0.2.0 /DFileVersion=0.2.0 /DArch=x64 /DSource=...\dist\windows\FlClash /DOutput=out windows\installer.iss
+;   iscc /DVersion=0.2.0 /DFileVersion=0.2.0 /DArch=x64 /DSource=...\dist\windows\Flint /DOutput=out windows\installer.iss
 ;
 ; The helper for the tunnel is not the installer's: the app installs it when
-; the tunnel is first turned on, and "flclashctl helper uninstall", run as
+; the tunnel is first turned on, and "flintctl helper uninstall", run as
 ; administrator, removes it.
 
 #ifndef Version
@@ -17,23 +17,23 @@
   #define Arch "x64"
 #endif
 #ifndef Source
-  #define Source "..\dist\windows\FlClash"
+  #define Source "..\dist\windows\Flint"
 #endif
 #ifndef Output
   #define Output "..\dist"
 #endif
 
 [Setup]
-AppId={{6F1E3C2A-6B8D-4C55-9C1F-3A7E2D9B5F41}
-AppName=FlClash
+AppId={{9B4A2E71-3F8C-4D12-A65E-8C1F4E2B7D90}
+AppName=Flint
 AppVersion={#Version}
-AppVerName=FlClash {#Version}
+AppVerName=Flint {#Version}
 AppPublisher=oviron
-AppPublisherURL=https://github.com/oviron/flclash-desktop
-AppSupportURL=https://github.com/oviron/flclash-desktop/issues
+AppPublisherURL=https://github.com/oviron/flint
+AppSupportURL=https://github.com/oviron/flint/issues
 VersionInfoVersion={#FileVersion}
 LicenseFile=..\LICENSE
-DefaultDirName={localappdata}\Programs\FlClash
+DefaultDirName={localappdata}\Programs\Flint
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
@@ -45,15 +45,15 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 MinVersion=10.0.19041
-SetupIconFile=FlClash.ico
-UninstallDisplayIcon={app}\FlClash.exe
-UninstallDisplayName=FlClash
+SetupIconFile=Flint.ico
+UninstallDisplayIcon={app}\Flint.exe
+UninstallDisplayName=Flint
 OutputDir={#Output}
-OutputBaseFilename=FlClash-{#Version}-windows-{#Arch}-setup
+OutputBaseFilename=Flint-{#Version}-windows-{#Arch}-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-; FlClash.exe restores the system proxy when it is asked to close.
+; Flint.exe restores the system proxy when it is asked to close.
 CloseApplications=yes
 RestartApplications=no
 
@@ -61,28 +61,17 @@ RestartApplications=no
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
-[InstallDelete]
-; The WinUI window of 0.2 carried its runtime, which the WPF one does not
-; overwrite. Only that window is removed beforehand: a failed install leaves
-; the one in place able to start.
-Type: filesandordirs; Name: "{app}\window"; Check: WinUIWindow
-
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\FlClash"; Filename: "{app}\FlClash.exe"
+Name: "{userprograms}\Flint"; Filename: "{app}\Flint.exe"
 
 [Run]
-Filename: "{app}\FlClash.exe"; Description: "{cm:LaunchProgram,FlClash}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Flint.exe"; Description: "{cm:LaunchProgram,Flint}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 const RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
-
-function WinUIWindow: Boolean;
-begin
-  Result := FileExists(ExpandConstant('{app}\window\FlClash.Window.runtimeconfig.json'));
-end;
 
 { The app updating itself runs this installer silently with /update=1 and
   quits. It comes back once the installer is done, the new version or, when
@@ -95,7 +84,7 @@ begin
   if ExpandConstant('{param:update|0}') <> '1' then
     exit;
   try
-    App := ExpandConstant('{app}\FlClash.exe');
+    App := ExpandConstant('{app}\Flint.exe');
   except
     exit;
   end;
@@ -109,7 +98,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command: String;
 begin
-  if (CurUninstallStep = usPostUninstall) and RegQueryStringValue(HKCU, RunKey, 'FlClash', Command)
-    and (Pos(Lowercase(ExpandConstant('{app}\FlClash.exe')), Lowercase(Command)) > 0) then
-    RegDeleteValue(HKCU, RunKey, 'FlClash');
+  if (CurUninstallStep = usPostUninstall) and RegQueryStringValue(HKCU, RunKey, 'Flint', Command)
+    and (Pos(Lowercase(ExpandConstant('{app}\Flint.exe')), Lowercase(Command)) > 0) then
+    RegDeleteValue(HKCU, RunKey, 'Flint');
 end;

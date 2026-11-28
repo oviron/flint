@@ -8,8 +8,8 @@ import (
 	// config links to a function that only this package defines.
 	_ "github.com/metacubex/mihomo/hub/executor"
 
-	"github.com/oviron/flclash-desktop/internal/ingest"
-	"github.com/oviron/flclash-desktop/internal/policy"
+	"github.com/oviron/flint/internal/ingest"
+	"github.com/oviron/flint/internal/policy"
 )
 
 func server(t *testing.T) ingest.Server {

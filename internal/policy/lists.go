@@ -1,7 +1,7 @@
 package policy
 
 import (
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/say"
 	"net/netip"
 	"strings"
 )

@@ -3,7 +3,7 @@
 ## Reporting a problem
 
 Report a vulnerability privately through
-[GitHub's private reporting](https://github.com/oviron/flclash-desktop/security/advisories/new),
+[GitHub's private reporting](https://github.com/oviron/flint/security/advisories/new),
 not in a public issue. Say what is affected, how to reproduce it and what it
 lets an attacker do.
 
@@ -24,7 +24,7 @@ Rules go through the same parser as an imported policy, and a rule it does not
 know is refused.
 
 Settings, System helper, removes the helper through the system's prompt; so
-does `flclashctl helper uninstall`, run with `sudo` on macOS or as
+does `flintctl helper uninstall`, run with `sudo` on macOS or as
 administrator on Windows.
 
 ## Builds

@@ -22,7 +22,7 @@ func TestWritePrivateReplacesAnOpenFile(t *testing.T) {
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", info.Mode().Perm())
 	}
-	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".flclash-*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".flint-*")); len(left) > 0 {
 		t.Fatalf("left behind: %v", left)
 	}
 }

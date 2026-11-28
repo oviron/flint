@@ -91,7 +91,7 @@ func updater(t *testing.T, srv *httptest.Server, f *fake, current string) (*Upda
 		Current: current,
 		Release: true,
 		Dir:     t.TempDir(),
-		Asset:   func(v string) string { return "FlClash-" + v + ".zip" },
+		Asset:   func(v string) string { return "Flint-" + v + ".zip" },
 		Apply:   func(path, version string) error { *applied = path; return nil },
 		api:     srv.URL,
 		key:     f.priv.Public().(ed25519.PublicKey),
@@ -102,7 +102,7 @@ func updater(t *testing.T, srv *httptest.Server, f *fake, current string) (*Upda
 
 func TestCheckAndInstall(t *testing.T) {
 	file := []byte("the new app")
-	f, srv := newFake(t, "v0.4.0", "FlClash-0.4.0.zip", file)
+	f, srv := newFake(t, "v0.4.0", "Flint-0.4.0.zip", file)
 	u, applied := updater(t, srv, f, "0.3.0")
 	if err := u.Check(context.Background()); err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestCheckAndInstall(t *testing.T) {
 }
 
 func TestCheckNothingNewer(t *testing.T) {
-	f, srv := newFake(t, "v0.3.0", "FlClash-0.3.0.zip", []byte("x"))
+	f, srv := newFake(t, "v0.3.0", "Flint-0.3.0.zip", []byte("x"))
 	u, _ := updater(t, srv, f, "0.3.0")
 	if err := u.Check(context.Background()); err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestCheckNothingNewer(t *testing.T) {
 }
 
 func TestUnsignedReleaseIsNotOffered(t *testing.T) {
-	f, srv := newFake(t, "v0.4.0", "FlClash-0.4.0.zip", []byte("x"))
+	f, srv := newFake(t, "v0.4.0", "Flint-0.4.0.zip", []byte("x"))
 	f.sig = ""
 	u, _ := updater(t, srv, f, "0.3.0")
 	unsigned := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +156,7 @@ func TestUnsignedReleaseIsNotOffered(t *testing.T) {
 }
 
 func TestBadlySignedReleaseIsNotOffered(t *testing.T) {
-	f, srv := newFake(t, "v0.4.0", "FlClash-0.4.0.zip", []byte("x"))
+	f, srv := newFake(t, "v0.4.0", "Flint-0.4.0.zip", []byte("x"))
 	_, other, _ := ed25519.GenerateKey(nil)
 	f.sig = base64.StdEncoding.EncodeToString(ed25519.Sign(other, []byte(f.sums)))
 	u, _ := updater(t, srv, f, "0.3.0")
@@ -179,7 +179,7 @@ func TestInstallRefusesWhatIsNotSigned(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f, srv := newFake(t, "v0.4.0", "FlClash-0.4.0.zip", []byte("the new app"))
+			f, srv := newFake(t, "v0.4.0", "Flint-0.4.0.zip", []byte("the new app"))
 			u, applied := updater(t, srv, f, "0.3.0")
 			spoil(f)
 			if err := u.Install(context.Background()); err == nil || *applied != "" {
@@ -208,7 +208,7 @@ func TestHandBuiltCopyDoesNotCheck(t *testing.T) {
 	u = &Updater{
 		Current: "0.3.0-4-gabc",
 		Dir:     u.Dir,
-		Asset:   func(v string) string { return "FlClash-" + v + ".zip" },
+		Asset:   func(v string) string { return "Flint-" + v + ".zip" },
 		Apply:   func(string, string) error { applied = true; return nil },
 	}
 	u.Start()

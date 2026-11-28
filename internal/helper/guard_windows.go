@@ -4,7 +4,7 @@ import (
 	"net"
 	"net/netip"
 
-	"github.com/oviron/flclash-desktop/internal/wfp"
+	"github.com/oviron/flint/internal/wfp"
 )
 
 // NewWindowsGuard returns the guard of Windows: filters of the Windows

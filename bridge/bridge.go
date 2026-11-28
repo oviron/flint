@@ -1,6 +1,6 @@
 // The bridge is the engine as a C library, for the native windows to link.
-// The window runs on the shared model: FlcStart sets it going and hands
-// every event to a function of the window's, FlcSend takes the window's
+// The window runs on the shared model: FlintStart sets it going and hands
+// every event to a function of the window's, FlintSend takes the window's
 // messages, as internal/agent describes them. It links no core code: the
 // core is a process of its own, which the app starts for the local port and
 // the system proxy, and the helper for the tunnel.
@@ -9,9 +9,9 @@ package main
 /*
 #include <stdlib.h>
 
-typedef void (*FlcEmit)(const char *event);
+typedef void (*FlintEmit)(const char *event);
 
-static void flc_emit(FlcEmit emit, const char *event) { emit(event); }
+static void flint_emit(FlintEmit emit, const char *event) { emit(event); }
 */
 import "C"
 
@@ -25,13 +25,13 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/oviron/flclash-desktop/internal/agent"
-	"github.com/oviron/flclash-desktop/internal/app"
-	"github.com/oviron/flclash-desktop/internal/build"
-	"github.com/oviron/flclash-desktop/internal/helper"
-	"github.com/oviron/flclash-desktop/internal/model"
-	"github.com/oviron/flclash-desktop/internal/say"
-	"github.com/oviron/flclash-desktop/internal/store"
+	"github.com/oviron/flint/internal/agent"
+	"github.com/oviron/flint/internal/app"
+	"github.com/oviron/flint/internal/build"
+	"github.com/oviron/flint/internal/helper"
+	"github.com/oviron/flint/internal/model"
+	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/store"
 )
 
 var (
@@ -40,12 +40,12 @@ var (
 	mdl   *model.Model
 )
 
-// FlcStart starts the model with the language the window shows. emit is
+// FlintStart starts the model with the language the window shows. emit is
 // called from one thread at a time, not the main one, with an event as
 // JSON that lives until it returns. Only the first call counts.
 //
-//export FlcStart
-func FlcStart(lang *C.char, emit C.FlcEmit) {
+//export FlintStart
+func FlintStart(lang *C.char, emit C.FlintEmit) {
 	language := C.GoString(lang)
 	once.Do(func() {
 		say.SetLanguage(language)
@@ -69,26 +69,26 @@ func FlcStart(lang *C.char, emit C.FlcEmit) {
 		local, _ = a.Local(func(event []byte) {
 			text := C.CString(string(event))
 			defer C.free(unsafe.Pointer(text))
-			C.flc_emit(emit, text)
+			C.flint_emit(emit, text)
 		})
 		m.Start()
 	})
 }
 
-// FlcSend hands the model a message of the window's. It does not wait.
+// FlintSend hands the model a message of the window's. It does not wait.
 //
-//export FlcSend
-func FlcSend(message *C.char) {
+//export FlintSend
+func FlintSend(message *C.char) {
 	if local != nil {
 		local([]byte(C.GoString(message)))
 	}
 }
 
-// FlcStop turns off what runs, as the app quits. It returns once the system
+// FlintStop turns off what runs, as the app quits. It returns once the system
 // proxy is put back.
 //
-//export FlcStop
-func FlcStop() {
+//export FlintStop
+func FlintStop() {
 	if mdl != nil {
 		mdl.Quit()
 	}
@@ -125,7 +125,7 @@ func asAdministrator(args string) error {
 	if err != nil {
 		return err
 	}
-	tool := filepath.Join(filepath.Dir(self), "flclashctl")
+	tool := filepath.Join(filepath.Dir(self), "flintctl")
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 	command := quote(tool) + " " + args
 	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(command)

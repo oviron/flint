@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/app"
-	"github.com/oviron/flclash-desktop/internal/bridge"
-	"github.com/oviron/flclash-desktop/internal/helper"
+	"github.com/oviron/flint/internal/app"
+	"github.com/oviron/flint/internal/bridge"
+	"github.com/oviron/flint/internal/helper"
 )
 
 // engine is a fake engine: one server, and a tunnel that goes on and off.

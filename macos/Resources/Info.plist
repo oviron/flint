@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleIdentifier</key><string>io.github.oviron.flclash</string>
-	<key>CFBundleName</key><string>FlClash</string>
-	<key>CFBundleDisplayName</key><string>FlClash</string>
-	<key>CFBundleExecutable</key><string>FlClash</string>
+	<key>CFBundleIdentifier</key><string>io.github.oviron.flint</string>
+	<key>CFBundleName</key><string>Flint</string>
+	<key>CFBundleDisplayName</key><string>Flint</string>
+	<key>CFBundleExecutable</key><string>Flint</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<!-- make app puts the version from the git tag. -->

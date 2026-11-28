@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/oviron/flclash-desktop/internal/ingest"
+	"github.com/oviron/flint/internal/ingest"
 )
 
 func open(t *testing.T) *Store {
 	t.Helper()
-	t.Setenv("FLCLASH_HOME", t.TempDir())
+	t.Setenv("FLINT_HOME", t.TempDir())
 	s, err := Open()
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestReimportKeepsTheID(t *testing.T) {
 	if err != nil || loaded.Selected != first.ID || len(loaded.Servers) != 2 {
 		t.Fatalf("got %#v, %v", loaded, err)
 	}
-	info, err := os.Stat(filepath.Join(os.Getenv("FLCLASH_HOME"), "state.json"))
+	info, err := os.Stat(filepath.Join(os.Getenv("FLINT_HOME"), "state.json"))
 	// On Windows the profile's access list keeps the file private; the mode
 	// bits say nothing there.
 	if runtime.GOOS != "windows" && (err != nil || info.Mode().Perm() != 0o600) {

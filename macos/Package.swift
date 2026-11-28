@@ -3,15 +3,15 @@ import PackageDescription
 
 // The engine is the Go library in Bridge/, built by `make bridge`.
 let package = Package(
-    name: "FlClash",
+    name: "Flint",
     platforms: [.macOS("15.0")],
     targets: [
-        .target(name: "CFlClash"),
+        .target(name: "CFlint"),
         .executableTarget(
-            name: "FlClash",
-            dependencies: ["CFlClash"],
+            name: "Flint",
+            dependencies: ["CFlint"],
             linkerSettings: [
-                .unsafeFlags(["-LBridge", "-lflclash"]),
+                .unsafeFlags(["-LBridge", "-lflint"]),
                 .linkedFramework("CoreFoundation"),
                 .linkedFramework("Security"),
                 .linkedLibrary("resolv"),

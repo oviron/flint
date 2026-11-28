@@ -1,8 +1,8 @@
-/flclashctl
-/flclash-helper
-/flclash-core
+/flintctl
+/flint-helper
+/flint-core
 /dist/
 /macos/.build/
 /macos/Bridge/
 .DS_Store
-/cmd/flclash-windows/*.syso
+/cmd/flint-windows/*.syso

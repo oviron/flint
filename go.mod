@@ -1,4 +1,4 @@
-module github.com/oviron/flclash-desktop
+module github.com/oviron/flint
 
 go 1.26.0
 

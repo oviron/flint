@@ -3,8 +3,8 @@ package app
 import (
 	"strings"
 
-	"github.com/oviron/flclash-desktop/internal/policy"
-	"github.com/oviron/flclash-desktop/internal/store"
+	"github.com/oviron/flint/internal/policy"
+	"github.com/oviron/flint/internal/store"
 )
 
 // PolicyDoc is a policy opened for reading or editing.

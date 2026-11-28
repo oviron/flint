@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/compile"
+	"github.com/oviron/flint/internal/compile"
 
-	"github.com/oviron/flclash-desktop/internal/helper"
-	"github.com/oviron/flclash-desktop/internal/ingest"
-	"github.com/oviron/flclash-desktop/internal/policy"
-	"github.com/oviron/flclash-desktop/internal/say"
-	"github.com/oviron/flclash-desktop/internal/store"
+	"github.com/oviron/flint/internal/helper"
+	"github.com/oviron/flint/internal/ingest"
+	"github.com/oviron/flint/internal/policy"
+	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/store"
 )
 
 // Server is a stored server as a front end shows it: no credentials.

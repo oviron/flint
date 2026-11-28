@@ -15,7 +15,7 @@ import (
 
 // pfAnchor is where the rules live. The stock /etc/pf.conf evaluates every
 // anchor under "com.apple", so the main ruleset is left as the system has it.
-const pfAnchor = "com.apple/flclash"
+const pfAnchor = "com.apple/flint"
 
 // NewGuard returns the guard of this system: an anchor of the pf firewall.
 func NewGuard() Guard { return pfGuard{} }

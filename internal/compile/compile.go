@@ -8,9 +8,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/oviron/flclash-desktop/internal/ingest"
-	"github.com/oviron/flclash-desktop/internal/policy"
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/ingest"
+	"github.com/oviron/flint/internal/policy"
+	"github.com/oviron/flint/internal/say"
 )
 
 // Input is everything one running config is made of.

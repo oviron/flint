@@ -15,45 +15,45 @@ BUILD := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 CORE_TAGS := no_easytier,no_zerotier
 # The release workflow sets CHANNEL=release: only such a copy updates itself.
 CHANNEL ?=
-RELEASE := -trimpath -ldflags "-s -w -X github.com/oviron/flclash-desktop/internal/build.Version=$(VERSION) -X github.com/oviron/flclash-desktop/internal/build.Channel=$(CHANNEL)"
+RELEASE := -trimpath -ldflags "-s -w -X github.com/oviron/flint/internal/build.Version=$(VERSION) -X github.com/oviron/flint/internal/build.Channel=$(CHANNEL)"
 
-.PHONY: tools bridge swift app check version sign-release flclashctl flclash-core flclash-helper
+.PHONY: tools bridge swift app check version sign-release flintctl flint-core flint-helper
 
 # The command line, the privileged supervisor and the core it runs.
 # Separate phony targets let `make -j4 app` compile them alongside the bridge
 # and Swift app while still rebuilding on version or flag changes.
-tools: flclashctl flclash-core flclash-helper
+tools: flintctl flint-core flint-helper
 
-flclashctl:
-	go build $(RELEASE) -o flclashctl ./cmd/flclashctl
+flintctl:
+	go build $(RELEASE) -o flintctl ./cmd/flintctl
 
-flclash-core:
-	go build -tags $(CORE_TAGS) $(RELEASE) -o flclash-core ./cmd/flclash-core
+flint-core:
+	go build -tags $(CORE_TAGS) $(RELEASE) -o flint-core ./cmd/flint-core
 
-flclash-helper:
-	go build $(RELEASE) -o flclash-helper ./cmd/flclash-helper
+flint-helper:
+	go build $(RELEASE) -o flint-helper ./cmd/flint-helper
 
 # The engine as a C library for the app to link.
 bridge:
 	mkdir -p macos/Bridge
-	go build -buildmode=c-archive $(RELEASE) -o macos/Bridge/libflclash.a ./bridge
+	go build -buildmode=c-archive $(RELEASE) -o macos/Bridge/libflint.a ./bridge
 
 swift: bridge
 	cd macos && swift build -c release
 
 # The app carries the tools: its helper is installed from inside the bundle.
 app: tools swift
-	mkdir -p dist/FlClash.app/Contents/MacOS dist/FlClash.app/Contents/Resources
-	cp flclashctl flclash-helper flclash-core dist/FlClash.app/Contents/MacOS/
+	mkdir -p dist/Flint.app/Contents/MacOS dist/Flint.app/Contents/Resources
+	cp flintctl flint-helper flint-core dist/Flint.app/Contents/MacOS/
 	# SwiftPM stamps the binary with the deployment target as its SDK, and the
 	# system then draws the app the old way. Put the SDK it was built with.
 	vtool -set-build-version macos 15.0 $$(xcrun --show-sdk-version) -replace \
-		-output dist/FlClash.app/Contents/MacOS/FlClash macos/.build/release/FlClash
-	cp macos/Resources/Info.plist dist/FlClash.app/Contents/
-	plutil -replace CFBundleShortVersionString -string $(SHORT) dist/FlClash.app/Contents/Info.plist
-	plutil -replace CFBundleVersion -string $(BUILD) dist/FlClash.app/Contents/Info.plist
-	cp -R macos/Resources/AppIcon.icns l10n/en.lproj l10n/ru.lproj dist/FlClash.app/Contents/Resources/
-	codesign --force --deep --sign - dist/FlClash.app
+		-output dist/Flint.app/Contents/MacOS/Flint macos/.build/release/Flint
+	cp macos/Resources/Info.plist dist/Flint.app/Contents/
+	plutil -replace CFBundleShortVersionString -string $(SHORT) dist/Flint.app/Contents/Info.plist
+	plutil -replace CFBundleVersion -string $(BUILD) dist/Flint.app/Contents/Info.plist
+	cp -R macos/Resources/AppIcon.icns macos/Resources/PirateIcon.png l10n/en.lproj l10n/ru.lproj dist/Flint.app/Contents/Resources/
+	codesign --force --deep --sign - dist/Flint.app
 
 check:
 	test -z "$$(gofmt -l .)"
@@ -71,9 +71,9 @@ version:
 sign-release:
 	@test -n "$(TAG)" || { echo "make sign-release TAG=vX.Y.Z"; exit 1; }
 	mkdir -p dist/sign
-	gh release download $(TAG) -R oviron/flclash-desktop -p SHA256SUMS -D dist/sign --clobber
-	gh attestation verify dist/sign/SHA256SUMS -R oviron/flclash-desktop \
-		--signer-workflow oviron/flclash-desktop/.github/workflows/release.yml --source-ref refs/tags/$(TAG)
-	@FLCLASH_SIGNING_KEY="$$(security find-generic-password -a flclash-desktop -s 'FlClash release signing key' -w)" \
+	gh release download $(TAG) -R oviron/flint -p SHA256SUMS -D dist/sign --clobber
+	gh attestation verify dist/sign/SHA256SUMS -R oviron/flint \
+		--signer-workflow oviron/flint/.github/workflows/release.yml --source-ref refs/tags/$(TAG)
+	@FLINT_SIGNING_KEY="$$(security find-generic-password -a flint -s 'Flint release signing key' -w 2>/dev/null || security find-generic-password -a flclash-desktop -s 'FlClash release signing key' -w)" \
 		go run ./cmd/sign-release dist/sign/SHA256SUMS
-	gh release upload $(TAG) -R oviron/flclash-desktop --clobber dist/sign/SHA256SUMS.sig
+	gh release upload $(TAG) -R oviron/flint --clobber dist/sign/SHA256SUMS.sig

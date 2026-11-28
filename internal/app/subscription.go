@@ -15,9 +15,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/oviron/flclash-desktop/internal/ingest"
-	"github.com/oviron/flclash-desktop/internal/say"
-	"github.com/oviron/flclash-desktop/internal/store"
+	"github.com/oviron/flint/internal/ingest"
+	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/store"
 )
 
 // Subscription is a subscription as a front end shows it. The address is a
@@ -53,7 +53,7 @@ func subscriptions(state store.State) []Subscription {
 
 // The client a provider sees. Providers pick the format by this name; one
 // they do not know gets the plain list of links, which is what is read here.
-const subscriptionAgent = "FlClash-Desktop/0.1"
+const subscriptionAgent = "Flint/0.1"
 
 // defaultHours is how often a subscription is read when the provider did not say.
 const defaultHours = 12

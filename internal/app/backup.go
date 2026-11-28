@@ -4,17 +4,19 @@ import (
 	"encoding/json"
 	"os"
 
-	"github.com/oviron/flclash-desktop/internal/say"
-	"github.com/oviron/flclash-desktop/internal/store"
+	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/store"
 )
 
 // backup is everything the user has set up, in one document. It holds the
 // credentials of the servers and the addresses of the subscriptions.
 type backup struct {
 	// Format is the version of this document.
-	Format   int               `json:"flclashBackup"`
-	State    store.State       `json:"state"`
-	Policies map[string]string `json:"policies"`
+	Format int `json:"flintBackup"`
+	// LegacyFormat lets backups written before the rename to Flint still restore.
+	LegacyFormat int               `json:"flclashBackup,omitempty"`
+	State        store.State       `json:"state"`
+	Policies     map[string]string `json:"policies"`
 }
 
 // WriteBackup saves everything the user has set up into a file only the
@@ -51,7 +53,7 @@ func WriteBackup(st *store.Store, path string) error {
 // meanwhile, and a backup that does not read whole changes nothing.
 func ReadBackup(st *store.Store, path string) error {
 	if status, err := Status(); err == nil && (status.Running || status.Blocked) {
-		return say.New("turn FlClash off first: a restore replaces the server that runs")
+		return say.New("turn Flint off first: a restore replaces the server that runs")
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -65,11 +67,18 @@ func ReadBackup(st *store.Store, path string) error {
 		return err
 	}
 	var doc backup
-	if err := json.Unmarshal(raw, &doc); err != nil || doc.Format == 0 {
-		return say.New("the file is not a FlClash backup")
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return say.New("the file is not a Flint backup")
 	}
-	if doc.Format != 1 {
-		return say.Errorf("the backup is of format %d, which this version does not read", doc.Format)
+	format := doc.Format
+	if format == 0 {
+		format = doc.LegacyFormat
+	}
+	if format == 0 {
+		return say.New("the file is not a Flint backup")
+	}
+	if format != 1 {
+		return say.Errorf("the backup is of format %d, which this version does not read", format)
 	}
 	// Everything is checked before anything is written.
 	for _, entry := range doc.State.Servers {

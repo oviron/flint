@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/say"
 )
 
 // The proxy modes need no privileges: the core runs as the user either way,

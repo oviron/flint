@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/ingest"
+	"github.com/oviron/flint/internal/ingest"
 )
 
 // The test binary doubles as the core: with FAKE_CORE set it speaks the core's

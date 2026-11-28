@@ -19,8 +19,8 @@ import (
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 
-	"github.com/oviron/flclash-desktop/internal/helper"
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/helper"
+	"github.com/oviron/flint/internal/say"
 )
 
 var mu sync.Mutex

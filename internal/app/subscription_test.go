@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/policy"
-	"github.com/oviron/flclash-desktop/internal/store"
+	"github.com/oviron/flint/internal/policy"
+	"github.com/oviron/flint/internal/store"
 )
 
 func open(t *testing.T) *store.Store {
 	t.Helper()
-	t.Setenv("FLCLASH_HOME", t.TempDir())
+	t.Setenv("FLINT_HOME", t.TempDir())
 	// No helper in tests: asking it must fail fast, not reach a real one.
-	t.Setenv("FLCLASH_HELPER_SOCK", t.TempDir()+"/none.sock")
+	t.Setenv("FLINT_HELPER_SOCK", t.TempDir()+"/none.sock")
 	st, err := store.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestBackup(t *testing.T) {
 	}
 
 	// A file that is not a backup, or holds what cannot be used, changes nothing.
-	for _, text := range []string{"{}", "not json", `{"flclashBackup":1,"state":{"servers":[{"id":"x","name":"bad","proxy":{"type":"ssh","server":"a"}}]},"policies":{}}`} {
+	for _, text := range []string{"{}", "not json", `{"flintBackup":1,"state":{"servers":[{"id":"x","name":"bad","proxy":{"type":"ssh","server":"a"}}]},"policies":{}}`} {
 		bad := t.TempDir() + "/bad.json"
 		_ = os.WriteFile(bad, []byte(text), 0o600)
 		if err := ReadBackup(other, bad); err == nil {

@@ -1,5 +1,5 @@
-# Builds FlClash for Windows into dist\windows\FlClash\: the agent with the
-# icon in the notification area (FlClash.exe), the core, the helper and the
+# Builds Flint for Windows into dist\windows\Flint\: the agent with the
+# icon in the notification area (Flint.exe), the core, the helper and the
 # command line from the Go sources, and the window under window\: WPF on the
 # .NET Framework that Windows carries, the same build for x64 and Arm64.
 #
@@ -19,7 +19,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$out = Join-Path $root 'dist\windows\FlClash'
+$out = Join-Path $root 'dist\windows\Flint'
 New-Item -ItemType Directory -Force $out | Out-Null
 Push-Location $root
 try {
@@ -29,12 +29,11 @@ try {
         if (-not $Version) { $Version = '0.0.0-dev' }
     }
     $short = ($Version -split '[-+]')[0]
-    # The icon of the window and of the files, from the one picture all desktops use.
-    $icon = Join-Path $root 'windows\FlClash.ico'
-    $png = Join-Path $root 'assets\icon-1024.png'
-    if (-not (Test-Path $icon) -or (Get-Item $icon).LastWriteTime -lt (Get-Item $png).LastWriteTime) {
+    # The icons of the window and of the files, from the pictures all desktops use.
+    function Build-Ico($pngPath, $icoPath) {
+        if ((Test-Path $icoPath) -and (Get-Item $icoPath).LastWriteTime -ge (Get-Item $pngPath).LastWriteTime) { return }
         Add-Type -AssemblyName System.Drawing
-        $source = [System.Drawing.Image]::FromFile($png)
+        $source = [System.Drawing.Image]::FromFile($pngPath)
         $sizes = 16, 20, 24, 32, 40, 48, 64, 256
         $images = foreach ($s in $sizes) {
             $bitmap = New-Object System.Drawing.Bitmap $s, $s
@@ -62,8 +61,10 @@ try {
         }
         foreach ($img in $images) { $w.Write($img) }
         $w.Flush()
-        [System.IO.File]::WriteAllBytes($icon, $file.ToArray())
+        [System.IO.File]::WriteAllBytes($icoPath, $file.ToArray())
     }
+    Build-Ico (Join-Path $root 'assets\icon-1024.png') (Join-Path $root 'windows\Flint.ico')
+    Build-Ico (Join-Path $root 'assets\icon-pirate-1024.png') (Join-Path $root 'windows\FlintPirate.ico')
 
     if (-not $SkipGo) {
         if (-not $SkipWinres) {
@@ -78,28 +79,28 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw 'go-winres install failed' }
             }
             & $winres simply --icon assets/icon-1024.png --manifest gui `
-                --product-name FlClash --file-description FlClash --product-version $short --file-version $short `
-                --original-filename FlClash.exe --arch amd64,arm64 --out cmd/flclash-windows/rsrc
+                --product-name Flint --file-description Flint --product-version $short --file-version $short `
+                --original-filename Flint.exe --arch amd64,arm64 --out cmd/flint-windows/rsrc
             if ($LASTEXITCODE -ne 0) { throw 'go-winres failed' }
         }
         $env:GOOS = 'windows'
         $env:GOARCH = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }
-        $ldflags = "-s -w -X github.com/oviron/flclash-desktop/internal/build.Version=$Version -X github.com/oviron/flclash-desktop/internal/build.Channel=$Channel"
-        go build -trimpath -ldflags "$ldflags -H windowsgui" -o "$out\FlClash.exe" ./cmd/flclash-windows
-        if ($LASTEXITCODE -ne 0) { throw 'FlClash.exe did not build' }
+        $ldflags = "-s -w -X github.com/oviron/flint/internal/build.Version=$Version -X github.com/oviron/flint/internal/build.Channel=$Channel"
+        go build -trimpath -ldflags "$ldflags -H windowsgui" -o "$out\Flint.exe" ./cmd/flint-windows
+        if ($LASTEXITCODE -ne 0) { throw 'Flint.exe did not build' }
         # The same tags as CORE_TAGS in the Makefile.
-        go build -tags no_easytier,no_zerotier -trimpath -ldflags $ldflags -o "$out\flclash-core.exe" ./cmd/flclash-core
-        if ($LASTEXITCODE -ne 0) { throw 'flclash-core.exe did not build' }
-        go build -trimpath -ldflags $ldflags -o "$out\flclashctl.exe" ./cmd/flclashctl
-        if ($LASTEXITCODE -ne 0) { throw 'flclashctl.exe did not build' }
-        go build -trimpath -ldflags $ldflags -o "$out\flclash-helper.exe" ./cmd/flclash-helper
-        if ($LASTEXITCODE -ne 0) { throw 'flclash-helper.exe did not build' }
+        go build -tags no_easytier,no_zerotier -trimpath -ldflags $ldflags -o "$out\flint-core.exe" ./cmd/flint-core
+        if ($LASTEXITCODE -ne 0) { throw 'flint-core.exe did not build' }
+        go build -trimpath -ldflags $ldflags -o "$out\flintctl.exe" ./cmd/flintctl
+        if ($LASTEXITCODE -ne 0) { throw 'flintctl.exe did not build' }
+        go build -trimpath -ldflags $ldflags -o "$out\flint-helper.exe" ./cmd/flint-helper
+        if ($LASTEXITCODE -ne 0) { throw 'flint-helper.exe did not build' }
     }
 
     if (-not $SkipWindow) {
         $window = Join-Path $out 'window'
         if (Test-Path $window) { Remove-Item -Recurse -Force $window }
-        dotnet build windows\FlClash.Window\FlClash.Window.csproj -c Release -p:Version=$short -p:InformationalVersion=$Version -o $window --nologo
+        dotnet build windows\Flint.Window\Flint.Window.csproj -c Release -p:Version=$short -p:InformationalVersion=$Version -o $window --nologo
         if ($LASTEXITCODE -ne 0) { throw 'the window did not build' }
     }
 }

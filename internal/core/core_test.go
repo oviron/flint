@@ -6,8 +6,8 @@ import (
 
 	"github.com/metacubex/mihomo/adapter"
 
-	"github.com/oviron/flclash-desktop/internal/compile"
-	"github.com/oviron/flclash-desktop/internal/ingest"
+	"github.com/oviron/flint/internal/compile"
+	"github.com/oviron/flint/internal/ingest"
 )
 
 // Every kind of server the importer writes has to be one the core takes: a

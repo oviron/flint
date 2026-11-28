@@ -19,11 +19,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/build"
-	"github.com/oviron/flclash-desktop/internal/compile"
-	"github.com/oviron/flclash-desktop/internal/ingest"
-	"github.com/oviron/flclash-desktop/internal/policy"
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/build"
+	"github.com/oviron/flint/internal/compile"
+	"github.com/oviron/flint/internal/ingest"
+	"github.com/oviron/flint/internal/policy"
+	"github.com/oviron/flint/internal/say"
 )
 
 // tunPrefix is the address range of the tunnel device the core creates.
@@ -236,7 +236,7 @@ func (s *Supervisor) apply(req Request) error {
 		}
 	case ModeSystem, ModeProxy:
 		if s.TunnelOnly {
-			return say.New("the helper runs the tunnel only: the local port and the system proxy run inside the FlClash app")
+			return say.New("the helper runs the tunnel only: the local port and the system proxy run inside the Flint app")
 		}
 		if req.Port < 1024 || req.Port > 65535 {
 			return say.Errorf("the local port must be between 1024 and 65535, not %d", req.Port)

@@ -1,8 +1,8 @@
-# flclash-desktop
+# Flint
 
-Desktop FlClash for macOS, Windows and Linux: a Go engine around the mihomo core
+Desktop proxy client for macOS, Windows and Linux: a Go engine around the mihomo core
 with a native window per system on top. GPL-3.0. The Android app lives in
-`oviron/FlClash`; this repository shares no code with it yet.
+`oviron/flint-android`; this repository shares no code with it yet.
 
 What exists now: import of servers, routing policies, the config compiler, a
 privileged helper that runs the core for the tunnel (a launchd daemon on macOS,
@@ -57,12 +57,12 @@ on Windows the model the window draws, which is the Go twin of `Model.swift`.
   helper for the tunnel, in the app for the other modes. It checks the server
   and the rules it is handed and builds the config itself; it links no core
   code.
-- `internal/store` — state on disk; `$FLCLASH_HOME` overrides the directory, and a
+- `internal/store` — state on disk; `$FLINT_HOME` overrides the directory, and a
   file named `portable` beside the program puts it in `data\` next to it.
 - `internal/app` — what the product does; the command line and the windows call
   the same functions here.
-- `cmd/flclashctl` — the command line. `cmd/flclash-helper` — the supervisor,
-  root. `cmd/flclash-core` — the core process the supervisor runs.
+- `cmd/flintctl` — the command line. `cmd/flint-helper` — the supervisor,
+  root. `cmd/flint-core` — the core process the supervisor runs.
 - `internal/bridge` — the engine behind one call: a JSON request in, a JSON
   reply out. `bridge` exports it as a C library for the macOS app.
 - `internal/model` — the state a front end draws and the rules for changing
@@ -70,35 +70,35 @@ on Windows the model the window draws, which is the Go twin of `Model.swift`.
   another process, one JSON object per line.
 - `internal/wfp`, `internal/winproxy` — the Windows firewall guard and the
   WinINet system proxy.
-- `cmd/flclash-windows` — `FlClash.exe`: the icon in the notification area,
+- `cmd/flint-windows` — `Flint.exe`: the icon in the notification area,
   the engine and the model; it runs the proxy modes, starts the window and
   installs the helper.
 - `windows` — the WPF window, a C# project; it builds with the .NET SDK on any
-  system (`dotnet build windows/FlClash.Window -c Release`).
+  system (`dotnet build windows/Flint.Window -c Release`).
 - `macos` — the AppKit app, a Swift package that links the bridge.
 - `l10n` — the strings of every app, keyed by their English text, in the
   macOS formats; `ru.lproj` holds the Russian. The Windows parts read the same
   files.
-- `assets` — the app icon every system's icon is made from.
+- `assets` — the app icons (`icon-1024.png` and `icon-pirate-1024.png`).
 
 ## Checks
 
 ```sh
 make check        # gofmt, go vet, go test
-make app          # tools, bridge, Swift build, dist/FlClash.app (ad hoc signed)
+make app          # tools, bridge, Swift build, dist/Flint.app (ad hoc signed)
 ```
 
 The app needs only the Command Line Tools to build. Look at a change to the
-window in the running app before calling it done: `open dist/FlClash.app`.
+window in the running app before calling it done: `open dist/Flint.app`.
 
 On Windows, with Go and the .NET SDK:
 
 ```powershell
-windows\build.ps1   # everything into dist\windows\FlClash; -SkipGo, -SkipWindow
+windows\build.ps1   # everything into dist\windows\Flint; -SkipGo, -SkipWindow
 ```
 
-`FlClash.exe` starts the window from `window\` beside it; the helper is
-installed when the tunnel is first picked, or with `flclashctl helper install`
+`Flint.exe` starts the window from `window\` beside it; the helper is
+installed when the tunnel is first picked, or with `flintctl helper install`
 as administrator. Look at a window change in the running app on Windows too, and
 keep the two apps saying and doing the same.
 

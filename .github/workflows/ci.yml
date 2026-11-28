@@ -124,13 +124,13 @@ jobs:
       - run: make -j4 app
       - name: Check the bundle
         run: |
-          codesign --verify --deep --strict dist/FlClash.app
-          plutil -p dist/FlClash.app/Contents/Info.plist | grep -E 'CFBundle(ShortVersionString|Version)'
-          dist/FlClash.app/Contents/MacOS/flclashctl version
+          codesign --verify --deep --strict dist/Flint.app
+          plutil -p dist/Flint.app/Contents/Info.plist | grep -E 'CFBundle(ShortVersionString|Version)'
+          dist/Flint.app/Contents/MacOS/flintctl version
       # The app starts, stays up and quits; it changes nothing until asked.
       - name: Start the app
         run: |
-          dist/FlClash.app/Contents/MacOS/FlClash &
+          dist/Flint.app/Contents/MacOS/Flint &
           pid=$!
           sleep 3
           kill -0 "$pid"
@@ -163,7 +163,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-windows-${{ hashFiles('windows/FlClash.Window/FlClash.Window.csproj') }}
+          key: nuget-windows-${{ hashFiles('windows/Flint.Window/Flint.Window.csproj') }}
           restore-keys: nuget-windows-
       - run: go vet ./...
       - run: go test ./...
@@ -172,12 +172,12 @@ jobs:
       - name: Check the build
         shell: pwsh
         run: |
-          $dir = 'dist\windows\FlClash'
-          foreach ($f in 'FlClash.exe', 'flclash-core.exe', 'flclash-helper.exe', 'flclashctl.exe', 'window\FlClash.Window.exe') {
+          $dir = 'dist\windows\Flint'
+          foreach ($f in 'Flint.exe', 'flint-core.exe', 'flint-helper.exe', 'flintctl.exe', 'window\Flint.Window.exe') {
             if (-not (Test-Path (Join-Path $dir $f))) { throw "missing $f" }
           }
-          & "$dir\flclashctl.exe" version
-          if ($LASTEXITCODE -ne 0) { throw 'flclashctl does not run' }
+          & "$dir\flintctl.exe" version
+          if ($LASTEXITCODE -ne 0) { throw 'flintctl does not run' }
       # The installer is built here too, so a mistake in it shows before a tag.
       - name: Build the installer
         shell: pwsh
@@ -188,5 +188,5 @@ jobs:
             choco install innosetup --no-progress -y
             if ($LASTEXITCODE -ne 0) { throw 'Inno Setup did not install' }
           }
-          & $iscc /Qp /DArch=x64 "/DSource=$PWD\dist\windows\FlClash" "/DOutput=$PWD\out" windows\installer.iss
+          & $iscc /Qp /DArch=x64 "/DSource=$PWD\dist\windows\Flint" "/DOutput=$PWD\out" windows\installer.iss
           if ($LASTEXITCODE -ne 0) { throw 'the installer did not build' }

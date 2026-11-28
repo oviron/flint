@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/app"
-	"github.com/oviron/flclash-desktop/internal/bridge"
-	"github.com/oviron/flclash-desktop/internal/helper"
+	"github.com/oviron/flint/internal/app"
+	"github.com/oviron/flint/internal/bridge"
+	"github.com/oviron/flint/internal/helper"
 )
 
 // HistoryLength is how many seconds of traffic the graph shows.
@@ -206,7 +206,7 @@ func (m *Model) Snapshot() Snapshot {
 		Exit:        m.exit,
 		Updating:    []string{},
 		HelperReady: m.helperReady(),
-		Test:        os.Getenv("FLCLASH_HELPER_SOCK") != "" || os.Getenv("FLCLASH_HOME") != "",
+		Test:        os.Getenv("FLINT_HELPER_SOCK") != "" || os.Getenv("FLINT_HOME") != "",
 		Loaded:      m.haveView && m.haveStatus,
 	}
 	if s.History == nil {

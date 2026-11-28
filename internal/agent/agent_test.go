@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/app"
-	"github.com/oviron/flclash-desktop/internal/bridge"
-	"github.com/oviron/flclash-desktop/internal/model"
+	"github.com/oviron/flint/internal/app"
+	"github.com/oviron/flint/internal/bridge"
+	"github.com/oviron/flint/internal/model"
 )
 
 func TestWindow(t *testing.T) {

@@ -22,11 +22,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/bridge"
-	"github.com/oviron/flclash-desktop/internal/helper"
-	"github.com/oviron/flclash-desktop/internal/model"
-	"github.com/oviron/flclash-desktop/internal/say"
-	"github.com/oviron/flclash-desktop/internal/update"
+	"github.com/oviron/flint/internal/bridge"
+	"github.com/oviron/flint/internal/helper"
+	"github.com/oviron/flint/internal/model"
+	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/update"
 )
 
 // Message is what a client sends.

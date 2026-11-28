@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/ingest"
-	"github.com/oviron/flclash-desktop/internal/policy"
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/ingest"
+	"github.com/oviron/flint/internal/policy"
+	"github.com/oviron/flint/internal/say"
 )
 
 // Entry is a stored server. The ID stays the same when the server is imported
@@ -106,10 +106,10 @@ const (
 	PortableData = "data"
 )
 
-// Dir is where the data lives: $FLCLASH_HOME; the data folder beside the
+// Dir is where the data lives: $FLINT_HOME; the data folder beside the
 // program when the portable mark lies there; or the user's own folder.
 func Dir() (string, error) {
-	if dir := os.Getenv("FLCLASH_HOME"); dir != "" {
+	if dir := os.Getenv("FLINT_HOME"); dir != "" {
 		return dir, nil
 	}
 	if exe, err := os.Executable(); err == nil {
@@ -126,7 +126,7 @@ func Dir() (string, error) {
 	if local := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && local != "" {
 		base = local
 	}
-	return filepath.Join(base, "flclash-desktop"), nil
+	return filepath.Join(base, "flint"), nil
 }
 
 // portableDir is the data folder of a portable copy in programDir.

@@ -37,7 +37,7 @@ const (
 )
 
 // guardLabel marks the rule that makes a guard full; Holding looks for it.
-const guardLabel = "flclash-guard"
+const guardLabel = "flint-guard"
 
 // local is where traffic may go without the tunnel: the private ranges, link
 // and multicast scopes. The system routes these past the tunnel anyway.

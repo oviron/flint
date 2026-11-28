@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/oviron/flclash-desktop/internal/say"
-	"github.com/oviron/flclash-desktop/internal/winproxy"
+	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/winproxy"
 )
 
 // NewWindowsProxy returns the system proxy of Windows: the WinINet setting of

@@ -29,11 +29,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/say"
 )
 
 // Repo is where the releases are.
-const Repo = "oviron/flclash-desktop"
+const Repo = "oviron/flint"
 
 // PublicKey is the project's Ed25519 key, base64, that signs the sums of
 // every release. The private half stays in the maintainer's keychain.
@@ -275,7 +275,7 @@ func (u *Updater) get(ctx context.Context, address string, limit int64) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "FlClash/"+u.Current)
+	req.Header.Set("User-Agent", "Flint/"+u.Current)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := u.client().Do(req)
 	if err != nil {
@@ -405,7 +405,7 @@ func (u *Updater) fetch(ctx context.Context, r release, name string) (string, er
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "FlClash/"+u.Current)
+	req.Header.Set("User-Agent", "Flint/"+u.Current)
 	resp, err := u.client().Do(req)
 	if err != nil {
 		return "", say.Errorf("GitHub did not answer: %w", err)

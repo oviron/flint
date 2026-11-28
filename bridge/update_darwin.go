@@ -9,11 +9,11 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/oviron/flclash-desktop/internal/agent"
-	"github.com/oviron/flclash-desktop/internal/build"
-	"github.com/oviron/flclash-desktop/internal/say"
-	"github.com/oviron/flclash-desktop/internal/store"
-	"github.com/oviron/flclash-desktop/internal/update"
+	"github.com/oviron/flint/internal/agent"
+	"github.com/oviron/flint/internal/build"
+	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/store"
+	"github.com/oviron/flint/internal/update"
 )
 
 // startUpdater looks for new releases. The app replaces its own bundle
@@ -64,7 +64,7 @@ func updateAsset(version string) string {
 	if syscall.Access(filepath.Dir(app), 2 /* W_OK */) != nil {
 		return ""
 	}
-	return "FlClash-" + version + "-macos-arm64.zip"
+	return "Flint-" + version + "-macos-arm64.zip"
 }
 
 // swap waits for the app to quit, puts the new bundle in its place, opens
@@ -74,11 +74,11 @@ func updateAsset(version string) string {
 // $2 the bundle, $3 the folder the new one was unpacked in.
 const swap = `while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
 if mv "$2" "$3/old.app"; then
-  mv "$3/FlClash.app" "$2" || mv "$3/old.app" "$2"
+  mv "$3/Flint.app" "$2" || mv "$3/old.app" "$2"
 fi
 [ -d "$2" ] || exit 1
 /usr/bin/open "$2"
-case "$3" in */.FlClash-update-*) /bin/rm -rf "$3" ;; esac
+case "$3" in */.Flint-update-*) /bin/rm -rf "$3" ;; esac
 `
 
 // applyUpdate unpacks the verified archive next to the app, checks the new
@@ -89,7 +89,7 @@ func applyUpdate(a *agent.Agent, path, version string) error {
 	if app == "" {
 		return errors.New("the app does not run from a bundle")
 	}
-	stage, err := os.MkdirTemp(filepath.Dir(app), ".FlClash-update-")
+	stage, err := os.MkdirTemp(filepath.Dir(app), ".Flint-update-")
 	if err != nil {
 		return err
 	}
@@ -100,7 +100,7 @@ func applyUpdate(a *agent.Agent, path, version string) error {
 	if out, err := exec.Command("/usr/bin/ditto", "-x", "-k", path, stage).CombinedOutput(); err != nil {
 		return fail(say.Errorf("the archive did not unpack: %s", strings.TrimSpace(string(out))))
 	}
-	next := filepath.Join(stage, "FlClash.app")
+	next := filepath.Join(stage, "Flint.app")
 	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--deep", "--strict", next).CombinedOutput(); err != nil {
 		return fail(say.Errorf("the new app's signature does not check: %s", strings.TrimSpace(string(out))))
 	}

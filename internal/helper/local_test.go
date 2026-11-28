@@ -10,7 +10,7 @@ import (
 // With no helper installed the app runs the proxy modes itself, and only the
 // tunnel asks for the helper.
 func TestLocalRunsTheProxyModes(t *testing.T) {
-	t.Setenv("FLCLASH_HELPER_SOCK", filepath.Join(t.TempDir(), "none.sock"))
+	t.Setenv("FLINT_HELPER_SOCK", filepath.Join(t.TempDir(), "none.sock"))
 	s := supervisor(t, false)
 	s.HomeDir = t.TempDir()
 	s.Listening = func(int) bool { return true }

@@ -3,7 +3,7 @@
 // against the public key built into it before it installs an update
 // (internal/update).
 //
-//	FLCLASH_SIGNING_KEY=... sign-release SHA256SUMS   writes SHA256SUMS.sig
+//	FLINT_SIGNING_KEY=... sign-release SHA256SUMS   writes SHA256SUMS.sig
 //	sign-release -new FILE                             writes a new private key
 //	                                                   to FILE, prints the public one
 //
@@ -18,7 +18,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/oviron/flclash-desktop/internal/update"
+	"github.com/oviron/flint/internal/update"
 )
 
 func main() {
@@ -42,11 +42,11 @@ func run(args []string) error {
 		return nil
 	}
 	if len(args) != 1 {
-		return errors.New("usage: FLCLASH_SIGNING_KEY=... sign-release FILE | sign-release -new KEYFILE")
+		return errors.New("usage: FLINT_SIGNING_KEY=... sign-release FILE | sign-release -new KEYFILE")
 	}
-	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(os.Getenv("FLCLASH_SIGNING_KEY")))
+	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(os.Getenv("FLINT_SIGNING_KEY")))
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return errors.New("FLCLASH_SIGNING_KEY is not the base64 of a 32-byte seed")
+		return errors.New("FLINT_SIGNING_KEY is not the base64 of a 32-byte seed")
 	}
 	priv := ed25519.NewKeyFromSeed(seed)
 	// A key that is not the one the app trusts would sign releases no copy

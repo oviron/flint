@@ -13,9 +13,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/oviron/flclash-desktop/internal/build"
-	"github.com/oviron/flclash-desktop/internal/ingest"
-	"github.com/oviron/flclash-desktop/internal/say"
+	"github.com/oviron/flint/internal/build"
+	"github.com/oviron/flint/internal/ingest"
+	"github.com/oviron/flint/internal/say"
 )
 
 // Version says which requests the installed helper understands. Raise it
