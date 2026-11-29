@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/oviron/flint/internal/compile"
 )
 
 // Guard is the firewall side of the tunnel: rules that outlive the core.
@@ -112,10 +115,14 @@ func connectedNetworks() []string {
 	return out
 }
 
-// tunName finds the tunnel device by its address.
+// tunName finds the tunnel device by its address. On Linux the device has a
+// name of its own as well, and another tunnel on the same addresses is not it.
 func tunName() string {
 	interfaces, _ := net.Interfaces()
 	for _, iface := range interfaces {
+		if runtime.GOOS == "linux" && iface.Name != compile.LinuxDevice {
+			continue
+		}
 		addrs, _ := iface.Addrs()
 		for _, a := range addrs {
 			if ipnet, ok := a.(*net.IPNet); ok {

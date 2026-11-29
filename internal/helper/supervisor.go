@@ -70,6 +70,9 @@ type Supervisor struct {
 	// TunnelOnly: the helper runs the tunnel alone; the app runs the other
 	// modes itself, and a second core on the same port would only fight it.
 	TunnelOnly bool
+	// AfterTunnel, when set, removes what a core of the tunnel may leave
+	// behind; it is called whenever such a core has ended.
+	AfterTunnel func() error
 
 	mu      sync.Mutex
 	core    *exec.Cmd
@@ -126,6 +129,7 @@ func (s *Supervisor) init() {
 	if s.HomeDir == "" {
 		s.HomeDir = StateDir()
 	}
+	s.afterTunnel()
 	// What is found at start was left by a helper that died while something
 	// ran. What protection held stays held: the person turned it on and
 	// nothing took it off. The rest is put back.
@@ -503,6 +507,7 @@ func (s *Supervisor) coreExited(cmd *exec.Cmd) {
 		return
 	}
 	s.core, s.toCore, s.replies = nil, nil, nil
+	s.afterTunnel()
 	was := s.status
 	guarded := s.Guard != nil && was.Guard == GuardFull
 	proxied := s.SystemProxy != nil && was.Mode == ModeSystem && s.last.Protect
@@ -724,6 +729,18 @@ func (s *Supervisor) halt() {
 		_ = cmd.Process.Kill()
 		<-exited
 	}
+	s.afterTunnel()
+}
+
+// afterTunnel cleans up after a core of the tunnel. It runs under mu, so a
+// core started next cannot have its own rules taken away. Caller holds mu.
+func (s *Supervisor) afterTunnel() {
+	if s.AfterTunnel == nil {
+		return
+	}
+	if err := s.AfterTunnel(); err != nil {
+		log.Printf("cleaning up after the tunnel: %v", err)
+	}
 }
 
 // portAnswers reports whether something listens on the loopback port.
@@ -746,20 +763,7 @@ func portFree(port int) bool {
 	return true
 }
 
-func tunPresent() bool {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return false
-	}
-	for _, a := range addrs {
-		if ipnet, ok := a.(*net.IPNet); ok {
-			if addr, ok := netip.AddrFromSlice(ipnet.IP); ok && tunPrefix.Contains(addr.Unmap()) {
-				return true
-			}
-		}
-	}
-	return false
-}
+func tunPresent() bool { return tunName() != "" }
 
 func parseResolvers(text string) []string {
 	fakeRange := netip.MustParsePrefix("198.18.0.0/15")

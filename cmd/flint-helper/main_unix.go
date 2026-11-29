@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/oviron/flint/internal/helper"
@@ -40,6 +41,11 @@ func main() {
 		_ = os.Truncate(helper.LogPath(), 0)
 	}
 	path := helper.SocketPath()
+	// On Linux systemd makes the directory for the service; a helper started
+	// by hand makes it itself.
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		log.Fatal(err)
+	}
 	_ = os.Remove(path) // a socket left by a previous run
 	// Nobody may connect between the socket appearing and its owner being set.
 	old := syscall.Umask(0o177)
@@ -52,7 +58,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	sup := &helper.Supervisor{CorePath: *corePath, TunnelOnly: true, Guard: helper.NewGuard(), SystemProxy: helper.NewSystemProxy(), UserUID: *uid}
+	sup := &helper.Supervisor{CorePath: *corePath, TunnelOnly: true, Guard: helper.NewGuard(), SystemProxy: helper.NewSystemProxy(), UserUID: *uid, AfterTunnel: helper.ClearTunnel}
 	if sup.Guard != nil {
 		// The guard tells the core from everyone else by its group.
 		sup.CoreGID = helper.CoreGID
@@ -67,5 +73,5 @@ func main() {
 		os.Exit(0)
 	}()
 	log.Printf("listening on %s for uid %d", path, *uid)
-	log.Fatal(sup.Serve(listener))
+	log.Fatal(sup.Serve(helper.OnlyFor(listener, *uid)))
 }
