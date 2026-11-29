@@ -91,12 +91,51 @@ func (h *host) setLogin(on bool) error {
 	entry := "[Desktop Entry]\n" +
 		"Type=Application\n" +
 		"Name=Flint\n" +
+		// Once the package is removed, the entry is passed over rather than
+		// failing at every sign-in.
+		tryExec() +
 		"Exec=" + startCommand() + "\n" +
 		"Icon=" + appID + "\n" +
 		"Terminal=false\n" +
 		"NoDisplay=true\n" +
 		"X-GNOME-Autostart-enabled=true\n"
 	return os.WriteFile(path, []byte(entry), 0o644)
+}
+
+// keepLogin adds the program to try to an entry that starts this copy and
+// was written before entries named it: such an entry outlives the package.
+// The rest of the entry stays as the person may have changed it.
+func (h *host) keepLogin() {
+	path, err := autostartPath()
+	if err != nil || !h.login() {
+		return
+	}
+	// A link is someone's own arrangement, such as dotfiles: it stays a link.
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(data), "\nTryExec=") {
+		return
+	}
+	group := "[Desktop Entry]\n"
+	at := strings.Index(string(data), group)
+	if at < 0 {
+		return
+	}
+	at += len(group)
+	entry := string(data[:at]) + tryExec() + string(data[at:])
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, []byte(entry), 0o644) == nil {
+		_ = os.Rename(tmp, path)
+	}
+}
+
+// tryExec is the line that has the desktop pass over the entry once the
+// program is gone: the desktops skip an entry whose TryExec is not there.
+func tryExec() string {
+	exe, _ := os.Executable()
+	return "TryExec=" + strings.ReplaceAll(exe, `\`, `\\`) + "\n"
 }
 
 // startUpdater looks for new releases. Packages are installed by the

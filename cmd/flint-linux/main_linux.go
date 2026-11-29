@@ -150,6 +150,7 @@ func main() {
 		}
 	}
 	h.startUpdater()
+	h.keepLogin()
 	go h.agent.Serve(listener)
 	h.model.Start()
 	t := startTray(h)
