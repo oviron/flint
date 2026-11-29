@@ -7,6 +7,7 @@ public class Flint.ServersPage : Object, Flint.Page {
     public Subscriptions subscriptions;
 
     Gtk.Box root;
+    Adw.BreakpointBin bin;
     Gtk.ScrolledWindow tab_scroll;
     Gtk.Box tabs;
     string[] tab_groups = {};
@@ -33,7 +34,9 @@ public class Flint.ServersPage : Object, Flint.Page {
     bool fixing;
 
     public string name { get { return "servers"; } }
-    public Gtk.Widget view { get { return root; } }
+    public Gtk.Widget view { get { return bin; } }
+    /// The page is too narrow for the column of protocols.
+    public bool compact { get; set; }
     public string title { owned get { return L.t ("Servers"); } }
     public string subtitle {
         owned get {
@@ -128,6 +131,10 @@ public class Flint.ServersPage : Object, Flint.Page {
         list.add_controller (keys);
 
         scroller = new Gtk.ScrolledWindow ();
+
+        // A line under the header of the state once the list runs under it.
+
+        scroller.add_css_class ("undershoot-top");
         scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
         scroller.vexpand = true;
         scroller.child = list;
@@ -150,6 +157,15 @@ public class Flint.ServersPage : Object, Flint.Page {
         root.append (tab_scroll);
         root.append (stack);
         importer.accept_drops (root);
+        bin = new Adw.BreakpointBin ();
+        bin.width_request = 320;
+        bin.height_request = 200;
+        bin.child = root;
+        var narrow = new Adw.Breakpoint (Adw.BreakpointCondition.parse ("max-width: 500sp"));
+        // Methods, not closures or setters: they would hold the page.
+        narrow.apply.connect (narrow_on);
+        narrow.unapply.connect (narrow_off);
+        bin.add_breakpoint (narrow);
 
         root.destroy.connect (() => {
             if (menu != null) {
@@ -159,6 +175,14 @@ public class Flint.ServersPage : Object, Flint.Page {
         add_row_actions ();
         make_tools ();
         add_window_actions ();
+    }
+
+    void narrow_on () {
+        compact = true;
+    }
+
+    void narrow_off () {
+        compact = false;
     }
 
     /// The order, the measurement and what adds servers, in the header bar.
@@ -238,10 +262,7 @@ public class Flint.ServersPage : Object, Flint.Page {
             list.grab_focus ();
             act ();
         });
-        window.add_action (a);
-        if (accels.length > 0) {
-            window.application.set_accels_for_action ("win." + name, accels);
-        }
+        window.add_keyed (a, accels);
     }
 
     /// What the menus of the rows do.

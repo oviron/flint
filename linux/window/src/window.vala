@@ -28,7 +28,6 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     Page? current;
     string page = "servers";
     string shown_lang = "";
-    bool selecting;
 
     public MainWindow (Adw.Application app, Agent agent, Prefs prefs, string start_page) {
         Object (application: app, agent: agent, prefs: prefs);
@@ -93,8 +92,13 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
             row.set_data<string> ("page", PAGES[i]);
             (PAGES[i] == "settings" ? nav_foot : nav).append (row);
         }
-        nav.row_selected.connect ((row) => nav_selected (row, nav_foot));
-        nav_foot.row_selected.connect ((row) => nav_selected (row, nav));
+        // A list selects the row the keyboard moves to, and Tab moves from
+        // row to row: Tab through the sidebar opened each page in turn and
+        // never reached the page. The lists select nothing; a page opens when
+        // its row is clicked or activated, and the row of the page shown is
+        // drawn as selected (show_page).
+        nav.selection_mode = Gtk.SelectionMode.NONE;
+        nav_foot.selection_mode = Gtk.SelectionMode.NONE;
         // Choosing the page already shown still opens it on a narrow window.
         nav.row_activated.connect (() => split.show_content = true);
         nav_foot.row_activated.connect (() => split.show_content = true);
@@ -186,23 +190,39 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         add_breakpoint (narrow);
     }
 
-    void nav_selected (Gtk.ListBoxRow? row, Gtk.ListBox other) {
-        if (row == null || selecting) {
-            return;
+    /// Adds an action of the window that keys reach. The keys of the window
+    /// reach it also under a dialog, which then lost them to the window: a
+    /// second editor opened, the window closed under the one being filled,
+    /// Ctrl+Shift+V did not paste. While a dialog is open these actions are
+    /// off, and its keys stay with the dialog. Quitting is not one of them.
+    public void add_keyed (SimpleAction action, string[] accels = {}) {
+        add_action (action);
+        // The pages are made again in another language: the name is there once.
+        if (!(action.name in keyed)) {
+            keyed += action.name;
         }
-        selecting = true;
-        other.unselect_all ();
-        selecting = false;
-        show_page (row.get_data<string> ("page"));
+        action.set_enabled (visible_dialog == null);
+        if (accels.length > 0) {
+            application.set_accels_for_action ("win." + action.name, accels);
+        }
+    }
+
+    string[] keyed = {};
+
+    void dialog_changed () {
+        foreach (var name in keyed) {
+            ((SimpleAction) lookup_action (name)).set_enabled (visible_dialog == null);
+        }
     }
 
     void add_actions () {
+        notify["visible-dialog"].connect (dialog_changed);
         var page_action = new SimpleAction ("page", VariantType.STRING);
         page_action.activate.connect ((a, v) => {
             show_page (v.get_string ());
             split.show_content = true;
         });
-        add_action (page_action);
+        add_keyed (page_action);
         for (int i = 0; i < 4; i++) {
             application.set_accels_for_action ("win.page::" + PAGES[i], { "<Control>%d".printf (i + 1) });
         }
@@ -217,13 +237,11 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
             search.grab_focus ();
             search.select_region (0, -1);
         });
-        add_action (find);
-        application.set_accels_for_action ("win.find", { "<Control>f" });
+        add_keyed (find, { "<Control>f" });
 
         var close_window = new SimpleAction ("close", null);
         close_window.activate.connect (() => close ());
-        add_action (close_window);
-        application.set_accels_for_action ("win.close", { "<Control>w" });
+        add_keyed (close_window, { "<Control>w" });
 
         var disconnect = new SimpleAction ("disconnect", null);
         disconnect.activate.connect (() => agent.turn_off ());
@@ -308,25 +326,17 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         // A narrow window shows the page asked for, not the sidebar.
         split.show_content = true;
         // The sidebar follows, whichever way the page was chosen.
-        selecting = true;
-        for (int i = 0; i < PAGES.length; i++) {
-            if (PAGES[i] != name) {
-                continue;
-            }
-            var list = name == "settings" ? nav_foot : nav;
-            var other = name == "settings" ? nav : nav_foot;
-            other.unselect_all ();
-            // A list selects the row the keyboard moves to: the list without
-            // the page shown only takes a row when it is activated, or
-            // Tab through it would open its first page.
-            other.selection_mode = Gtk.SelectionMode.NONE;
-            list.selection_mode = Gtk.SelectionMode.SINGLE;
-            var row = list.get_row_at_index (name == "settings" ? 0 : i);
-            if (list.get_selected_row () != row) {
-                list.select_row (row);
+        foreach (var list in new Gtk.ListBox[] { nav, nav_foot }) {
+            for (var row = list.get_row_at_index (0); row != null; row = (Gtk.ListBoxRow?) row.get_next_sibling ()) {
+                var shown = row.get_data<string> ("page") == name;
+                if (shown) {
+                    row.set_state_flags (Gtk.StateFlags.SELECTED, false);
+                } else {
+                    row.unset_state_flags (Gtk.StateFlags.SELECTED);
+                }
+                row.update_state (Gtk.AccessibleState.SELECTED, shown, -1);
             }
         }
-        selecting = false;
         if (next == current) {
             return;
         }

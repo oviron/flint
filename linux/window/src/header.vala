@@ -7,7 +7,7 @@ public class Flint.StatusHeader : Object {
     Agent agent { get { return window.agent; } }
     Adw.Banner banner;
 
-    public Gtk.Box view;
+    public Adw.BreakpointBin view;
     Gtk.Box card;
     Gtk.Box badge;
     Gtk.Image badge_icon;
@@ -48,6 +48,8 @@ public class Flint.StatusHeader : Object {
         badge.append (badge_icon);
 
         headline = Ui.label ("", { "title-2" });
+        // Cut short only where the window is too narrow for the word.
+        headline.ellipsize = Pango.EllipsizeMode.END;
         test_mark = Ui.label (L.t ("Test environment"), { "caption-heading", "warning" });
         test_mark.valign = Gtk.Align.CENTER;
         var title_row = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
@@ -76,6 +78,9 @@ public class Flint.StatusHeader : Object {
         traffic.valign = Gtk.Align.CENTER;
         traffic.append (graph);
         traffic.append (rates);
+        // Shown or not by the traffic; the slot is put away on a narrow header.
+        var traffic_slot = new Adw.Bin ();
+        traffic_slot.child = traffic;
 
         spinner = new Gtk.Spinner ();
         spinner.valign = Gtk.Align.CENTER;
@@ -88,7 +93,7 @@ public class Flint.StatusHeader : Object {
         var top = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 14);
         top.append (badge);
         top.append (titles);
-        top.append (traffic);
+        top.append (traffic_slot);
         top.append (spinner);
         top.append (button);
 
@@ -146,11 +151,14 @@ public class Flint.StatusHeader : Object {
 
         var spacer = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
         spacer.hexpand = true;
+        var rest = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
+        rest.hexpand = true;
+        rest.append (policies);
+        rest.append (spacer);
+        rest.append (address);
         var choices = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
         choices.append (segments);
-        choices.append (policies);
-        choices.append (spacer);
-        choices.append (address);
+        choices.append (rest);
 
         card = new Gtk.Box (Gtk.Orientation.VERTICAL, 14);
         card.add_css_class ("card");
@@ -158,9 +166,25 @@ public class Flint.StatusHeader : Object {
         card.append (top);
         card.append (choices);
 
-        view = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-        view.add_css_class ("status-header");
-        view.append (card);
+        var frame = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        frame.add_css_class ("status-header");
+        frame.append (card);
+
+        // A header narrower than the switches and the choices in one row,
+        // in a narrow window or beside the sidebar, puts them in two and
+        // leaves the graph out. The header measures itself, not the window:
+        // the sidebar takes a part of it or none.
+        view = new Adw.BreakpointBin ();
+        view.width_request = 320;
+        view.height_request = 120;
+        view.child = frame;
+        var narrow = new Adw.Breakpoint (Adw.BreakpointCondition.parse ("max-width: 720sp"));
+        narrow.add_setter (choices, "orientation", Gtk.Orientation.VERTICAL);
+        narrow.add_setter (traffic_slot, "visible", false);
+        // The colour of the card says the state; the words need the room.
+        narrow.add_setter (badge, "visible", false);
+        narrow.add_setter (frame, "css-classes", new string[] { "status-header", "narrow" });
+        view.add_breakpoint (narrow);
 
         banner.button_clicked.connect (notice_action);
     }

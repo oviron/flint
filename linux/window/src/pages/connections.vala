@@ -275,6 +275,10 @@ namespace Flint {
             table.add_controller (click);
 
             scroller = new Gtk.ScrolledWindow ();
+
+            // A line under the header of the state once the list runs under it.
+
+            scroller.add_css_class ("undershoot-top");
             scroller.vexpand = true;
             scroller.child = table;
             // A bar that shows itself on every move would redraw the table

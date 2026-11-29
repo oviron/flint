@@ -79,6 +79,10 @@ public class Flint.PoliciesPage : Object, Flint.Page {
         list.add_controller (click);
 
         var scroller = new Gtk.ScrolledWindow ();
+
+        // A line under the header of the state once the list runs under it.
+
+        scroller.add_css_class ("undershoot-top");
         scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
         scroller.vexpand = true;
         scroller.child = list;
@@ -133,21 +137,14 @@ public class Flint.PoliciesPage : Object, Flint.Page {
     void window_action (string name, string[] accels, owned Act act) {
         var a = new SimpleAction (name, null);
         a.activate.connect (() => {
-            // The keys of the window still reach it under a dialog; one
-            // dialog at a time.
-            if (window.visible_dialog != null) {
-                return;
-            }
             window.show_page ("routing");
             // Out of the menu the action came from, if any: in a closed
             // menu the keys of the window would reach nothing.
             focus_list ();
             act ();
         });
-        window.add_action (a);
-        if (accels.length > 0) {
-            window.application.set_accels_for_action ("win." + name, accels);
-        }
+        // Off under a dialog: one editor at a time.
+        window.add_keyed (a, accels);
     }
 
     /// What the menu of a row does.

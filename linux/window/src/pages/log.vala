@@ -174,6 +174,10 @@ namespace Flint {
             list.add_controller (keys);
 
             scroller = new Gtk.ScrolledWindow ();
+
+            // A line under the header of the state once the list runs under it.
+
+            scroller.add_css_class ("undershoot-top");
             scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
             scroller.vexpand = true;
             scroller.child = list;

@@ -68,6 +68,7 @@ namespace Flint {
             // A column of its own width, as in the other apps.
             protocol.width_chars = 22;
             protocol.max_width_chars = 22;
+            page.bind_property ("compact", protocol, "visible", BindingFlags.SYNC_CREATE | BindingFlags.INVERT_BOOLEAN);
             dot = new Gtk.Label ("●");
             dot.add_css_class ("delay-dot");
             delay = Ui.label ("", { "dim-label", "numeric", "caption" });

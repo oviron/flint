@@ -199,7 +199,9 @@ public class Flint.SettingsView : Object, Flint.Page {
     Field field (string? placeholder, int chars, Gtk.InputPurpose purpose, owned Take take) {
         var e = new Gtk.Entry ();
         e.valign = Gtk.Align.CENTER;
-        e.width_chars = chars;
+        // As wide as chars where there is room; a narrow window gives the
+        // words of the row the room first.
+        e.width_chars = int.max (6, chars / 2);
         e.max_width_chars = chars;
         e.input_purpose = purpose;
         if (placeholder != null) {

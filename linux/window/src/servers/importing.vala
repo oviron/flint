@@ -119,11 +119,13 @@ public class Flint.Importer : Object {
     void from_file_at (File file) {
         var name = file.get_basename () ?? "";
         if (is_picture (name) && Qr.available) {
-            try {
-                import_picture (Gdk.Texture.from_file (file));
-            } catch (Error e) {
-                Ui.say.begin (L.t ("The picture could not be read"), e.message);
-            }
+            Qr.read_file.begin (file, (obj, res) => {
+                try {
+                    import_codes (Qr.read_file.end (res));
+                } catch (Error e) {
+                    Ui.say.begin (L.t ("The picture could not be read"), e.message);
+                }
+            });
             return;
         }
         read_file.begin (file);
@@ -164,19 +166,20 @@ public class Flint.Importer : Object {
     /// Reads the QR codes of a picture and imports what they say.
     void import_picture (Gdk.Texture picture) {
         Qr.read.begin (picture, (obj, res) => {
-            string[] codes;
             try {
-                codes = Qr.read.end (res);
+                import_codes (Qr.read.end (res));
             } catch (Error e) {
                 Ui.say.begin (L.t ("The picture could not be read"), e.message);
-                return;
-            }
-            if (codes.length == 0) {
-                Ui.say.begin (L.t ("No QR code was found in the picture"));
-            } else {
-                import_text (string.joinv ("\n", codes));
             }
         });
+    }
+
+    void import_codes (string[] codes) {
+        if (codes.length == 0) {
+            Ui.say.begin (L.t ("No QR code was found in the picture"));
+        } else {
+            import_text (string.joinv ("\n", codes));
+        }
     }
 
     /// The text when it is one web address and nothing more.
