@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oviron/flint/internal/compile"
@@ -272,10 +273,15 @@ func mode(state store.State) string {
 	return state.Mode
 }
 
+// changing lets one change of this process at a time run and be kept.
+var changing sync.Mutex
+
 // change saves an edit of the settings; what runs takes it at once. What runs
 // takes it first: an edit it refuses, such as a port another program holds, is
 // not kept, or the next change of anything would apply it unasked.
 func change(st *store.Store, edit func(*store.State) error) error {
+	changing.Lock()
+	defer changing.Unlock()
 	if status, err := Status(); err != nil || !status.Running {
 		return st.Update(edit)
 	}
@@ -286,10 +292,23 @@ func change(st *store.Store, edit func(*store.State) error) error {
 	if err := edit(&state); err != nil {
 		return err
 	}
-	if _, err := apply(st, state); err != nil {
+	ran, err := apply(st, state)
+	if err != nil {
 		return err
 	}
-	return st.Update(edit)
+	// Another program applied a change after this one: what runs is its, and
+	// so is what it keeps.
+	if now, err := Status(); err == nil && now.Revision != ran.Revision {
+		return say.New("another change of the settings came in meanwhile; this one was not kept")
+	}
+	if err := st.Update(edit); err != nil {
+		// What runs goes back to what is kept.
+		if saved, loadErr := st.Load(); loadErr == nil {
+			_, _ = apply(st, saved)
+		}
+		return err
+	}
+	return nil
 }
 
 // SetMode chooses how the host is served.

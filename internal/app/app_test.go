@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -89,5 +91,57 @@ func TestRefusedChangeIsNotKept(t *testing.T) {
 	}
 	if state, _ := st.Load(); state.LocalPort() != 7891 || len(applied) != 1 {
 		t.Fatalf("port %d, applied %d", state.LocalPort(), len(applied))
+	}
+}
+
+// What is kept is what runs: a change another program applied meanwhile, or a
+// save that fails, leaves the two alike.
+func TestKeptIsWhatRuns(t *testing.T) {
+	st := open(t)
+	if _, err := Import(st, "default", "hy2://p@a.example:443#one\n"); err != nil {
+		t.Fatal(err)
+	}
+	view, err := Snapshot(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Select(st, view.Servers[0].ID, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	var runs helper.Request
+	overtaken := false
+	callHelper = func(req helper.Request, _ time.Duration) (helper.Status, error) {
+		if req.Op == helper.OpApply {
+			runs = req
+		}
+		status := helper.Status{Running: true, Port: runs.Port, Revision: runs.Revision}
+		if req.Op == helper.OpStatus && overtaken && runs.Revision != 0 {
+			// The other program's change: a later revision.
+			status.Revision++
+		}
+		return status, nil
+	}
+	t.Cleanup(func() { callHelper = helper.Call })
+
+	overtaken = true
+	if err := SetPort(st, 7891); err == nil {
+		t.Fatal("a change overtaken by another was reported as kept")
+	}
+	if state, _ := st.Load(); state.LocalPort() != store.DefaultPort {
+		t.Fatalf("kept port %d of the overtaken change", state.LocalPort())
+	}
+
+	overtaken = false
+	dir := filepath.Dir(st.CoreDir())
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	if err := SetPort(st, 7892); err == nil {
+		t.Fatal("a change that could not be saved was reported as kept")
+	}
+	if state, _ := st.Load(); state.LocalPort() != store.DefaultPort || runs.Port != store.DefaultPort {
+		t.Fatalf("kept port %d, runs port %d", state.LocalPort(), runs.Port)
 	}
 }
