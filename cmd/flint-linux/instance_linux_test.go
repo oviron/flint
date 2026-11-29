@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,7 +37,9 @@ func TestClaim(t *testing.T) {
 		t.Fatalf("second claim: %v %q", err, again)
 	}
 	got := make(chan agent.Message, 1)
-	go func() {
+	// answer takes one action and answers it with reply, or closes without
+	// a word when reply is empty, as a Flint that quits does.
+	answer := func(reply string) {
 		conn, err := l.Accept()
 		if err != nil {
 			return
@@ -45,17 +48,44 @@ func TestClaim(t *testing.T) {
 		var m agent.Message
 		if line, err := bufio.NewReader(conn).ReadBytes('\n'); err == nil && json.Unmarshal(line, &m) == nil {
 			got <- m
+			if reply != "" {
+				conn.Write([]byte(fmt.Sprintf(`{"id":%d,"event":"reply","reply":%s}`+"\n", m.ID, reply)))
+			}
 		}
-	}()
+	}
 	exe, _ := os.Executable()
+	go answer(`{}`)
 	if err := passOn(socket, filepath.Dir(exe), agentAction(false, "log", "")); err != nil {
 		t.Fatal(err)
 	}
 	if m := <-got; m.Action != "open" || m.Page != "log" {
 		t.Fatalf("passed on %+v", m)
 	}
+	// A Flint that is quitting refuses, or goes before it answers: this
+	// start is to wait and take its place.
+	for _, reply := range []string{`{"error":"Flint is quitting"}`, ""} {
+		go answer(reply)
+		if err := passOn(socket, filepath.Dir(exe), agentAction(true, "", "")); !errors.Is(err, errNotListening) {
+			t.Fatalf("answered %q: %v", reply, err)
+		}
+		<-got
+	}
 	if err := passOn(socket, "/elsewhere", agentAction(true, "", "")); err == nil {
 		t.Fatal("a copy from another folder was brought up")
+	}
+
+	// A Flint that starts again as a new version takes the lock over.
+	fd, err := keepLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(lockEnv, fd)
+	l.Close()
+	if l, _, err = claim(); err != nil || lock != first && lock.Fd() != first.Fd() {
+		t.Fatalf("the lock was not taken over: %v", err)
+	}
+	if os.Getenv(lockEnv) != "" {
+		t.Fatal("the descriptor is left for the children")
 	}
 
 	// The holder is killed: its socket stays, its lock goes.

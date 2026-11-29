@@ -59,6 +59,10 @@ type Model struct {
 	Call func(bridge.Request) bridge.Reply
 	// Lang is the language messages are written in.
 	Lang string
+	// NoAutoConnect keeps the connection as it is at start even when the
+	// person asked to connect then: a host that starts again after an
+	// upgrade puts back what was on itself.
+	NoAutoConnect bool
 
 	mu         sync.Mutex
 	view       app.View
@@ -301,7 +305,7 @@ func (m *Model) finish(reply bridge.Reply, quiet, done bool) {
 	if !m.started && m.haveView && m.haveStatus {
 		m.started = true
 		// Once, at start: connect if that is what the person set.
-		autoConnect = m.view.AutoConnect && m.helperReady() && !m.status.Running && !m.status.Blocked && m.selected() != nil && !m.busy
+		autoConnect = !m.NoAutoConnect && m.view.AutoConnect && m.helperReady() && !m.status.Running && !m.status.Blocked && m.selected() != nil && !m.busy
 	}
 	m.mu.Unlock()
 	m.askExit()
