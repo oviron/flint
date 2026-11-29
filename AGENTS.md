@@ -57,8 +57,13 @@ menu of Windows and Linux (`internal/tray`).
   policy, mode, port, LAN, auth, DNS, protection) is kept only after what runs
   has taken it: an edit the core refuses, such as a port another program
   holds, is not written, or the next change of anything would apply it
-  unasked. Settings of the app alone, such as connecting at launch, are
-  written directly.
+  unasked. The rules of the policy in use (`WritePolicy`) go the same way.
+  Settings of the app alone, such as connecting at launch, are written
+  directly.
+- Every step that changes what runs and what is kept holds the store
+  (`store.Hold`, a file lock in the data folder), so programs on one store
+  take turns: changes, turning on, removals and restoring a backup. Turning
+  off does not wait for it.
 - Public files are in English and carry no private context.
 
 ## Layout
