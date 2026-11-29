@@ -16,10 +16,11 @@ public class Flint.Prefs : Object {
         try {
             var parser = new Json.Parser ();
             parser.load_from_file (path);
-            var o = parser.get_root ().get_object ();
-            if (o == null) {
+            var root = parser.get_root ();
+            if (root == null || root.get_node_type () != Json.NodeType.OBJECT) {
                 return;
             }
+            var o = root.get_object ();
             var w = (int) J.num (o, "width");
             var h = (int) J.num (o, "height");
             if (w >= 360 && h >= 360) {

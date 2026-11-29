@@ -3,22 +3,6 @@
 // SettingsPage.cs and SettingsWindow.swift lay them out, in the rows of
 // libadwaita. There is no shortcut to connect: the host offers none on Linux
 // (app.noHotKey), as Wayland gives one only through a portal.
-namespace Flint.SettingsPage {
-    public Page make (MainWindow window) {
-        return new SettingsView (window);
-    }
-}
-
-/// The icons of the app are built into the window, where GtkApplication
-/// adds them to the icon theme: the about box and the window find them even
-/// where the package has not put them there.
-namespace Flint.Icons {
-    /// The icon of the app, or Captain Flint's when the person chose it.
-    public unowned string app (bool pirate) {
-        return pirate ? "io.github.oviron.flint-pirate" : "io.github.oviron.flint";
-    }
-}
-
 public class Flint.SettingsView : Object, Flint.Page {
     const string LICENSE = "https://github.com/oviron/flint/blob/main/LICENSE";
     const string SOURCE = "https://github.com/oviron/flint";
@@ -53,15 +37,37 @@ public class Flint.SettingsView : Object, Flint.Page {
         public bool edited;
     }
 
+    static unowned string app_icon (bool pirate) {
+        return pirate ? "io.github.oviron.flint-pirate" : "io.github.oviron.flint";
+    }
+
     public SettingsView (MainWindow window) {
         this.window = window;
         // The window's own icon, where the desktop takes it from the window
         // (X11); Wayland shows the one of the desktop entry.
-        window.icon_name = Icons.app (window.prefs.pirate_icon);
+        window.icon_name = app_icon (window.prefs.pirate_icon);
         build ();
         var about_action = new SimpleAction ("about", null);
         about_action.activate.connect (about);
         window.add_action (about_action);
+    }
+
+    public void close () {
+        page = null;
+        protect = null;
+        lan = null;
+        login = null;
+        auto_connect = null;
+        pirate = null;
+        auto_update = null;
+        port = null;
+        auth = null;
+        dns = null;
+        auth_row = null;
+        update_row = null;
+        update_button = null;
+        install_helper = null;
+        remove_helper = null;
     }
 
     public string name { get { return "settings"; } }
@@ -89,15 +95,25 @@ public class Flint.SettingsView : Object, Flint.Page {
                 Ui.say.begin (L.t ("The setting was not changed"), L.t ("The local port is a whole number from 1024 to 65535."));
                 return;
             }
-            apply.begin ("port", number.to_string ());
+            if (number != agent.s.view.port) {
+                apply.begin ("port", number.to_string ());
+            }
         });
         lan = switch_row (L.t ("Let the local network use it"), L.t ("Other devices at home can point at this computer's address and the port."),
             (on) => apply.begin ("lan", on ? "on" : "off"));
-        auth = field (L.t ("user:password"), 18, Gtk.InputPurpose.FREE_FORM, (value) => apply.begin ("auth", value));
+        auth = field (L.t ("user:password"), 18, Gtk.InputPurpose.FREE_FORM, (value) => {
+            if (value != agent.s.view.auth) {
+                apply.begin ("auth", value);
+            }
+        });
         auth_row = field_row (L.t ("Login for other devices"), L.t ("Empty asks for none. This computer is never asked."), auth.entry);
         page.add (group ({ field_row (L.t ("Local port"), L.t ("HTTP and SOCKS on 127.0.0.1"), port.entry), lan, auth_row }));
 
-        dns = field (null, 24, Gtk.InputPurpose.URL, (value) => apply.begin ("dns", value));
+        dns = field (null, 24, Gtk.InputPurpose.URL, (value) => {
+            if (value != agent.s.view.dns) {
+                apply.begin ("dns", value);
+            }
+        });
         page.add (group ({ field_row (L.t ("DNS in TUN mode"), L.t ("Resolves names for what goes through the tunnel."), dns.entry) }));
 
         login = switch_row (L.t ("Launch at Login"), null, (on) => {
@@ -117,7 +133,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         pirate = switch_row (L.t ("Captain Flint icon"), L.t ("Use the pirate icon in About Flint and for the window on X11."), (on) => {
             window.prefs.pirate_icon = on;
             window.prefs.save ();
-            window.icon_name = Icons.app (on);
+            window.icon_name = app_icon (on);
         });
         page.add (group ({ login, auto_connect, pirate }));
 
@@ -273,9 +289,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         return row;
     }
 
-    delegate void Act ();
-
-    static Adw.ActionRow action_row (string title, string icon, owned Act act) {
+    static Adw.ActionRow action_row (string title, string icon, owned Ui.Act act) {
         var row = new Adw.ActionRow ();
         row.use_markup = false;
         row.title = title;
@@ -303,15 +317,19 @@ public class Flint.SettingsView : Object, Flint.Page {
         var s = agent.s;
         filling = true;
         protect.active = s.view.protect;
+        protect.sensitive = !s.busy;
         login.active = agent.app.login;
         auto_connect.active = s.view.auto_connect;
         pirate.active = window.prefs.pirate_icon;
         show_field (port, s.view.port.to_string ());
+        port.entry.sensitive = !s.busy;
         lan.active = s.view.lan;
+        lan.sensitive = !s.busy;
         show_field (auth, s.view.auth);
         // The login is asked only of devices on the network.
-        auth_row.sensitive = s.view.lan;
+        auth_row.sensitive = s.view.lan && !s.busy;
         show_field (dns, s.view.dns);
+        dns.entry.sensitive = !s.busy;
         show_update ();
         show_helper ();
         filling = false;
@@ -402,17 +420,8 @@ public class Flint.SettingsView : Object, Flint.Page {
         }
     }
 
-    static Gtk.FileFilter json_filter () {
-        var json = new Gtk.FileFilter ();
-        json.name = "JSON";
-        json.add_pattern ("*.json");
-        json.add_mime_type ("application/json");
-        return json;
-    }
-
-    /// The engine reads and writes the backup by its path, so a file
-    /// somewhere else (a phone, a share the desktop opens itself) is refused
-    /// with a word; null also when the dialog was dismissed.
+    /// The engine reads and writes the backup by its path, so a non-local file
+    /// is refused with a word; null also when the dialog was dismissed.
     static string? local_path (File? file) {
         if (file == null) {
             return null;
@@ -426,12 +435,10 @@ public class Flint.SettingsView : Object, Flint.Page {
 
     void save_backup () {
         var dialog = new Gtk.FileDialog ();
-        dialog.title = L.t ("Save a Backup…");
+        dialog.title = L.t ("Save a Backup…").replace ("…", "");
         dialog.initial_name = "Flint backup.json";
-        var filters = new ListStore (typeof (Gtk.FileFilter));
-        var json = json_filter ();
-        filters.append (json);
-        dialog.filters = filters;
+        var json = Ui.file_filter ("JSON", { "*.json" }, "application/json");
+        dialog.filters = Ui.file_filters ({ json }, false);
         dialog.default_filter = json;
         dialog.save.begin (window, null, (obj, res) => {
             string? path = null;
@@ -456,16 +463,9 @@ public class Flint.SettingsView : Object, Flint.Page {
 
     void restore_backup () {
         var dialog = new Gtk.FileDialog ();
-        dialog.title = L.t ("Restore from a Backup…");
-        var filters = new ListStore (typeof (Gtk.FileFilter));
-        var json = json_filter ();
-        filters.append (json);
-        // A backup renamed without .json still opens.
-        var all = new Gtk.FileFilter ();
-        all.name = L.t ("All Files");
-        all.add_pattern ("*");
-        filters.append (all);
-        dialog.filters = filters;
+        dialog.title = L.t ("Restore from a Backup…").replace ("…", "");
+        var json = Ui.file_filter ("JSON", { "*.json" }, "application/json");
+        dialog.filters = Ui.file_filters ({ json });
         dialog.default_filter = json;
         dialog.open.begin (window, null, (obj, res) => {
             string? path = null;
@@ -507,7 +507,7 @@ public class Flint.SettingsView : Object, Flint.Page {
     void about () {
         var dialog = new Adw.AboutDialog ();
         dialog.application_name = "Flint";
-        dialog.application_icon = Icons.app (window.prefs.pirate_icon);
+        dialog.application_icon = app_icon (window.prefs.pirate_icon);
         dialog.version = agent.app.version;
         dialog.website = SOURCE;
         dialog.issue_url = SOURCE + "/issues";

@@ -14,23 +14,13 @@ public class Flint.Subscriptions : Object {
         return row;
     }
 
-    static Gtk.ListBox fields (Adw.EntryRow[] rows) {
-        var box = new Gtk.ListBox ();
-        box.selection_mode = Gtk.SelectionMode.NONE;
-        box.add_css_class ("boxed-list");
-        foreach (var r in rows) {
-            box.append (r);
-        }
-        return box;
-    }
-
     /// Asks for the address of a subscription and adds it.
     public void add (string? prefill) {
         var address = field ("https://");
         address.input_purpose = Gtk.InputPurpose.URL;
         var name = field (L.t ("Name (optional)"));
         var dialog = new Adw.AlertDialog (L.t ("Add a Subscription"), L.t ("The address your provider gave you. Flint reads the list of servers from it and keeps it up to date."));
-        dialog.extra_child = fields ({ address, name });
+        dialog.extra_child = Ui.boxed ({ address, name });
         dialog.add_response ("cancel", L.t ("Cancel"));
         dialog.add_response ("add", L.t ("Add"));
         dialog.set_response_appearance ("add", Adw.ResponseAppearance.SUGGESTED);
@@ -66,28 +56,9 @@ public class Flint.Subscriptions : Object {
             r.name = name.text;
             r.text = address.text.strip ();
             agent.subscription.begin (r, (o, rs) => {
-                report (agent.subscription.end (rs), L.t ("The subscription was not added"));
+                Importer.report_import (agent.subscription.end (rs), L.t ("The subscription was not added"));
             });
         });
-    }
-
-    /// Says why a subscription was not added or updated, or which of its
-    /// servers were left out: an update drops the servers it no longer lists.
-    static void report (Reply reply, string not_done) {
-        var failed = reply.imported != null ? reply.imported.failed : new GenericArray<Failure> ();
-        if (reply.ok && failed.length == 0) {
-            return;
-        }
-        string[] lines = {};
-        if (!reply.ok) {
-            lines += reply.error;
-        }
-        for (int i = 0; i < failed.length && i < 8; i++) {
-            lines += L.f ("Entry %d: %@", failed[i].entry, failed[i].reason);
-        }
-        var imported = reply.imported != null ? reply.imported.imported.length : 0;
-        var title = reply.ok ? L.f ("Imported %d, not imported %d", imported, failed.length) : not_done;
-        Ui.say.begin (title, string.joinv ("\n\n", lines));
     }
 
     public void update (string name) {
@@ -97,7 +68,7 @@ public class Flint.Subscriptions : Object {
         var r = new Request ("subUpdate");
         r.name = name;
         agent.subscription.begin (r, (obj, res) => {
-            report (agent.subscription.end (res), L.f ("The subscription “%@” was not updated", name));
+            Importer.report_import (agent.subscription.end (res), L.f ("The subscription “%@” was not updated", name));
         });
     }
 
@@ -113,7 +84,7 @@ public class Flint.Subscriptions : Object {
         every.input_purpose = Gtk.InputPurpose.DIGITS;
         var skip = field (L.t ("Leave out servers with these words, comma-separated"), sub.skip);
         var dialog = new Adw.AlertDialog (L.f ("Subscription “%@”", name), sub.host);
-        dialog.extra_child = fields ({ address, client, every, skip });
+        dialog.extra_child = Ui.boxed ({ address, client, every, skip });
         dialog.add_response ("cancel", L.t ("Cancel"));
         dialog.add_response ("save", L.t ("Save"));
         dialog.set_response_appearance ("save", Adw.ResponseAppearance.SUGGESTED);
@@ -131,7 +102,7 @@ public class Flint.Subscriptions : Object {
             r.every = hours.to_string ();
             r.skip = skip.text;
             agent.subscription.begin (r, (o, rs) => {
-                report (agent.subscription.end (rs), L.f ("The subscription “%@” was not updated", name));
+                Importer.report_import (agent.subscription.end (rs), L.f ("The subscription “%@” was not updated", name));
             });
         });
     }

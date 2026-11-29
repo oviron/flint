@@ -40,7 +40,7 @@ endif
 # The strings are those of every Flint app, read from l10n as they are.
 resources = gnome.compile_resources('resources',
   'data/flint-window.gresource.xml',
-  source_dir: ['data', '../../l10n'],
+  source_dir: ['data', '../data/icons', '../../l10n'],
   c_name: 'flint_window',
 )
 
@@ -74,7 +74,7 @@ executable('flint-window', sources, resources,
   dependencies: deps,
   vala_args: vala_args,
   # The C that valac writes is not ours to warn about.
-  c_args: ['-w', '-DGETTEXT_PACKAGE="flint"'],
+  c_args: ['-w'],
   link_args: ['-lm'],
   install: true,
   install_dir: get_option('libdir') / 'flint',

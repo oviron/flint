@@ -33,6 +33,8 @@ public class Flint.StatusHeader : Object {
     bool copied;
     bool filling;
     string look = "";
+    ulong banner_sig;
+    uint copy_timer;
 
     public StatusHeader (MainWindow window, Adw.Banner banner) {
         this.window = window;
@@ -186,7 +188,18 @@ public class Flint.StatusHeader : Object {
         narrow.add_setter (frame, "css-classes", new string[] { "status-header", "narrow" });
         view.add_breakpoint (narrow);
 
-        banner.button_clicked.connect (notice_action);
+        banner_sig = banner.button_clicked.connect (notice_action);
+    }
+
+    public void close () {
+        if (banner_sig != 0) {
+            banner.disconnect (banner_sig);
+            banner_sig = 0;
+        }
+        if (copy_timer != 0) {
+            Source.remove (copy_timer);
+            copy_timer = 0;
+        }
     }
 
     static Gtk.ListItemFactory policy_factory (bool short) {
@@ -236,8 +249,12 @@ public class Flint.StatusHeader : Object {
         return st.running ? "on" : "off";
     }
 
-    public void update () {
+    public void update (bool shown = true) {
         var s = agent.s;
+        if (!shown) {
+            update_notice (s);
+            return;
+        }
         var st = s.status;
         filling = true;
 
@@ -400,10 +417,11 @@ public class Flint.StatusHeader : Object {
         copied = true;
         address_text.label = L.t ("Copied");
         address_icon.icon_name = "object-select-symbolic";
-        Timeout.add (1200, () => {
+        copy_timer = Timeout.add (1200, () => {
+            copy_timer = 0;
             copied = false;
             address_icon.icon_name = "edit-copy-symbolic";
-            update ();
+            update (view.visible);
             return Source.REMOVE;
         });
     }

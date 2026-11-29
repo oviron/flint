@@ -25,26 +25,6 @@ public interface Flint.Page : Object {
     public virtual void search (string query) {}
     public virtual void shown () {}
     public virtual void hidden () {}
-}
-
-/// A page still to be made: it says what it will hold.
-public class Flint.PlannedPage : Object, Flint.Page {
-    string _name;
-    string _title;
-    Adw.StatusPage status;
-
-    public PlannedPage (string name, string title, string icon) {
-        _name = name;
-        _title = title;
-        status = new Adw.StatusPage ();
-        status.icon_name = icon;
-        status.title = title;
-        status.vexpand = true;
-    }
-
-    public string name { get { return _name; } }
-    public Gtk.Widget view { get { return status; } }
-    public string title { owned get { return _title; } }
-
-    public void update (bool force) {}
+    /// Releases menus, timers and widget cycles when the page is replaced.
+    public virtual void close () {}
 }

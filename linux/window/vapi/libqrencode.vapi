@@ -3,26 +3,18 @@
 namespace QREncode {
     [CCode (cname = "QRecLevel", cprefix = "QR_ECLEVEL_", has_type_id = false)]
     public enum EcLevel {
-        L,
-        M,
-        Q,
-        H
+        M
     }
 
     [CCode (cname = "QRencodeMode", cprefix = "QR_MODE_", has_type_id = false)]
     public enum Mode {
-        NUL,
-        NUM,
-        AN,
         [CCode (cname = "QR_MODE_8")]
-        B8,
-        KANJI
+        B8
     }
 
     [Compact]
     [CCode (cname = "QRcode", free_function = "QRcode_free")]
     public class Code {
-        public int version;
         public int width;
         [CCode (array_length = false)]
         public uint8[] data;

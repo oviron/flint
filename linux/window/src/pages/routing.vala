@@ -1,11 +1,5 @@
 // The routing page: the policies, to pick one, write one or bring one from a
 // rules file, as RoutingPage.cs and RoutingView.swift draw it.
-namespace Flint.RoutingPage {
-    public Page make (MainWindow window) {
-        return new PoliciesPage (window);
-    }
-}
-
 public class Flint.PoliciesPage : Object, Flint.Page {
     unowned MainWindow window;
     Agent agent { get { return window.agent; } }
@@ -79,9 +73,6 @@ public class Flint.PoliciesPage : Object, Flint.Page {
         list.add_controller (click);
 
         var scroller = new Gtk.ScrolledWindow ();
-
-        // A line under the header of the state once the list runs under it.
-
         scroller.add_css_class ("undershoot-top");
         scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
         scroller.vexpand = true;
@@ -107,10 +98,11 @@ public class Flint.PoliciesPage : Object, Flint.Page {
         root = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         root.add_css_class ("routing-page");
         root.append (stack);
-        accept_drops ();
-        root.destroy.connect (() => {
-            if (menu != null) {
-                menu.unparent ();
+        Ui.accept_drops (root, (file) => import_file.begin (file), (text) => {
+            if (text.length > Importer.LIMIT) {
+                Ui.say.begin (L.t ("The policy was not imported"), L.t ("The text is larger than 1 MB: a rules file is smaller."));
+            } else {
+                import_text (text, "policy");
             }
         });
 
@@ -126,7 +118,19 @@ public class Flint.PoliciesPage : Object, Flint.Page {
         add_window_actions ();
     }
 
-    delegate void Act ();
+    public void close () {
+        if (menu != null) {
+            menu.unparent ();
+            menu = null;
+        }
+        menu_policy = null;
+        root = null;
+        stack = null;
+        list = null;
+        empty = null;
+        add_button = null;
+        row_actions = null;
+    }
 
     /// The keys of the other apps: Ctrl+N writes a new policy, from any page.
     void add_window_actions () {
@@ -134,7 +138,7 @@ public class Flint.PoliciesPage : Object, Flint.Page {
         window_action ("import-policy", {}, () => import_policy ());
     }
 
-    void window_action (string name, string[] accels, owned Act act) {
+    void window_action (string name, string[] accels, owned Ui.Act act) {
         var a = new SimpleAction (name, null);
         a.activate.connect (() => {
             window.show_page ("routing");
@@ -157,7 +161,7 @@ public class Flint.PoliciesPage : Object, Flint.Page {
         root.insert_action_group ("policy", row_actions);
     }
 
-    void row_action (string name, owned Act act) {
+    void row_action (string name, owned Ui.Act act) {
         var a = new SimpleAction (name, null);
         a.activate.connect (() => {
             // The focus leaves the menu first: a dialog gives it back, when
@@ -197,19 +201,7 @@ public class Flint.PoliciesPage : Object, Flint.Page {
         var bottom = new Menu ();
         bottom.append (L.t ("Delete"), "policy.delete");
         m.append_section (null, bottom);
-        // A new menu for each click, hung on the page: GTK 4.14 cut the last
-        // item off a menu given another model, and off one on a list.
-        if (menu != null) {
-            menu.unparent ();
-        }
-        menu = new Gtk.PopoverMenu.from_model (m);
-        menu.has_arrow = false;
-        menu.halign = Gtk.Align.START;
-        menu.set_parent (root);
-        Graphene.Point at;
-        row.compute_point (root, Graphene.Point () { x = (float) x, y = (float) y }, out at);
-        menu.pointing_to = Gdk.Rectangle () { x = (int) at.x, y = (int) at.y, width = 1, height = 1 };
-        menu.popup ();
+        Ui.popup_menu (ref menu, root, row, x, y, m, list);
     }
 
     void focus_list () {
@@ -352,7 +344,9 @@ public class Flint.PoliciesPage : Object, Flint.Page {
     /// GTK finds next.
     void refocus () {
         Idle.add (() => {
-            focus_list ();
+            if (list != null && list.get_mapped ()) {
+                focus_list ();
+            }
             return Source.REMOVE;
         });
     }
@@ -437,19 +431,9 @@ public class Flint.PoliciesPage : Object, Flint.Page {
     public void import_policy () {
         var dialog = new Gtk.FileDialog ();
         dialog.title = L.t ("Import a Policy…").replace ("…", "");
-        var filters = new ListStore (typeof (Gtk.FileFilter));
-        var rules = new Gtk.FileFilter ();
         string[] patterns = { "*.txt", "*.list", "*.conf" };
-        rules.name = string.joinv (";", patterns);
-        foreach (var p in patterns) {
-            rules.add_pattern (p);
-        }
-        filters.append (rules);
-        var any = new Gtk.FileFilter ();
-        any.name = L.t ("All Files");
-        any.add_pattern ("*");
-        filters.append (any);
-        dialog.filters = filters;
+        var rules = Ui.file_filter (string.joinv (";", patterns), patterns);
+        dialog.filters = Ui.file_filters ({ rules });
         dialog.default_filter = rules;
         dialog.open.begin (window, null, (obj, res) => {
             try {
@@ -463,80 +447,22 @@ public class Flint.PoliciesPage : Object, Flint.Page {
         });
     }
 
-    /// Files and text dropped onto the page are imported as policies.
-    void accept_drops () {
-        var drop = new Gtk.DropTarget (Type.INVALID, Gdk.DragAction.COPY);
-        drop.set_gtypes ({ typeof (Gdk.FileList), typeof (string) });
-        drop.drop.connect ((value, x, y) => {
-            if (value.holds (typeof (Gdk.FileList))) {
-                var files = ((Gdk.FileList) value.get_boxed ()).get_files ();
-                if (files != null) {
-                    import_file.begin (files.data);
-                }
-                return true;
-            }
-            if (value.holds (typeof (string))) {
-                var text = value.get_string ();
-                if (text != null && text.strip () != "") {
-                    if (text.length > Importer.LIMIT) {
-                        Ui.say.begin (L.t ("The policy was not imported"), L.t ("The text is larger than 1 MB: a list of servers is smaller."));
-                    } else {
-                        import_text (text, "policy");
-                    }
-                }
-                return true;
-            }
-            return false;
-        });
-        root.add_controller (drop);
-    }
-
     async void import_file (File file) {
-        var name = file.get_basename () ?? "policy";
-        string not_imported = L.t ("The policy was not imported");
-        try {
-            // Read up to the limit and no further: the size a file reports
-            // may be wrong or change while it is read.
-            var input = yield file.read_async ();
-            var bytes = new ByteArray ();
-            while (true) {
-                var chunk = yield input.read_bytes_async (64 * 1024);
-                if (chunk.get_size () == 0) {
-                    break;
-                }
-                bytes.append (chunk.get_data ());
-                if (bytes.len > Importer.LIMIT) {
-                    yield Ui.say (not_imported, L.f ("“%@” is larger than 1 MB: a list of servers or a rules file is smaller.", name));
-                    return;
-                }
-            }
-            yield input.close_async ();
-            var length = (ssize_t) bytes.len;
-            bytes.append ({ 0 });
-            var text = (string) bytes.data;
-            if (!text.validate (length)) {
-                yield Ui.say (not_imported, L.t ("The file could not be read") + ": " + name);
-                return;
-            }
-            // A mark of UTF-8 at the start is not part of the first rule;
-            // Windows drops it when it reads the file too.
-            if (text.has_prefix ("\uFEFF")) {
-                text = text.substring (3);
-            }
-            // The file name becomes the policy name.
-            var dot = name.last_index_of_char ('.');
-            import_text (text, dot > 0 ? name.substring (0, dot) : name);
-        } catch (Error e) {
-            yield Ui.say (not_imported, L.t ("The file could not be read") + ": " + name);
+        var text = yield Ui.read_small_file (file, Importer.LIMIT, L.t ("The policy was not imported"));
+        if (text == null) {
+            return;
         }
+        var name = file.get_basename () ?? "policy";
+        var dot = name.last_index_of_char ('.');
+        import_text (text, dot > 0 ? name.substring (0, dot) : name);
     }
 
     void import_text (string text, string suggested) {
         var r = new Request ("policyImport");
         r.name = slug (suggested);
         r.text = text;
-        agent.do.begin (r, true, (obj, res) => {
-            var reply = agent.do.end (res);
+        agent.change.begin (r, true, (obj, res) => {
+            var reply = agent.change.end (res);
             if (!reply.ok) {
                 Ui.say.begin (L.t ("The policy was not imported"), reply.error);
             }

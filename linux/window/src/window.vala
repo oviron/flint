@@ -61,13 +61,16 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         // The command line may have changed the lists while the window was aside.
         notify["is-active"].connect (() => {
             if (is_active) {
+                Fmt.invalidate_lan ();
                 agent.refresh ();
             }
         });
         close_request.connect (() => {
             save_size ();
             if (current != null) {
+                agent.sync_writes = true;
                 current.hidden ();
+                agent.sync_writes = false;
             }
             return false;
         });
@@ -99,9 +102,6 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         // drawn as selected (show_page).
         nav.selection_mode = Gtk.SelectionMode.NONE;
         nav_foot.selection_mode = Gtk.SelectionMode.NONE;
-        // Choosing the page already shown still opens it on a narrow window.
-        nav.row_activated.connect (() => split.show_content = true);
-        nav_foot.row_activated.connect (() => split.show_content = true);
         nav.row_activated.connect ((row) => show_page (row.get_data<string> ("page")));
         nav_foot.row_activated.connect ((row) => show_page (row.get_data<string> ("page")));
         var nav_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
@@ -210,9 +210,11 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     string[] keyed = {};
 
     void dialog_changed () {
+        var open = visible_dialog != null;
         foreach (var name in keyed) {
-            ((SimpleAction) lookup_action (name)).set_enabled (visible_dialog == null);
+            ((SimpleAction) lookup_action (name)).set_enabled (!open);
         }
+        search_bar.key_capture_widget = (!open && current != null && current.searchable) ? this : null;
     }
 
     void add_actions () {
@@ -258,11 +260,15 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         if (current != null) {
             current.hidden ();
         }
-        pages.foreach ((name, p) => stack.remove (p.view));
+        pages.foreach ((name, p) => {
+            p.close ();
+            stack.remove (p.view);
+        });
         pages.remove_all ();
         current = null;
 
         if (header != null) {
+            header.close ();
             body.remove (header.view);
         }
         header = new StatusHeader (this, banner);
@@ -270,10 +276,10 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
 
         Page[] made = {
             new ServersPage (this),
-            RoutingPage.make (this),
-            ConnectionsPage.make (this),
-            LogPage.make (this),
-            SettingsPage.make (this),
+            new PoliciesPage (this),
+            new ConnectionsView (this),
+            new LogView (this),
+            new SettingsView (this),
         };
         foreach (var p in made) {
             pages[p.name] = p;
@@ -306,7 +312,6 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         main_menu.menu_model = menu;
     }
 
-    /// Brings a page to the front.
     /// Keeps the size of the window for the next time.
     public void save_size () {
         prefs.maximized = maximized;
@@ -352,8 +357,8 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         } else {
             search_bar.search_mode_enabled = false;
         }
-        // Typing on a page with a list searches it.
-        search_bar.key_capture_widget = next.searchable ? this : null;
+        // Typing on a page with a list searches it (disabled while a modal dialog is open).
+        search_bar.key_capture_widget = (visible_dialog == null && next.searchable) ? this : null;
         next.shown ();
         redraw (true);
     }
@@ -371,7 +376,7 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         }
         title = agent.s.test ? "Flint — " + L.t ("Test environment") : "Flint";
         header.view.visible = current.shows_status;
-        header.update ();
+        header.update (current.shows_status);
         current.update (force);
         update_toolbar ();
     }

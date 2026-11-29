@@ -53,6 +53,20 @@ namespace Flint {
             return node.get_node_type () == Json.NodeType.ARRAY ? node.get_array () : null;
         }
 
+        public delegate void ObjFn (Json.Object o);
+
+        public void each_obj (Json.Object? o, string name, ObjFn fn) {
+            var a = arr (o, name);
+            if (a == null) {
+                return;
+            }
+            a.foreach_element ((_, i, n) => {
+                if (n.get_node_type () == Json.NodeType.OBJECT) {
+                    fn (n.get_object ());
+                }
+            });
+        }
+
         public string[] strings (Json.Object? o, string name) {
             string[] out = {};
             var a = arr (o, name);
@@ -142,23 +156,9 @@ namespace Flint {
         public EngineView () {}
 
         public EngineView.from_json (Json.Object? o) {
-            var list = J.arr (o, "servers");
-            if (list != null) {
-                list.foreach_element ((_, i, n) => {
-                    if (n.get_node_type () == Json.NodeType.OBJECT) {
-                        servers.add (new Server.from_json (n.get_object ()));
-                    }
-                });
-            }
+            J.each_obj (o, "servers", (it) => servers.add (new Server.from_json (it)));
             selected = J.str (o, "selected");
-            list = J.arr (o, "policies");
-            if (list != null) {
-                list.foreach_element ((_, i, n) => {
-                    if (n.get_node_type () == Json.NodeType.OBJECT) {
-                        policies.add (new Policy.from_json (n.get_object ()));
-                    }
-                });
-            }
+            J.each_obj (o, "policies", (it) => policies.add (new Policy.from_json (it)));
             policy = J.str (o, "policy");
             protect = J.flag (o, "protect", true);
             mode = J.str (o, "mode");
@@ -167,14 +167,7 @@ namespace Flint {
             }
             port = (int) J.num (o, "port");
             auto_connect = J.flag (o, "autoConnect");
-            list = J.arr (o, "subscriptions");
-            if (list != null) {
-                list.foreach_element ((_, i, n) => {
-                    if (n.get_node_type () == Json.NodeType.OBJECT) {
-                        subscriptions.add (new Subscription.from_json (n.get_object ()));
-                    }
-                });
-            }
+            J.each_obj (o, "subscriptions", (it) => subscriptions.add (new Subscription.from_json (it)));
             lan = J.flag (o, "lan");
             auth = J.str (o, "auth");
             dns = J.str (o, "dns");
@@ -290,14 +283,7 @@ namespace Flint {
             up_total = J.num (o, "upTotal");
             down_total = J.num (o, "downTotal");
             open = (int) J.num (o, "open");
-            var list = J.arr (o, "connections");
-            if (list != null) {
-                list.foreach_element ((_, i, n) => {
-                    if (n.get_node_type () == Json.NodeType.OBJECT) {
-                        connections.add (new Connection.from_json (n.get_object ()));
-                    }
-                });
-            }
+            J.each_obj (o, "connections", (it) => connections.add (new Connection.from_json (it)));
         }
     }
 
@@ -369,7 +355,9 @@ namespace Flint {
                         return;
                     }
                     var pair = n.get_array ();
-                    if (pair.get_length () >= 2) {
+                    if (pair.get_length () >= 2
+                        && pair.get_element (0).get_value_type () == typeof (int64)
+                        && pair.get_element (1).get_value_type () == typeof (int64)) {
                         history_down.add (pair.get_int_element (0));
                         history_up.add (pair.get_int_element (1));
                     }
@@ -389,20 +377,6 @@ namespace Flint {
 
         public bool is_updating (string name) {
             return name in updating;
-        }
-    }
-
-    public class HotKey : Object {
-        public uint key;
-        public uint modifiers;
-        public string title = "";
-
-        public HotKey () {}
-
-        public HotKey.from_json (Json.Object? o) {
-            key = (uint) J.num (o, "key");
-            modifiers = (uint) J.num (o, "modifiers");
-            title = J.str (o, "title");
         }
     }
 
@@ -437,10 +411,7 @@ namespace Flint {
 
     public class AppInfo : Object {
         public string lang = "";
-        public HotKey hot_key = new HotKey ();
         public bool login;
-        /// The host offers no system-wide shortcut: the setting is left out.
-        public bool no_hot_key;
         public string version = "";
         public UpdateState? update;
 
@@ -448,9 +419,7 @@ namespace Flint {
 
         public AppInfo.from_json (Json.Object o) {
             lang = J.str (o, "lang");
-            hot_key = new HotKey.from_json (J.obj (o, "hotKey"));
             login = J.flag (o, "login");
-            no_hot_key = J.flag (o, "noHotKey");
             version = J.str (o, "version");
             var u = J.obj (o, "update");
             update = u != null ? new UpdateState.from_json (u) : null;
@@ -467,32 +436,19 @@ namespace Flint {
         public GenericArray<Failure> failed = new GenericArray<Failure> ();
 
         public ImportResult.from_json (Json.Object o) {
-            var list = J.arr (o, "imported");
-            if (list != null) {
-                list.foreach_element ((_, i, n) => {
-                    if (n.get_node_type () == Json.NodeType.OBJECT) {
-                        imported.add (new Server.from_json (n.get_object ()));
-                    }
-                });
-            }
-            list = J.arr (o, "failed");
-            if (list != null) {
-                list.foreach_element ((_, i, n) => {
-                    if (n.get_node_type () == Json.NodeType.OBJECT) {
-                        var f = new Failure ();
-                        f.entry = (int) J.num (n.get_object (), "entry");
-                        f.reason = J.str (n.get_object (), "reason");
-                        failed.add (f);
-                    }
-                });
-            }
+            J.each_obj (o, "imported", (it) => imported.add (new Server.from_json (it)));
+            J.each_obj (o, "failed", (it) => {
+                var f = new Failure ();
+                f.entry = (int) J.num (it, "entry");
+                f.reason = J.str (it, "reason");
+                failed.add (f);
+            });
         }
     }
 
     /// A policy opened by the engine for reading or editing.
     public class PolicyDocument : Object {
         public string name;
-        public bool builtin;
         public string text;
         public bool listed;
         public string direct;
@@ -502,7 +458,6 @@ namespace Flint {
 
         public PolicyDocument.from_json (Json.Object o) {
             name = J.str (o, "name");
-            builtin = J.flag (o, "builtin");
             text = J.str (o, "text");
             listed = J.flag (o, "listed");
             direct = J.str (o, "direct");
@@ -518,7 +473,6 @@ namespace Flint {
     /// An engine request: the fields left null are not sent.
     public class Request : Object {
         public string op;
-        public string? group;
         public string? text;
         public string? server;
         public string? policy;
@@ -538,8 +492,8 @@ namespace Flint {
         public void write (Json.Builder b) {
             b.begin_object ();
             b.set_member_name ("op").add_string_value (op);
-            string?[] values = { group, text, server, policy, name, direct, proxy, block, rest, agent, every, skip };
-            string[] names = { "group", "text", "server", "policy", "name", "direct", "proxy", "block", "rest", "agent", "every", "skip" };
+            string?[] values = { text, server, policy, name, direct, proxy, block, rest, agent, every, skip };
+            string[] names = { "text", "server", "policy", "name", "direct", "proxy", "block", "rest", "agent", "every", "skip" };
             for (int i = 0; i < names.length; i++) {
                 if (values[i] != null) {
                     b.set_member_name (names[i]).add_string_value (values[i]);
@@ -552,10 +506,7 @@ namespace Flint {
     public class Reply : Object {
         public string error = "";
         public ImportResult? imported;
-        public int delay;
-        public Stats? stats;
         public string link = "";
-        public Exit? exit;
         public string log = "";
         public PolicyDocument? document;
 
@@ -569,12 +520,7 @@ namespace Flint {
             error = J.str (o, "error");
             var i = J.obj (o, "imported");
             imported = i != null ? new ImportResult.from_json (i) : null;
-            delay = (int) J.num (o, "delay");
-            var st = J.obj (o, "stats");
-            stats = st != null ? new Stats.from_json (st) : null;
             link = J.str (o, "link");
-            var e = J.obj (o, "exit");
-            exit = e != null ? new Exit.from_json (e) : null;
             log = J.str (o, "log");
             var d = J.obj (o, "document");
             document = d != null ? new PolicyDocument.from_json (d) : null;

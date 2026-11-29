@@ -33,7 +33,6 @@ namespace Flint {
         unowned ServersPage page;
         ServerItem? item;
         ulong changed_id;
-        Gtk.ListItem? list_item;
 
         Gtk.Box server_box;
         Gtk.Image mark;
@@ -124,7 +123,6 @@ namespace Flint {
 
         public void bind (ServerItem item, Gtk.ListItem list_item) {
             this.item = item;
-            this.list_item = list_item;
             // Headings are not chosen, nor stopped at by the keys.
             list_item.selectable = !item.is_heading;
             list_item.activatable = !item.is_heading;
@@ -147,7 +145,10 @@ namespace Flint {
             }
             changed_id = 0;
             item = null;
-            list_item = null;
+            var row = get_parent ();
+            if (row != null) {
+                row.remove_css_class ("group-heading");
+            }
         }
 
         void draw () {

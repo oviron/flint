@@ -33,12 +33,11 @@ public class Flint.Agent : Object {
 
     public Snapshot s { get; private set; default = new Snapshot (); }
     public AppInfo app { get; private set; default = new AppInfo (); }
-    /// The agent has sent the state at least once.
-    public bool ready { get; private set; }
+    /// Set during window close so final settings commits reach the socket before shutdown.
+    public bool sync_writes;
 
     /// The state changed.
     public signal void changed ();
-    /// The agent asks the window to come to the front, at a page if given.
     /// The host asks the window to come forward, at a page if not empty,
     /// with the desktop's startup token if it has one.
     public signal void activate (string page, string token);
@@ -129,7 +128,6 @@ public class Flint.Agent : Object {
                 app = new AppInfo.from_json (a);
                 L.use (app.lang);
             }
-            ready = true;
             changed ();
             break;
         case "reply":
@@ -182,7 +180,20 @@ public class Flint.Agent : Object {
         if (gone) {
             return;
         }
-        outbox.push_tail (line + "\n");
+        var data = line + "\n";
+        if (sync_writes) {
+            try {
+                connection.socket.timeout = 1;
+                size_t written;
+                while (!outbox.is_empty ()) {
+                    output.write_all (outbox.pop_head ().data, out written);
+                }
+                output.write_all (data.data, out written);
+            } catch (Error e) {
+            }
+            return;
+        }
+        outbox.push_tail (data);
         if (!writing) {
             write.begin ();
         }

@@ -1,12 +1,6 @@
 // The connections page: what goes through the core right now, where to, by
 // which rule and how much, as ConnectionsPage.cs and ConnectionsView.swift
 // draw it.
-namespace Flint.ConnectionsPage {
-    public Page make (MainWindow window) {
-        return new ConnectionsView (window);
-    }
-}
-
 namespace Flint {
     /// One open connection in the table. The item stays the same while the
     /// connection is open, so its row is kept and only its numbers change.
@@ -114,12 +108,14 @@ namespace Flint {
     /// A cell of the table: one column of one connection. A label cannot
     /// be made a kind of its own in GTK 4, so a box holds it.
     class ConnCell : Gtk.Box {
+        unowned ConnectionsView page;
         public int column;
         public ConnItem? item;
         Gtk.Label text;
         ulong changed_id;
 
-        public ConnCell (int column) {
+        public ConnCell (ConnectionsView page, int column) {
+            this.page = page;
             this.column = column;
             text = Ui.label ("");
             text.hexpand = true;
@@ -131,6 +127,16 @@ namespace Flint {
                 text.add_css_class ("numeric");
             }
             append (text);
+            var click = new Gtk.GestureClick ();
+            click.button = Gdk.BUTTON_SECONDARY;
+            click.pressed.connect (pressed);
+            add_controller (click);
+        }
+
+        void pressed (int n, double x, double y) {
+            if (item != null) {
+                page.open_menu (item, this, x, y);
+            }
         }
 
         public void bind (ConnItem item) {
@@ -255,29 +261,27 @@ namespace Flint {
             table.update_property (Gtk.AccessibleProperty.LABEL, L.t ("Connections"), -1);
             add_columns ();
 
-            // Delete closes the chosen connection, as on Windows.
+            // Delete closes the chosen connection; Menu / Shift+F10 opens its menu.
             var keys = new Gtk.EventControllerKey ();
             keys.propagation_phase = Gtk.PropagationPhase.CAPTURE;
             keys.key_pressed.connect ((keyval, code, state) => {
-                if (keyval != Gdk.Key.Delete && keyval != Gdk.Key.KP_Delete) {
+                var item = selection.selected_item as ConnItem;
+                if (item == null) {
                     return false;
                 }
-                var item = selection.selected_item as ConnItem;
-                if (item != null) {
+                if (keyval == Gdk.Key.Delete || keyval == Gdk.Key.KP_Delete) {
                     close_connection (item);
+                    return true;
                 }
-                return true;
+                if (keyval == Gdk.Key.Menu || (keyval == Gdk.Key.F10 && (state & Gdk.ModifierType.SHIFT_MASK) != 0)) {
+                    open_menu (item, table, 24, 36);
+                    return true;
+                }
+                return false;
             });
             table.add_controller (keys);
-            var click = new Gtk.GestureClick ();
-            click.button = Gdk.BUTTON_SECONDARY;
-            click.pressed.connect ((n, x, y) => open_menu (x, y));
-            table.add_controller (click);
 
             scroller = new Gtk.ScrolledWindow ();
-
-            // A line under the header of the state once the list runs under it.
-
             scroller.add_css_class ("undershoot-top");
             scroller.vexpand = true;
             scroller.child = table;
@@ -302,17 +306,7 @@ namespace Flint {
 
             root = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
             root.append (stack);
-            root.destroy.connect (() => {
-                if (menu != null) {
-                    menu.unparent ();
-                }
-            });
             root.map.connect (() => update (false));
-            root.notify["parent"].connect (() => {
-                if (root != null && root.parent == null) {
-                    release ();
-                }
-            });
 
             pause = new Gtk.Button ();
             pause.clicked.connect (() => paused = !paused);
@@ -339,7 +333,7 @@ namespace Flint {
             for (int i = 0; i < titles.length; i++) {
                 var column = i;
                 var factory = new Gtk.SignalListItemFactory ();
-                factory.setup.connect ((f, o) => ((Gtk.ListItem) o).child = new ConnCell (column));
+                factory.setup.connect ((f, o) => ((Gtk.ListItem) o).child = new ConnCell (this, column));
                 factory.bind.connect ((f, o) => {
                     var li = (Gtk.ListItem) o;
                     ((ConnCell) li.child).bind ((ConnItem) li.item);
@@ -457,21 +451,14 @@ namespace Flint {
             take (all);
 
             if (!running) {
-                show_empty ("network-transmit-receive-symbolic", L.t ("Nothing runs"), L.t ("Connections appear here while Flint is on."));
+                Ui.show_empty (empty, stack, "network-transmit-receive-symbolic", L.t ("Nothing runs"), L.t ("Connections appear here while Flint is on."));
             } else if (all.length == 0) {
-                show_empty ("network-transmit-receive-symbolic", L.t ("No open connections"), null);
+                Ui.show_empty (empty, stack, "network-transmit-receive-symbolic", L.t ("No open connections"));
             } else if (filtered.get_n_items () == 0) {
-                show_empty ("system-search-symbolic", L.t ("Nothing matches the search"), null);
+                Ui.show_empty (empty, stack, "system-search-symbolic", L.t ("Nothing matches the search"));
             } else {
                 stack.visible_child_name = "list";
             }
-        }
-
-        void show_empty (string icon, string title, string? text) {
-            empty.icon_name = icon;
-            empty.title = title;
-            empty.description = text;
-            stack.visible_child_name = "empty";
         }
 
         /// Brings the items to the connections given, in their order: a
@@ -530,12 +517,8 @@ namespace Flint {
             }
         }
 
-        /// The menu of the row under a right click.
-        void open_menu (double x, double y) {
-            var item = item_at (table.pick (x, y, Gtk.PickFlags.DEFAULT));
-            if (item == null) {
-                return;
-            }
+        /// The menu of the row under a right click or Menu key.
+        public void open_menu (ConnItem item, Gtk.Widget anchor, double x, double y) {
             menu_item = item;
             for (uint i = 0; i < sorted.get_n_items (); i++) {
                 if (sorted.get_item (i) == item) {
@@ -547,36 +530,7 @@ namespace Flint {
             var close = new MenuItem (L.t ("Close Connection"), "conn.close");
             close.set_attribute_value ("accel", new Variant.string ("Delete"));
             m.append_item (close);
-            // A new menu for each click, hung on the page: GTK 4.14 cut the
-            // last item off a menu given another model.
-            if (menu != null) {
-                menu.unparent ();
-            }
-            menu = new Gtk.PopoverMenu.from_model (m);
-            menu.has_arrow = false;
-            menu.halign = Gtk.Align.START;
-            menu.set_parent (root);
-            // Closed with Escape too, the keys go back to the list.
-            menu.closed.connect (() => table.grab_focus ());
-            Graphene.Point at;
-            table.compute_point (root, Graphene.Point () { x = (float) x, y = (float) y }, out at);
-            menu.pointing_to = Gdk.Rectangle () { x = (int) at.x, y = (int) at.y, width = 1, height = 1 };
-            menu.popup ();
-        }
-
-        /// The connection of the row a widget of the table belongs to.
-        ConnItem? item_at (Gtk.Widget? w) {
-            for (; w != null && w != table; w = w.get_parent ()) {
-                var cell = w as ConnCell;
-                // Between the words of a row: its cells hold them.
-                for (var c = w; cell == null && c != null && (c.css_name == "row" || c.css_name == "cell"); c = c.get_first_child ()) {
-                    cell = c.get_first_child () as ConnCell;
-                }
-                if (cell != null) {
-                    return cell.item;
-                }
-            }
-            return null;
+            Ui.popup_menu (ref menu, root, anchor, x, y, m, table);
         }
 
         void close_connection (ConnItem item) {
@@ -605,9 +559,8 @@ namespace Flint {
             });
         }
 
-        /// A page the window let go of lets go of its widgets: they hold the
-        /// page in their handlers, and the page holds them.
-        void release () {
+        /// Releases widgets and signal cycles when the page is replaced.
+        public void close () {
             visible = false;
             if (menu != null) {
                 menu.unparent ();

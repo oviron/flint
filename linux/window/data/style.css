@@ -125,7 +125,6 @@ listview.server-list > row.group-heading:hover {
 }
 
 /* Routing: the policies, inset like the servers, each with a tile. */
-listview.policy-list,
 list.policy-list {
   background: none;
   padding: 4px 12px 12px 12px;
@@ -164,16 +163,8 @@ columnview.connection-table {
 }
 
 /* The log: lines in a face of fixed width, close together. */
-listview.log-list {
-  background: none;
-  padding: 4px 12px 12px 12px;
-}
-
-listview.log-list > row {
-  min-height: 0;
-  padding: 2px 10px;
-}
-
-.log-line label {
+textview.log-view,
+textview.log-view > text {
+  background-color: transparent;
   font-size: 0.9em;
 }

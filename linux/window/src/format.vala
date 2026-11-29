@@ -148,10 +148,9 @@ namespace Flint.Fmt {
             try {
                 var parser = new Json.Parser ();
                 parser.load_from_file ("/usr/share/iso-codes/json/iso_3166-1.json");
-                var list = J.arr (parser.get_root ().get_object (), "3166-1");
-                if (list != null) {
-                    list.foreach_element ((_, i, n) => {
-                        var o = n.get_object ();
+                var root = parser.get_root ();
+                if (root != null && root.get_node_type () == Json.NodeType.OBJECT) {
+                    J.each_obj (root.get_object (), "3166-1", (o) => {
                         var name = J.str (o, "common_name");
                         countries[J.str (o, "alpha_2")] = name != "" ? name : J.str (o, "name");
                     });
@@ -245,9 +244,31 @@ namespace Flint.Fmt {
         return text.str;
     }
 
+    bool lan_cached;
+    string? lan_addr;
+    bool lan_watching;
+
+    public void invalidate_lan () {
+        lan_cached = false;
+    }
+
     /// The address of this computer in the local network, if it has one: the
-    /// one it reaches its default gateway from.
+    /// one it reaches its default gateway from. Cached until the network or
+    /// focus changes so 1 Hz stats updates do not poll /proc on the UI thread.
     public string? lan_address () {
+        if (!lan_watching) {
+            lan_watching = true;
+            NetworkMonitor.get_default ().network_changed.connect (() => { lan_cached = false; });
+        }
+        if (lan_cached) {
+            return lan_addr;
+        }
+        lan_cached = true;
+        lan_addr = probe_lan_address ();
+        return lan_addr;
+    }
+
+    string? probe_lan_address () {
         string text;
         try {
             FileUtils.get_contents ("/proc/net/route", out text);
@@ -259,9 +280,10 @@ namespace Flint.Fmt {
             if (f.length < 3 || f[1] != "00000000" || f[2] == "00000000") {
                 continue;
             }
-            // The gateway, in the byte order of the machine, as hex.
+            // /proc/net/route prints the raw in_addr uint32 in host byte order.
             var gw = (uint32) uint64.parse (f[2], 16);
-            var bytes = new uint8[] { (uint8) gw, (uint8) (gw >> 8), (uint8) (gw >> 16), (uint8) (gw >> 24) };
+            var bytes = new uint8[4];
+            Memory.copy (bytes, &gw, 4);
             var gateway = new InetAddress.from_bytes (bytes, SocketFamily.IPV4);
             try {
                 // A datagram socket only picks its address: nothing is sent.

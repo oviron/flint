@@ -32,6 +32,7 @@ public class Flint.ServersPage : Object, Flint.Page {
     string updating = "";
     Server[] shown_servers = {};
     bool fixing;
+    uint scroll_gen;
 
     public string name { get { return "servers"; } }
     public Gtk.Widget view { get { return bin; } }
@@ -126,14 +127,18 @@ public class Flint.ServersPage : Object, Flint.Page {
                 delete_rows (null);
                 return true;
             }
+            if (keyval == Gdk.Key.Menu || (keyval == Gdk.Key.F10 && (state & Gdk.ModifierType.SHIFT_MASK) != 0)) {
+                var chosen = selected ();
+                if (chosen.length > 0) {
+                    open_menu (list, new ServerItem.row (chosen[0]), 24, 36);
+                }
+                return true;
+            }
             return false;
         });
         list.add_controller (keys);
 
         scroller = new Gtk.ScrolledWindow ();
-
-        // A line under the header of the state once the list runs under it.
-
         scroller.add_css_class ("undershoot-top");
         scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
         scroller.vexpand = true;
@@ -167,14 +172,30 @@ public class Flint.ServersPage : Object, Flint.Page {
         narrow.unapply.connect (narrow_off);
         bin.add_breakpoint (narrow);
 
-        root.destroy.connect (() => {
-            if (menu != null) {
-                menu.unparent ();
-            }
-        });
         add_row_actions ();
         make_tools ();
         add_window_actions ();
+    }
+
+    public void close () {
+        scroll_gen++;
+        if (menu != null) {
+            menu.unparent ();
+            menu = null;
+        }
+        root = null;
+        bin = null;
+        tab_scroll = null;
+        tabs = null;
+        stack = null;
+        scroller = null;
+        list = null;
+        store = null;
+        selection = null;
+        empty = null;
+        empty_button = null;
+        tool_box = null;
+        row_actions = null;
     }
 
     void narrow_on () {
@@ -248,9 +269,7 @@ public class Flint.ServersPage : Object, Flint.Page {
         window.add_action (order_action);
     }
 
-    delegate void Act ();
-
-    void add_action (string name, string[] accels, owned Act act) {
+    void add_action (string name, string[] accels, owned Ui.Act act) {
         var a = new SimpleAction (name, null);
         a.activate.connect (() => {
             // The focus leaves the menu first: a dialog gives it back, when
@@ -268,7 +287,11 @@ public class Flint.ServersPage : Object, Flint.Page {
     /// What the menus of the rows do.
     void add_row_actions () {
         row_actions = new SimpleActionGroup ();
-        row_action ("use", () => agent.select_server (menu_rows[0].id));
+        row_action ("use", () => {
+            if (menu_rows.length > 0) {
+                agent.select_server (menu_rows[0].id);
+            }
+        });
         row_action ("measure", () => agent.measure (ids (menu_rows)));
         row_action ("copy-link", () => with_link (menu_rows, (v, link) => {
             Ui.copy (link, true);
@@ -282,7 +305,7 @@ public class Flint.ServersPage : Object, Flint.Page {
         root.insert_action_group ("row", row_actions);
     }
 
-    void row_action (string name, owned Act act) {
+    void row_action (string name, owned Ui.Act act) {
         var a = new SimpleAction (name, null);
         a.activate.connect (() => {
             // The focus leaves the menu first: a dialog gives it back, when
@@ -301,8 +324,8 @@ public class Flint.ServersPage : Object, Flint.Page {
         ((SimpleAction) row_actions.lookup_action (name)).set_enabled (on);
     }
 
-    /// Opens the menu of a row where it was clicked.
-    public void open_menu (ServerRow row, ServerItem item, double x, double y) {
+    /// Opens the menu of a row where it was clicked or by keyboard.
+    public void open_menu (Gtk.Widget anchor, ServerItem item, double x, double y) {
         var m = new Menu ();
         if (item.is_heading) {
             if (agent.s.view.subscription (item.group) == null) {
@@ -337,19 +360,7 @@ public class Flint.ServersPage : Object, Flint.Page {
             bottom.append (L.t ("Delete"), "row.delete");
             m.append_section (null, bottom);
         }
-        // A new menu for each click, hung on the page: GTK 4.14 cut the last
-        // item off a menu given another model, and off one on the list.
-        if (menu != null) {
-            menu.unparent ();
-        }
-        menu = new Gtk.PopoverMenu.from_model (m);
-        menu.has_arrow = false;
-        menu.halign = Gtk.Align.START;
-        menu.set_parent (root);
-        Graphene.Point at;
-        row.compute_point (root, Graphene.Point () { x = (float) x, y = (float) y }, out at);
-        menu.pointing_to = Gdk.Rectangle () { x = (int) at.x, y = (int) at.y, width = 1, height = 1 };
-        menu.popup ();
+        Ui.popup_menu (ref menu, root, anchor, x, y, m, list);
     }
 
     static string[] ids (Server[] rows) {
@@ -471,9 +482,12 @@ public class Flint.ServersPage : Object, Flint.Page {
         }
         selection.set_selection (picked, new Gtk.Bitset.range (0, rows.length));
         fixing = false;
+        var gen = ++scroll_gen;
         if (offset > 0) {
             Idle.add (() => {
-                scroller.vadjustment.value = offset;
+                if (gen == scroll_gen && scroller != null) {
+                    scroller.vadjustment.value = offset;
+                }
                 return Source.REMOVE;
             });
         }
@@ -483,17 +497,10 @@ public class Flint.ServersPage : Object, Flint.Page {
         } else if (all.length == 0 && s.view.subscriptions.length == 0) {
             // A subscription left without servers keeps its heading, to be
             // updated or deleted from there.
-            empty.icon_name = "network-server-symbolic";
-            empty.title = L.t ("No servers yet");
-            empty.description = L.t ("Copy a server link in Throne and paste it here, or drop a file with links onto this window.");
-            empty.child = empty_button;
-            stack.visible_child_name = "empty";
+            Ui.show_empty (empty, stack, "network-server-symbolic", L.t ("No servers yet"),
+                L.t ("Copy a server link in Throne and paste it here, or drop a file with links onto this window."), empty_button);
         } else if (rows.length == 0) {
-            empty.icon_name = "system-search-symbolic";
-            empty.title = L.t ("Nothing matches the search");
-            empty.description = null;
-            empty.child = null;
-            stack.visible_child_name = "empty";
+            Ui.show_empty (empty, stack, "system-search-symbolic", L.t ("Nothing matches the search"));
         } else {
             stack.visible_child_name = "list";
         }

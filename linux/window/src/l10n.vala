@@ -72,6 +72,9 @@ namespace Flint.L {
 
     /// A key whose words follow a count, such as "%d servers".
     public string n (string key, int64 count) {
+        if (strings == null) {
+            use ("");
+        }
         var forms = plurals != null ? plurals.lookup (key) : null;
         if (forms != null) {
             var form = lang == "ru" ? russian_form (count) : (count == 1 ? "one" : "other");
@@ -177,80 +180,73 @@ namespace Flint.L {
         return null;
     }
 
-    /// An element of a property list: its name, its text and what it holds.
-    class Node {
-        public string name;
-        public string text = "";
-        public GenericArray<Node> nodes = new GenericArray<Node> ();
-
-        public Node (string name) {
-            this.name = name;
-        }
-    }
-
-    /// Reads a property list into nodes.
-    class Plist {
-        public Node root = new Node ("");
-        GenericArray<Node> stack = new GenericArray<Node> ();
-
-        public Plist (string text) {
-            stack.add (root);
-            MarkupParser parser = { start_element, end_element, text_found, null, null };
-            // The document type names a file on Apple's site; nothing needs it.
-            var start = text.index_of ("<plist");
-            if (start < 0) {
-                return;
-            }
-            try {
-                new MarkupParseContext (parser, 0, this, null).parse (text.substring (start), -1);
-            } catch (MarkupError e) {
-                root = new Node ("");
-            }
-        }
-
-        void start_element (MarkupParseContext ctx, string name, string[] attr_names, string[] attr_values) throws MarkupError {
-            var node = new Node (name);
-            stack[stack.length - 1].nodes.add (node);
-            stack.add (node);
-        }
-
-        void end_element (MarkupParseContext ctx, string name) throws MarkupError {
-            stack.remove_index (stack.length - 1);
-        }
-
-        void text_found (MarkupParseContext ctx, string t, size_t len) throws MarkupError {
-            var top = stack[stack.length - 1];
-            top.text += t.substring (0, (long) len);
-        }
-    }
-
     /// The plural forms of a stringsdict: key → form → text.
     HashTable<string, HashTable<string, string>> parse_plurals (string text) {
-        var map = new HashTable<string, HashTable<string, string>> (str_hash, str_equal);
-        var root = new Plist (text).root;
-        if (root.nodes.length == 0 || root.nodes[0].nodes.length == 0) {
-            return map;
+        var p = new PluralsParser ();
+        var start = text.index_of ("<plist");
+        if (start < 0) {
+            return p.map;
         }
-        var dict = root.nodes[0].nodes[0];
-        for (int i = 0; i + 1 < dict.nodes.length; i += 2) {
-            var key = dict.nodes[i].text;
-            var entry = dict.nodes[i + 1];
-            var forms = new HashTable<string, string> (str_hash, str_equal);
-            for (int j = 0; j + 1 < entry.nodes.length; j += 2) {
-                var value = entry.nodes[j + 1];
-                if (value.name != "dict") {
-                    continue;
-                }
-                for (int k = 0; k + 1 < value.nodes.length; k += 2) {
-                    var form = value.nodes[k].text;
-                    var t = value.nodes[k + 1];
-                    if (t.name == "string" && !form.has_prefix ("NSString")) {
-                        forms[form] = t.text;
-                    }
+        // MarkupParseContext passes its user_data as the delegate target, so
+        // the callbacks must be methods on the object passed as user_data.
+        const MarkupParser parser = {
+            PluralsParser.start_el,
+            PluralsParser.end_el,
+            PluralsParser.text_el,
+            null,
+            null
+        };
+        try {
+            new MarkupParseContext (parser, 0, p, null).parse (text.substring (start), -1);
+        } catch (MarkupError e) {
+        }
+        return p.map;
+    }
+
+    class PluralsParser {
+        public HashTable<string, HashTable<string, string>> map =
+            new HashTable<string, HashTable<string, string>> (str_hash, str_equal);
+        int dict_depth = 0;
+        string elem = "";
+        string buf = "";
+        string entry_key = "";
+        string form_key = "";
+        HashTable<string, string>? forms = null;
+
+        public void start_el (MarkupParseContext ctx, string name, string[] an, string[] av) throws MarkupError {
+            elem = name;
+            buf = "";
+            if (name == "dict") {
+                dict_depth++;
+                if (dict_depth == 2 && entry_key != "") {
+                    forms = new HashTable<string, string> (str_hash, str_equal);
+                    map[entry_key] = forms;
                 }
             }
-            map[key] = forms;
         }
-        return map;
+
+        public void end_el (MarkupParseContext ctx, string name) throws MarkupError {
+            if (name == "dict") {
+                if (dict_depth == 2) {
+                    forms = null;
+                }
+                dict_depth--;
+            } else if (name == "key") {
+                if (dict_depth == 1) {
+                    entry_key = buf;
+                } else if (dict_depth == 3) {
+                    form_key = buf;
+                }
+            } else if (name == "string" && dict_depth == 3 && forms != null && !form_key.has_prefix ("NSString")) {
+                forms[form_key] = buf;
+            }
+            elem = "";
+        }
+
+        public void text_el (MarkupParseContext ctx, string t, size_t len) throws MarkupError {
+            if (elem == "key" || elem == "string") {
+                buf += t.substring (0, (long) len);
+            }
+        }
     }
 }

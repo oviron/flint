@@ -25,26 +25,7 @@ public class Flint.Importer : Object {
 
     /// Files and text dropped onto the page are imported.
     public void accept_drops (Gtk.Widget target) {
-        var drop = new Gtk.DropTarget (Type.INVALID, Gdk.DragAction.COPY);
-        drop.set_gtypes ({ typeof (Gdk.FileList), typeof (string) });
-        drop.drop.connect ((value, x, y) => {
-            if (value.holds (typeof (Gdk.FileList))) {
-                var files = ((Gdk.FileList) value.get_boxed ()).get_files ();
-                if (files != null) {
-                    from_file_at (files.data);
-                }
-                return true;
-            }
-            if (value.holds (typeof (string))) {
-                var text = value.get_string ();
-                if (text != null && text.strip () != "") {
-                    import_text (text);
-                }
-                return true;
-            }
-            return false;
-        });
-        target.add_controller (drop);
+        Ui.accept_drops (target, from_file_at, import_text);
     }
 
     public void from_clipboard () {
@@ -84,25 +65,16 @@ public class Flint.Importer : Object {
 
     public void from_file () {
         var dialog = new Gtk.FileDialog ();
-        var filters = new ListStore (typeof (Gtk.FileFilter));
-        var lists = new Gtk.FileFilter ();
         string[] patterns = { "*.txt", "*.json", "*.yaml", "*.yml", "*.conf" };
-        lists.name = string.joinv (";", patterns);
-        foreach (var p in patterns) {
-            lists.add_pattern (p);
-        }
-        filters.append (lists);
+        var lists = Ui.file_filter (string.joinv (";", patterns), patterns);
+        Gtk.FileFilter[] filters = { lists };
         if (Qr.available) {
             var pictures = new Gtk.FileFilter ();
             pictures.add_pixbuf_formats ();
             pictures.name = L.t ("Pictures");
-            filters.append (pictures);
+            filters += pictures;
         }
-        var any = new Gtk.FileFilter ();
-        any.name = L.t ("All Files");
-        any.add_pattern ("*");
-        filters.append (any);
-        dialog.filters = filters;
+        dialog.filters = Ui.file_filters (filters);
         dialog.default_filter = lists;
         dialog.open.begin ((Gtk.Window) page.view.get_root (), null, (obj, res) => {
             try {
@@ -132,34 +104,9 @@ public class Flint.Importer : Object {
     }
 
     async void read_file (File file) {
-        var name = file.get_basename () ?? "";
-        try {
-            // Read up to the limit and no further: the size a file reports
-            // may be wrong or change while it is read.
-            var input = yield file.read_async ();
-            var bytes = new ByteArray ();
-            while (true) {
-                var chunk = yield input.read_bytes_async (64 * 1024);
-                if (chunk.get_size () == 0) {
-                    break;
-                }
-                bytes.append (chunk.get_data ());
-                if (bytes.len > LIMIT) {
-                    yield Ui.say (L.t ("Nothing was imported"), L.f ("“%@” is larger than 1 MB: a list of servers or a rules file is smaller.", name));
-                    return;
-                }
-            }
-            yield input.close_async ();
-            var length = (ssize_t) bytes.len;
-            bytes.append ({ 0 });
-            var text = (string) bytes.data;
-            if (!text.validate (length)) {
-                yield Ui.say (L.t ("Nothing was imported"), L.t ("The file could not be read") + ": " + name);
-                return;
-            }
+        var text = yield Ui.read_small_file (file, LIMIT, L.t ("Nothing was imported"));
+        if (text != null) {
             import_text (text);
-        } catch (Error e) {
-            yield Ui.say (L.t ("Nothing was imported"), L.t ("The file could not be read") + ": " + name);
         }
     }
 
@@ -215,24 +162,28 @@ public class Flint.Importer : Object {
         var r = new Request ("import");
         r.text = text;
         agent.do.begin (r, true, (obj, res) => {
-            var reply = agent.do.end (res);
-            var imported = reply.imported != null ? reply.imported.imported.length : 0;
-            var failed = reply.imported != null ? reply.imported.failed : new GenericArray<Failure> ();
-            // A clean import needs no dialog: the new rows are the answer.
-            if (failed.length == 0 && reply.ok) {
-                return;
-            }
-            // A failure to save comes first: then nothing was kept, whatever
-            // the count of the entries read says.
-            string[] lines = {};
-            if (!reply.ok) {
-                lines += reply.error;
-            }
-            foreach (var f in failed) {
-                lines += L.f ("Entry %d: %@", f.entry, f.reason);
-            }
-            var title = reply.ok && imported > 0 ? L.f ("Imported %d, not imported %d", imported, failed.length) : L.t ("Nothing was imported");
-            Ui.say.begin (title, string.joinv ("\n\n", lines));
+            report_import (agent.do.end (res), L.t ("Nothing was imported"), 0);
         });
+    }
+
+    /// Reports any import or subscription failures; clean imports stay quiet.
+    public static void report_import (Reply reply, string not_done, int max_entries = 8) {
+        var imported = reply.imported != null ? reply.imported.imported.length : 0;
+        var failed = reply.imported != null ? reply.imported.failed : new GenericArray<Failure> ();
+        if (reply.ok && failed.length == 0) {
+            return;
+        }
+        string[] lines = {};
+        if (!reply.ok) {
+            lines += reply.error;
+        }
+        var limit = max_entries > 0 ? int.min ((int) failed.length, max_entries) : (int) failed.length;
+        for (int i = 0; i < limit; i++) {
+            lines += L.f ("Entry %d: %@", failed[i].entry, failed[i].reason);
+        }
+        var title = reply.ok && (imported > 0 || max_entries > 0)
+            ? L.f ("Imported %d, not imported %d", imported, failed.length)
+            : not_done;
+        Ui.say.begin (title, string.joinv ("\n\n", lines));
     }
 }

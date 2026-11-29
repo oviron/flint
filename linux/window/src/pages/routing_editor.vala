@@ -66,7 +66,7 @@ public class Flint.PolicyEditor : Adw.Dialog {
         name_row.title = L.t ("Name: letters, digits and dashes");
         name_row.text = doc.name;
         name_row.activates_default = true;
-        var name_box = boxed (name_row);
+        var name_box = Ui.boxed ({ name_row });
         name_box.visible = original == null;
 
         direct = editor (doc.direct, L.t ("Directly"));
@@ -80,7 +80,7 @@ public class Flint.PolicyEditor : Adw.Dialog {
         rest.title = L.t ("Everything else goes");
         rest.model = new Gtk.StringList ({ L.t ("through the server"), L.t ("directly") });
         rest.selected = doc.rest == "DIRECT" ? 1 : 0;
-        var rest_box = boxed (rest);
+        var rest_box = Ui.boxed ({ rest });
         rest_box.margin_top = 6;
         lists.append (rest_box);
         var hint = Ui.label (L.t ("One per line. A name stands for itself and everything under it: example.com, .ru. A network: 10.0.0.0/8. Or say the kind: domain:exact.example, keyword:word, geosite:youtube, geoip:us."), { "dim-label", "caption" });
@@ -143,14 +143,6 @@ public class Flint.PolicyEditor : Adw.Dialog {
                 return true;
             })));
         add_controller (keys);
-    }
-
-    static Gtk.ListBox boxed (Gtk.Widget row) {
-        var box = new Gtk.ListBox ();
-        box.selection_mode = Gtk.SelectionMode.NONE;
-        box.add_css_class ("boxed-list");
-        box.append (row);
-        return box;
     }
 
     /// A plain field for lines of names and rules: fixed pitch, and none of
