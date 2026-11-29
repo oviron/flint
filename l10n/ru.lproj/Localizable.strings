@@ -240,3 +240,6 @@
 "License" = "Лицензия";
 "Source & License…" = "Исходный код и лицензия…";
 "“%@” is larger than 1 MB: a list of servers or a rules file is smaller." = "«%@» больше 1 МБ — список серверов или файл правил меньше.";
+"Main Menu" = "Главное меню";
+"Pictures" = "Изображения";
+"The window closes. Start Flint again to open it." = "Окно закроется. Чтобы открыть его снова, запустите Flint.";

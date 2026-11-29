@@ -1,0 +1,109 @@
+/* The few looks libadwaita has no class for. Colours are the named colours of
+   the theme, so the light and the dark style follow by themselves. */
+
+.status-header {
+  padding: 12px 18px 6px 18px;
+}
+
+.status-card {
+  padding: 16px 18px 14px 16px;
+}
+
+/* A state that asks for attention colours the card from its left edge. */
+.status-card.on {
+  background-image: linear-gradient(to right, alpha(@success_color, 0.16), alpha(@success_color, 0.04) 45%, alpha(@success_color, 0) 90%);
+}
+
+.status-card.warn {
+  background-image: linear-gradient(to right, alpha(@warning_color, 0.16), alpha(@warning_color, 0.04) 45%, alpha(@warning_color, 0) 90%);
+}
+
+.status-card.blocked {
+  background-image: linear-gradient(to right, alpha(@error_color, 0.20), alpha(@error_color, 0.05) 45%, alpha(@error_color, 0) 90%);
+}
+
+/* A round badge that says the state with a symbol and a colour. */
+.badge {
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 999px;
+  background-color: alpha(currentColor, 0.15);
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.3);
+}
+
+.badge.on,
+.traffic-graph.on {
+  color: @success_color;
+}
+
+.badge.warn,
+.traffic-graph.warn {
+  color: @warning_color;
+}
+
+.badge.blocked,
+.traffic-graph.blocked {
+  color: @error_color;
+}
+
+.badge.off,
+.traffic-graph.off {
+  color: alpha(@window_fg_color, 0.55);
+}
+
+.server-tabs {
+  margin: 6px 18px 2px 18px;
+}
+
+/* The list of servers spans the page, its rows inset like the sidebar's. */
+listview.server-list {
+  background: none;
+  padding: 4px 12px 12px 12px;
+}
+
+listview.server-list > row {
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+listview.server-list > row.group-heading {
+  margin-top: 10px;
+  min-height: 30px;
+}
+
+listview.server-list > row.group-heading:hover {
+  background: none;
+}
+
+.delay-dot {
+  font-size: 12px;
+}
+
+.delay-dot.quick {
+  color: @success_color;
+}
+
+.delay-dot.bearable {
+  color: @yellow_4;
+}
+
+.delay-dot.slow {
+  color: @orange_3;
+}
+
+.delay-dot.failed {
+  color: @error_color;
+}
+
+/* Something dragged over the page: it takes links, files and pictures. */
+.servers-page:drop(active) {
+  box-shadow: inset 0 0 0 2px @accent_color;
+  background-color: alpha(@accent_bg_color, 0.08);
+}
+
+/* A code is read against white, whatever the theme. */
+.qr-plate {
+  background-color: white;
+  border-radius: 12px;
+  padding: 14px;
+}
