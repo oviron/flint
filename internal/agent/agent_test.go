@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,5 +135,37 @@ func TestLocal(t *testing.T) {
 			}
 			break
 		}
+	}
+}
+
+// A line up to the limit is read; a longer one ends the connection instead of
+// growing without end.
+func TestLongLine(t *testing.T) {
+	defer func(n int) { maxLine = n }(maxLine)
+	maxLine = 4096
+	a := &Agent{Model: model.New("en"), App: func() App { return App{} }}
+	ours, theirs := net.Pipe()
+	go a.serve(theirs)
+	defer ours.Close()
+	in := bufio.NewScanner(ours)
+	line := func(pad int) []byte {
+		b, _ := json.Marshal(Message{ID: 1, Action: "nothing", Server: strings.Repeat("x", pad)})
+		return append(b, '\n')
+	}
+	ours.SetDeadline(time.Now().Add(3 * time.Second))
+	go ours.Write(line(maxLine - 100))
+	if !in.Scan() {
+		t.Fatalf("no reply: %v", in.Err())
+	}
+	var e Event
+	if err := json.Unmarshal(in.Bytes(), &e); err != nil || e.ID != 1 {
+		t.Fatalf("reply %s", in.Bytes())
+	}
+	go ours.Write(line(maxLine))
+	if in.Scan() {
+		t.Fatalf("answered a line over the limit: %s", in.Bytes())
+	}
+	if err := in.Err(); err != nil {
+		t.Fatalf("not closed: %v", err)
 	}
 }

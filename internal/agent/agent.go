@@ -86,6 +86,9 @@ type App struct {
 	Lang   string `json:"lang"`
 	HotKey HotKey `json:"hotKey"`
 	Login  bool   `json:"login"`
+	// NoHotKey: the host offers no system-wide shortcut, and the window
+	// leaves the setting out.
+	NoHotKey bool `json:"noHotKey,omitempty"`
 	// Version is the version of the app, for the about box.
 	Version string `json:"version"`
 	// Update is where updating stands; nil where the host does not update.
@@ -160,6 +163,11 @@ func (c *client) reply(e Event) {
 	c.mu.Unlock()
 	c.poke()
 }
+
+// maxLine is the longest message a client may send. The largest are imports,
+// of files the windows read only up to 1 MB, which JSON may spell a few
+// times longer.
+var maxLine = 16 << 20
 
 // Serve answers the clients that connect until the listener is closed.
 func (a *Agent) Serve(l net.Listener) error {
@@ -237,21 +245,17 @@ func (a *Agent) serve(conn net.Conn) {
 	defer conn.Close()
 	done := make(chan struct{})
 	go c.push(done)
-	reader := bufio.NewReaderSize(conn, 64*1024)
+	lines := bufio.NewScanner(conn)
+	lines.Buffer(make([]byte, min(64*1024, maxLine)), maxLine)
 	var stop func()
-	for {
-		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			var m Message
-			if json.Unmarshal(line, &m) == nil {
-				if m.Action == "hello" && !c.window {
-					stop = c.hello()
-				}
-				a.handle(c, m)
+	// A line longer than maxLine ends the connection.
+	for lines.Scan() {
+		var m Message
+		if json.Unmarshal(lines.Bytes(), &m) == nil {
+			if m.Action == "hello" && !c.window {
+				stop = c.hello()
 			}
-		}
-		if err != nil {
-			break
+			a.handle(c, m)
 		}
 	}
 	c.gone(stop)
