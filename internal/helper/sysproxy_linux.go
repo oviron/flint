@@ -56,6 +56,9 @@ type savedSetting struct {
 	Was     string `json:"was"`
 	Missing bool   `json:"missing,omitempty"` // the key was not set at all
 	Ours    string `json:"ours"`
+	// Prior is what Flint wrote before Ours, until Ours is known to be there:
+	// a change of the port that stopped half way is Flint's either way.
+	Prior string `json:"prior,omitempty"`
 }
 
 // desktopStore reads and writes the keys of one desktop.
@@ -150,6 +153,9 @@ func (d *desktopProxy) Set(port int) error {
 		// The key is marked as ours before it is written: a crash in between
 		// must not leave it changed and forgotten.
 		entry := saved.Settings[s.key]
+		if entry.Ours != "" && entry.Ours != s.value {
+			entry.Prior = entry.Ours
+		}
 		entry.Ours = s.value
 		saved.Settings[s.key] = entry
 		if err := d.keep(saved); err != nil {
@@ -158,13 +164,15 @@ func (d *desktopProxy) Set(port int) error {
 		if err := store.write(s.key, s.value, false); err != nil {
 			return err
 		}
-		// What is kept is what the store says it holds now, in its own
-		// spelling, so that Clear can tell it from a change made since.
-		ours, _, err := store.read(s.key)
+		// A tool may say it wrote and not have: the setting is read back.
+		now, missing, err := store.read(s.key)
 		if err != nil {
 			return err
 		}
-		entry.Ours = ours
+		if missing || now != s.value {
+			return fmt.Errorf("the desktop did not take the proxy setting %s", s.key)
+		}
+		entry.Prior = ""
 		saved.Settings[s.key] = entry
 	}
 	if err := d.keep(saved); err != nil {
@@ -213,7 +221,7 @@ func (d *desktopProxy) Clear() error {
 			failed = append(failed, err)
 			continue
 		}
-		if missing || now != entry.Ours {
+		if missing || (now != entry.Ours && (entry.Prior == "" || now != entry.Prior)) {
 			continue
 		}
 		if err := store.write(key, entry.Was, entry.Missing); err != nil {
@@ -371,7 +379,10 @@ func (k kioslaverc) write(key, value string, missing bool) error {
 
 func (k kioslaverc) plan(port int, was map[string]savedSetting) []setting {
 	var hosts []string
-	if entry, ok := was["NoProxyFor"]; ok && !entry.Missing {
+	// With ReversedException the list held the only hosts that went through
+	// the proxy; as exceptions it would mean the opposite, so it is not kept.
+	reversed := was["ReversedException"].Was == "true"
+	if entry, ok := was["NoProxyFor"]; ok && !entry.Missing && !reversed {
 		for _, host := range strings.Split(entry.Was, ",") {
 			if host = strings.TrimSpace(host); host != "" {
 				hosts = append(hosts, host)
@@ -384,6 +395,7 @@ func (k kioslaverc) plan(port int, was map[string]savedSetting) []setting {
 		{"httpsProxy", "http://" + address},
 		{"socksProxy", "socks://" + address},
 		{"NoProxyFor", strings.Join(withBypass(hosts), ",")},
+		{"ReversedException", "false"},
 		// 1 is the manual setting; 0 is none.
 		{"ProxyType", "1"},
 	}

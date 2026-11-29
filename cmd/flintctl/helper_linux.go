@@ -20,6 +20,8 @@ import (
 const (
 	helperUnit = "flint-helper.service"
 	unitPath   = "/etc/systemd/system/" + helperUnit
+	// runDir is the directory systemd makes for the service: the socket.
+	runDir = "/run/flint"
 	// packageDir is where the packages put the programs. Root runs them there,
 	// so that an upgrade of the package upgrades the helper too.
 	packageDir = "/usr/lib/flint"
@@ -49,6 +51,9 @@ func cmdHelper(args []string) error {
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("run it as root: sudo flintctl helper %s", args[0])
 	}
+	// The service listens where it always does; a socket named for a helper
+	// started by hand has no say in what is installed or removed.
+	os.Unsetenv("FLINT_HELPER_SOCK")
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return errors.New("the helper runs as a systemd service, and this system has no systemctl")
 	}
@@ -64,25 +69,47 @@ func cmdHelper(args []string) error {
 	if err != nil {
 		return err
 	}
-	// Stop what runs now; an error only means there was nothing to stop.
-	_ = systemctl("stop", helperUnit)
+	// The copies are made in full before anything that runs is touched: a
+	// missing program leaves the installed helper as it was.
+	var staged []string
+	defer func() {
+		for _, tmp := range staged {
+			_ = os.Remove(tmp)
+		}
+	}()
 	if dir == copyDir {
 		if err := os.MkdirAll(copyDir, 0o755); err != nil {
 			return err
+		}
+		// Root runs these copies; they sit where only root can replace them.
+		if !rootOnly(copyDir) {
+			return fmt.Errorf("%s or a directory above it may be changed by others than root, so root will not run programs from there", copyDir)
 		}
 		self, err := selfDir()
 		if err != nil {
 			return err
 		}
-		// Root runs these copies; they sit where only root can replace them.
 		for _, name := range []string{"flint-helper", "flint-core"} {
-			if err := copyFile(filepath.Join(self, name), filepath.Join(copyDir, name)); err != nil {
+			tmp, err := stage(filepath.Join(self, name), filepath.Join(copyDir, name))
+			if err != nil {
 				return fmt.Errorf("%s must be next to flintctl: %w", name, err)
 			}
+			staged = append(staged, tmp)
 		}
-	} else if err := os.RemoveAll(copyDir); err != nil {
+	}
+	// Stop what runs now; an error only means there was nothing to stop.
+	_ = systemctl("stop", helperUnit)
+	for _, tmp := range staged {
+		if err := os.Rename(tmp, strings.TrimSuffix(tmp, ".new")); err != nil {
+			return err
+		}
+	}
+	staged = nil
+	if dir != copyDir {
 		// Copies of an earlier install have no use now.
-		return err
+		if err := os.RemoveAll(copyDir); err != nil {
+			return err
+		}
 	}
 	if err := os.WriteFile(unitPath, []byte(unit(dir, uid)), 0o644); err != nil {
 		return err
@@ -196,7 +223,7 @@ StandardError=append:%s
 [Install]
 WantedBy=multi-user.target
 `, filepath.Join(dir, "flint-helper"), uid, filepath.Join(dir, "flint-core"),
-		filepath.Base(filepath.Dir(helper.SocketPath())), helper.LogPath(), helper.LogPath())
+		filepath.Base(runDir), helper.LogPath(), helper.LogPath())
 }
 
 // uninstall removes the service and everything it may have left: a helper
@@ -205,20 +232,24 @@ WantedBy=multi-user.target
 // put back is the answer.
 func uninstall() error {
 	_ = systemctl("disable", "--now", helperUnit)
+	// Nothing is taken from a helper that still runs.
+	if exec.Command("systemctl", "is-active", "--quiet", helperUnit).Run() == nil {
+		return fmt.Errorf("the service %s did not stop, so nothing was removed", helperUnit)
+	}
 	guardErr := helper.NewGuard().Release()
 	tunnelErr := helper.ClearTunnel()
 	// The device is gone with the core; should it not be, its resolver goes.
 	if _, err := exec.LookPath("resolvectl"); err == nil {
 		_ = exec.Command("resolvectl", "revert", compile.LinuxDevice).Run()
 	}
-	for _, path := range []string{unitPath, helper.SocketPath(), helper.LogPath()} {
+	for _, path := range []string{unitPath, helper.LogPath()} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
 	_ = systemctl("daemon-reload")
 	_ = systemctl("reset-failed", helperUnit)
-	for _, path := range []string{copyDir, filepath.Dir(helper.SocketPath()), helper.StateDir()} {
+	for _, path := range []string{copyDir, runDir, helper.StateDir()} {
 		if err := os.RemoveAll(path); err != nil {
 			return err
 		}
@@ -238,31 +269,32 @@ func systemctl(args ...string) error {
 	return nil
 }
 
-func copyFile(from, to string) error {
+// stage writes a copy of from next to to, under a name of its own, owned by
+// root; renaming it over to is what puts it in place.
+func stage(from, to string) (string, error) {
 	src, err := os.Open(from)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer src.Close()
-	// A new file under a new name, then a rename: the running binary is never half-written.
 	tmp := to + ".new"
-	dst, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
+	_ = os.Remove(tmp)
+	dst, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := io.Copy(dst, src); err != nil {
 		dst.Close()
-		return err
+		os.Remove(tmp)
+		return "", err
 	}
 	if err := dst.Close(); err != nil {
-		return err
+		os.Remove(tmp)
+		return "", err
 	}
 	if err := os.Chown(tmp, 0, 0); err != nil {
-		return err
+		os.Remove(tmp)
+		return "", err
 	}
-	// The mode of a file that was there before is not taken over.
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		return err
-	}
-	return os.Rename(tmp, to)
+	return tmp, nil
 }

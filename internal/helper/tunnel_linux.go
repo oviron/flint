@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 // ClearTunnel removes what the core of the tunnel leaves when it dies before
 // it could clean up: the routing rules. The device, its routes and the
 // resolver systemd-resolved was given for it go with the process; the rules
-// stay and would send traffic to a table that is empty. Only the priorities
-// the core was told to use are touched, so the rules of another tunnel stay.
+// stay and would send traffic to a table that is empty. Only rules of the
+// shapes the core makes, at the priorities it was told to use, are touched.
 func ClearTunnel() error {
 	var failed []error
 	for _, family := range []string{"-4", "-6"} {
@@ -41,17 +42,34 @@ func ClearTunnel() error {
 }
 
 // ourRules picks from `ip -j rule show` the priorities of the core's rules,
-// once for each rule: several rules may share one.
+// once for each rule: several rules may share one. A rule counts as the core's
+// only in its range and only in a shape the core makes: it looks up the table
+// of the tunnel, comes in on its device, jumps within the range, does nothing,
+// or sends all but names to the main table.
 func ourRules(listing string) []int {
 	var rules []struct {
-		Priority int `json:"priority"`
+		Priority int    `json:"priority"`
+		Table    string `json:"table"`
+		Iif      string `json:"iif"`
+		Goto     *int   `json:"goto"`
+		Dport    int    `json:"dport"`
+		Suppress *int   `json:"suppress_prefixlen"`
 	}
-	if err := json.Unmarshal([]byte(listing), &rules); err != nil {
+	// "nop" comes as a key with no value.
+	var keys []map[string]json.RawMessage
+	if json.Unmarshal([]byte(listing), &rules) != nil || json.Unmarshal([]byte(listing), &keys) != nil {
 		return nil
 	}
+	first, last := compile.LinuxRuleIndex, compile.LinuxRuleIndex+10
 	var out []int
-	for _, rule := range rules {
-		if rule.Priority >= compile.LinuxRuleIndex && rule.Priority <= compile.LinuxRuleIndex+10 {
+	for i, rule := range rules {
+		if rule.Priority < first || rule.Priority > last {
+			continue
+		}
+		_, nop := keys[i]["nop"]
+		jump := rule.Goto != nil && *rule.Goto >= first && *rule.Goto <= last
+		names := rule.Table == "main" && rule.Suppress != nil && *rule.Suppress == 0 && rule.Dport == 53
+		if rule.Table == strconv.Itoa(compile.LinuxRouteTable) || rule.Iif == compile.LinuxDevice || jump || nop || names {
 			out = append(out, rule.Priority)
 		}
 	}

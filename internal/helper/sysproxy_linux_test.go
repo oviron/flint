@@ -17,6 +17,8 @@ type fakeDesktop struct {
 	fail    string
 	// warn is what gsettings says on stderr while it succeeds.
 	warn string
+	// ignore: kwriteconfig succeeds and writes nothing.
+	ignore bool
 }
 
 func (f *fakeDesktop) run(name string, args ...string) (string, string, error) {
@@ -47,6 +49,9 @@ func (f *fakeDesktop) answer(name string, args ...string) (string, error) {
 		}
 		return value + "\n", nil
 	case "/bin/kwriteconfig6":
+		if f.ignore {
+			return "", nil
+		}
 		if args[len(args)-1] == "--delete" {
 			delete(f.keys, args[5])
 		} else {
@@ -156,6 +161,52 @@ func TestTheProxyOfKDEIsSetAndPutBack(t *testing.T) {
 	}
 	if fake.signals != 2 {
 		t.Fatalf("%d signals to read the setting again", fake.signals)
+	}
+}
+
+func TestAReversedListOfKDEIsNotTakenForExceptions(t *testing.T) {
+	keys := map[string]string{"ProxyType": "1", "httpProxy": "http://corp 3128", "NoProxyFor": "only-this.example", "ReversedException": "true"}
+	proxy, _ := newFake(t, "KDE", keys)
+	if err := proxy.Set(7890); err != nil {
+		t.Fatal(err)
+	}
+	if keys["ReversedException"] != "false" || strings.Contains(keys["NoProxyFor"], "only-this.example") {
+		t.Fatalf("got %v", keys)
+	}
+	if err := proxy.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if keys["ReversedException"] != "true" || keys["NoProxyFor"] != "only-this.example" || keys["httpProxy"] != "http://corp 3128" {
+		t.Fatalf("got %v", keys)
+	}
+}
+
+func TestAPortChangeThatStoppedHalfWayIsStillPutBack(t *testing.T) {
+	keys := map[string]string{gnomeProxy + " mode": "'none'", gnomeProxy + ".http port": "0"}
+	proxy, fake := newFake(t, "GNOME", keys)
+	if err := proxy.Set(7890); err != nil {
+		t.Fatal(err)
+	}
+	// The next port fails to be written: the old one stays in the desktop.
+	fake.fail = "gsettings"
+	if err := proxy.Set(7891); err == nil {
+		t.Fatal("a failed write says nothing")
+	}
+	fake.fail = ""
+	if err := proxy.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if keys[gnomeProxy+" mode"] != "'none'" || keys[gnomeProxy+".http port"] != "0" {
+		t.Fatalf("got %v", keys)
+	}
+}
+
+func TestAWriteThatDidNotTakeIsAFailure(t *testing.T) {
+	keys := map[string]string{}
+	proxy, fake := newFake(t, "KDE", keys)
+	fake.ignore = true
+	if err := proxy.Set(7890); err == nil || !strings.Contains(err.Error(), "did not take") {
+		t.Fatalf("got %v", err)
 	}
 }
 

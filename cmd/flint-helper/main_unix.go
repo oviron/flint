@@ -13,7 +13,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
+	"time"
 
 	"github.com/oviron/flint/internal/helper"
 )
@@ -67,11 +69,25 @@ func main() {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-stop
-		sup.Stop()
+		if runtime.GOOS == "linux" {
+			// systemd stops the helper to restart it, as an upgrade of the
+			// package does; a full guard outlives it. Uninstalling removes it.
+			sup.Leave()
+		} else {
+			sup.Stop()
+		}
 		listener.Close()
 		_ = os.Remove(path)
 		os.Exit(0)
 	}()
+	if runtime.GOOS == "linux" {
+		// A reload of nftables may drop every table, this one too.
+		go func() {
+			for range time.Tick(5 * time.Second) {
+				sup.Reassert()
+			}
+		}()
+	}
 	log.Printf("listening on %s for uid %d", path, *uid)
 	log.Fatal(sup.Serve(helper.OnlyFor(listener, *uid)))
 }
