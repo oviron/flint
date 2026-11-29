@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.oviron.flint</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Flint</name>
+  <summary>Connect through your proxy servers</summary>
+  <summary xml:lang="ru">Подключение через ваши прокси-серверы</summary>
+  <developer id="io.github.oviron">
+    <name>oviron</name>
+  </developer>
+  <description>
+    <p>
+      Flint is a desktop proxy client built on the mihomo core. Paste a share
+      link or a subscription, pick a server and a routing policy, and connect.
+    </p>
+    <p xml:lang="ru">
+      Flint — прокси-клиент на ядре mihomo. Вставьте ссылку или подписку,
+      выберите сервер и политику маршрутизации и подключитесь.
+    </p>
+    <p>Three modes:</p>
+    <p xml:lang="ru">Три режима:</p>
+    <ul>
+      <li>a local HTTP and SOCKS port for the programs that ask for one;</li>
+      <li xml:lang="ru">локальный порт HTTP и SOCKS для программ, которые его просят;</li>
+      <li>the system proxy of GNOME or KDE Plasma pointed at that port;</li>
+      <li xml:lang="ru">системный прокси GNOME или KDE Plasma на этот порт;</li>
+      <li>a tunnel for the whole computer, with a guard that keeps traffic from leaving outside it.</li>
+      <li xml:lang="ru">туннель для всего компьютера с защитой, которая не выпускает трафик мимо него.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.oviron.flint.desktop</launchable>
+  <url type="homepage">https://github.com/oviron/flint</url>
+  <url type="bugtracker">https://github.com/oviron/flint/issues</url>
+  <url type="vcs-browser">https://github.com/oviron/flint</url>
+  <categories>
+    <category>Network</category>
+  </categories>
+  <keywords>
+    <keyword>proxy</keyword>
+    <keyword>vpn</keyword>
+    <keyword>tunnel</keyword>
+    <keyword>mihomo</keyword>
+  </keywords>
+  <provides>
+    <binary>flint</binary>
+    <binary>flintctl</binary>
+  </provides>
+  <requires>
+    <internet>always</internet>
+  </requires>
+  <content_rating type="oars-1.1"/>
+</component>
