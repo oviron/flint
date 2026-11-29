@@ -82,8 +82,8 @@ overrides:
       - xdg-utils
     # Optional dependencies on Arch.
     recommends:
-      - iso-codes
-      - noto-fonts-emoji
+      - "iso-codes: localized country names"
+      - "noto-fonts-emoji: country flag icons"
 
 contents:
   - dst: /usr/lib/flint

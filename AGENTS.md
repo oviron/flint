@@ -42,7 +42,7 @@ menu of Windows and Linux (`internal/tray`).
   (the port, and the system proxy pointed at it) and `tun` (the whole host).
   A change to one app's behavior is made in the other two as well, or noted
   as a gap. Linux has no system-wide shortcut (`App.NoHotKey`); its system
-  proxy is set in GNOME and KDE Plasma only.
+  proxy is set in GNOME, GNOME-based desktops and KDE Plasma only.
 - Only `tun` needs the helper, and it is installed the first time the person
   picks the tunnel. The app runs the other two modes itself, with the same
   `helper.Supervisor` (`helper.RunLocal`); `helper.call` sends each request to
@@ -179,8 +179,8 @@ window's actions are reachable on that bus (`org.gtk.Actions` of
 `TestNftAcceptsTheRules` checks the guard with `nft -c` and runs only as root
 with `nft` installed; CI skips it.
 
-CI (`.github/workflows/ci.yml`) runs on `main`, `linux` and pull requests into
-them, but not for changes to the READMEs, `LICENSE` or `docs/` alone. It runs
+CI (`.github/workflows/ci.yml`) runs on `main` and pull requests into
+it, but not for changes to the READMEs, `LICENSE` or `docs/` alone. It runs
 gitleaks; the Go checks on Linux (with `-race`), macOS and Windows; govulncheck
 for every build; and builds the three apps. The Linux job also runs
 shellcheck on the scripts, builds the packages, validates the desktop file

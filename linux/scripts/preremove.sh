@@ -10,14 +10,20 @@
 # dpkg passes "upgrade" (or another word) unless it removes, rpm passes the
 # number of copies left, pacman runs this on removal only.
 set -e
+# Skip upgrades: dpkg passes upgrade/failed-upgrade/deconfigure; rpm passes a
+# positive integer count of packages remaining (0 on removal); pacman passes
+# the package version (contains non-digits) on removal only.
 case ${1:-} in
-upgrade | failed-upgrade | deconfigure | [1-9]) exit 0 ;;
+upgrade | failed-upgrade | deconfigure) exit 0 ;;
+'' | *[!0-9]* | 0) ;;
+*) exit 0 ;;
 esac
 
 # The Flints running from this package, of everyone signed in.
 running() {
 	for exe in /proc/[0-9]*/exe; do
-		case $(readlink "$exe" 2>/dev/null) in
+		target=$(readlink "$exe" 2>/dev/null) || continue
+		case $target in
 		/usr/lib/flint/flint | "/usr/lib/flint/flint (deleted)")
 			pid=${exe#/proc/}
 			echo "${pid%/exe}"

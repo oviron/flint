@@ -166,7 +166,7 @@ jobs:
           key: go-rel-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ hashFiles('go.sum') }}
           restore-keys: |
             go-rel-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-
-            go-ci-linux-${{ env.GO_VERSION }}-
+            go-ci-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-
       - name: Install the build tools
         run: |
           sudo rm -f /var/lib/man-db/auto-update
@@ -183,6 +183,7 @@ jobs:
           case $(uname -m) in
             x86_64) arch=x86_64 sum=$SHA256_X86_64 ;;
             aarch64) arch=arm64 sum=$SHA256_ARM64 ;;
+            *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
           esac
           curl -fsSLo nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v$VERSION/nfpm_${VERSION}_Linux_${arch}.tar.gz"
           echo "$sum  nfpm.tar.gz" | sha256sum -c -

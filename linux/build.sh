@@ -25,8 +25,12 @@ package=0
 
 while [ $# -gt 0 ]; do
 	case $1 in
-	--version) version=$2; shift ;;
-	--channel) channel=$2; shift ;;
+	--version)
+		[ $# -ge 2 ] || { echo "missing value for --version" >&2; exit 2; }
+		version=$2; shift ;;
+	--channel)
+		[ $# -ge 2 ] || { echo "missing value for --channel" >&2; exit 2; }
+		channel=$2; shift ;;
 	--skip-go) go=0 ;;
 	--skip-window) window=0 ;;
 	--package) package=1 ;;
@@ -37,7 +41,7 @@ done
 
 cd "$root"
 if [ -z "$version" ]; then
-	version=$(git describe --tags --match 'v[0-9]*' 2>/dev/null | sed -E 's/^.*v([0-9])/\1/')
+	version=$(git describe --tags --match 'v[0-9]*' 2>/dev/null | sed -E 's/^[^0-9]*v([0-9])/\1/')
 	[ -n "$version" ] || version=0.0.0-dev
 fi
 # Everything is built for this machine: the window cannot be cross-compiled.
@@ -81,7 +85,7 @@ if [ "$package" = 1 ]; then
 			# nfpm leaves the pre-release out of an Arch version
 			# (goreleaser/nfpm#1199). pacman is given 0.5.0rc.1 or 0.5.0pre1,
 			# which it puts before 0.5.0, and 0.5.0.r3.gabc1234 after a tag.
-			pkgversion=$(echo "$version" | sed -E 's/-([0-9]+)-g([0-9a-f]+)$/.r\1.g\2/; s/-([0-9])/pre\1/; s/-//')
+			pkgversion=$(echo "$version" | sed -E 's/-([0-9]+)-g([0-9a-f]+)$/.r\1.g\2/; s/-([0-9])/pre\1/; s/-//g')
 		fi
 		file="dist/linux/Flint-$version-linux-$name.$ext"
 		rm -f "$file"

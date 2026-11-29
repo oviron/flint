@@ -6,12 +6,16 @@
 # on. The icon cache and the desktop database are refreshed by the triggers
 # and hooks of dpkg, rpm and pacman.
 set -e
+case ${1:-} in
+abort-upgrade | abort-remove | abort-deconfigure) exit 0 ;;
+esac
 unit=/etc/systemd/system/flint-helper.service
 if [ -d /run/systemd/system ] && grep -q '^ExecStart=/usr/lib/flint/flint-helper ' "$unit" 2>/dev/null; then
 	systemctl try-restart flint-helper.service || true
 fi
 for exe in /proc/[0-9]*/exe; do
-	case $(readlink "$exe" 2>/dev/null) in
+	target=$(readlink "$exe" 2>/dev/null) || continue
+	case $target in
 	"/usr/lib/flint/flint (deleted)")
 		pid=${exe#/proc/}
 		kill -USR1 "${pid%/exe}" 2>/dev/null || true

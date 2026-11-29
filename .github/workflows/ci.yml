@@ -2,10 +2,10 @@ name: ci
 
 on:
   push:
-    branches: [main, linux]
+    branches: [main]
     paths-ignore: ['README.md', 'README.ru.md', 'LICENSE', 'docs/**']
   pull_request:
-    branches: [main, linux]
+    branches: [main]
     paths-ignore: ['README.md', 'README.ru.md', 'LICENSE', 'docs/**']
   workflow_dispatch:
 
@@ -49,6 +49,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -59,10 +61,10 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/go/bin
-          key: go-ci-linux-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-${{ hashFiles('go.sum') }}
+          key: go-ci-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-ci-linux-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-
-            go-ci-linux-${{ env.GO_VERSION }}-
+            go-ci-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-
+            go-ci-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-
       # The window's build, the packages' checks. man-db would reindex pages
       # after every install for nothing.
       - name: Install the build tools
@@ -72,7 +74,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             valac meson ninja-build pkg-config libgtk-4-dev libadwaita-1-dev \
             libjson-glib-dev libqrencode-dev libzbar-dev \
-            desktop-file-utils appstream lintian
+            desktop-file-utils appstream lintian libxml2-utils
       - name: nfpm
         env:
           VERSION: 2.49.0
@@ -116,6 +118,7 @@ jobs:
         run: |
           desktop-file-validate linux/data/io.github.oviron.flint.desktop
           appstreamcli validate --no-net linux/data/io.github.oviron.flint.metainfo.xml
+          xmllint --noout linux/data/io.github.oviron.flint.policy
           lintian --suppress-tags no-changelog,statically-linked-binary dist/linux/*.deb
       # Each package goes into a clean system of its family with what it
       # depends on, runs, and leaves nothing when removed.
