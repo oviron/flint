@@ -30,10 +30,6 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     string shown_lang = "";
     bool selecting;
 
-    public bool shows_settings {
-        get { return page == "settings"; }
-    }
-
     public MainWindow (Adw.Application app, Agent agent, Prefs prefs, string start_page) {
         Object (application: app, agent: agent, prefs: prefs);
         title = "Flint";
@@ -70,12 +66,7 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
             }
         });
         close_request.connect (() => {
-            prefs.maximized = maximized;
-            if (!maximized) {
-                prefs.width = default_width;
-                prefs.height = default_height;
-            }
-            prefs.save ();
+            save_size ();
             if (current != null) {
                 current.hidden ();
             }
@@ -292,12 +283,24 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     }
 
     /// Brings a page to the front.
+    /// Keeps the size of the window for the next time.
+    public void save_size () {
+        prefs.maximized = maximized;
+        if (!maximized) {
+            prefs.width = default_width;
+            prefs.height = default_height;
+        }
+        prefs.save ();
+    }
+
     public void show_page (string name) {
         var next = pages.lookup (name);
         if (next == null) {
             name = "servers";
             next = pages.lookup (name);
         }
+        // A narrow window shows the page asked for, not the sidebar.
+        split.show_content = true;
         // The sidebar follows, whichever way the page was chosen.
         selecting = true;
         for (int i = 0; i < PAGES.length; i++) {

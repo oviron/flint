@@ -459,7 +459,9 @@ public class Flint.ServersPage : Object, Flint.Page {
 
         if (!s.loaded) {
             stack.visible_child_name = "list";
-        } else if (all.length == 0) {
+        } else if (all.length == 0 && s.view.subscriptions.length == 0) {
+            // A subscription left without servers keeps its heading, to be
+            // updated or deleted from there.
             empty.icon_name = "network-server-symbolic";
             empty.title = L.t ("No servers yet");
             empty.description = L.t ("Copy a server link in Throne and paste it here, or drop a file with links onto this window.");

@@ -132,15 +132,26 @@ public class Flint.Importer : Object {
     async void read_file (File file) {
         var name = file.get_basename () ?? "";
         try {
-            var info = yield file.query_info_async (FileAttribute.STANDARD_SIZE, FileQueryInfoFlags.NONE);
-            if (info.get_size () > LIMIT) {
-                yield Ui.say (L.t ("Nothing was imported"), L.f ("“%@” is larger than 1 MB: a list of servers or a rules file is smaller.", name));
-                return;
+            // Read up to the limit and no further: the size a file reports
+            // may be wrong or change while it is read.
+            var input = yield file.read_async ();
+            var bytes = new ByteArray ();
+            while (true) {
+                var chunk = yield input.read_bytes_async (64 * 1024);
+                if (chunk.get_size () == 0) {
+                    break;
+                }
+                bytes.append (chunk.get_data ());
+                if (bytes.len > LIMIT) {
+                    yield Ui.say (L.t ("Nothing was imported"), L.f ("“%@” is larger than 1 MB: a list of servers or a rules file is smaller.", name));
+                    return;
+                }
             }
-            uint8[] bytes;
-            yield file.load_contents_async (null, out bytes, null);
-            var text = (string) bytes;
-            if (!text.validate ((ssize_t) bytes.length)) {
+            yield input.close_async ();
+            var length = (ssize_t) bytes.len;
+            bytes.append ({ 0 });
+            var text = (string) bytes.data;
+            if (!text.validate (length)) {
                 yield Ui.say (L.t ("Nothing was imported"), L.t ("The file could not be read") + ": " + name);
                 return;
             }
@@ -153,7 +164,13 @@ public class Flint.Importer : Object {
     /// Reads the QR codes of a picture and imports what they say.
     void import_picture (Gdk.Texture picture) {
         Qr.read.begin (picture, (obj, res) => {
-            var codes = Qr.read.end (res);
+            string[] codes;
+            try {
+                codes = Qr.read.end (res);
+            } catch (Error e) {
+                Ui.say.begin (L.t ("The picture could not be read"), e.message);
+                return;
+            }
             if (codes.length == 0) {
                 Ui.say.begin (L.t ("No QR code was found in the picture"));
             } else {
@@ -181,6 +198,12 @@ public class Flint.Importer : Object {
     }
 
     public void import_text (string text) {
+        // The files are held to the same limit; the agent takes no line
+        // longer than 16 MB and would drop the connection instead of saying so.
+        if (text.length > LIMIT) {
+            Ui.say.begin (L.t ("Nothing was imported"), L.t ("The text is larger than 1 MB: a list of servers is smaller."));
+            return;
+        }
         var url = subscription_url (text);
         if (url != null) {
             page.subscriptions.add (url);
@@ -196,14 +219,16 @@ public class Flint.Importer : Object {
             if (failed.length == 0 && reply.ok) {
                 return;
             }
+            // A failure to save comes first: then nothing was kept, whatever
+            // the count of the entries read says.
             string[] lines = {};
+            if (!reply.ok) {
+                lines += reply.error;
+            }
             foreach (var f in failed) {
                 lines += L.f ("Entry %d: %@", f.entry, f.reason);
             }
-            if (failed.length == 0) {
-                lines = { reply.error };
-            }
-            var title = imported > 0 ? L.f ("Imported %d, not imported %d", imported, failed.length) : L.t ("Nothing was imported");
+            var title = reply.ok && imported > 0 ? L.f ("Imported %d, not imported %d", imported, failed.length) : L.t ("Nothing was imported");
             Ui.say.begin (title, string.joinv ("\n\n", lines));
         });
     }

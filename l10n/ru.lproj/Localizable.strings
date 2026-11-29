@@ -243,3 +243,4 @@
 "Main Menu" = "Главное меню";
 "Pictures" = "Изображения";
 "The window closes. Start Flint again to open it." = "Окно закроется. Чтобы открыть его снова, запустите Flint.";
+"The text is larger than 1 MB: a list of servers is smaller." = "Текст больше 1 МБ — список серверов меньше.";

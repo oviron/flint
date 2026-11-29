@@ -116,7 +116,8 @@ public class Flint.StatusHeader : Object {
 
         policy_titles = new Gtk.StringList (null);
         policies = new Gtk.DropDown (policy_titles, null);
-        // A long name is cut short on the button, not in the list.
+        // The button is as wide as the name, up to a limit; the name is cut
+        // short only when the window is too narrow for it, and never in the list.
         policies.factory = policy_factory (true);
         policies.list_factory = policy_factory (false);
         policies.tooltip_text = L.t ("Routing: which connections go through the server.");
@@ -171,7 +172,7 @@ public class Flint.StatusHeader : Object {
             label.xalign = 0;
             if (short) {
                 label.ellipsize = Pango.EllipsizeMode.END;
-                label.max_width_chars = 22;
+                label.max_width_chars = 40;
                 label.width_chars = 8;
             }
             ((Gtk.ListItem) o).child = label;
@@ -336,7 +337,7 @@ public class Flint.StatusHeader : Object {
                 : L.t ("Protection lets nothing out past the tunnel, so the internet is off until the tunnel is back. The local network works.");
             action = L.t ("Unblock");
             enabled = !s.busy;
-        } else if (s.problem != "" && !window.shows_settings) {
+        } else if (s.problem != "") {
             text = s.problem;
             action = L.t ("Dismiss");
         } else if (st.running && st.guard_problem != "") {

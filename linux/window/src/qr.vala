@@ -135,11 +135,8 @@ namespace Flint.Qr {
 #if QR
     /// A picture in grey, one byte a pixel, made smaller when it is large: a
     /// code needs far fewer pixels than a photo has.
-    uint8[] grey (Gdk.Texture picture, out int w, out int h) {
-        int width = picture.width, height = picture.height;
-        var rgba = new uint8[width * height * 4];
-        // Premultiplied BGRA, as GDK hands it out by default.
-        picture.download (rgba, width * 4);
+    /// rgba is premultiplied BGRA, as GDK hands it out by default.
+    uint8[] grey (uint8[] rgba, int width, int height, out int w, out int h) {
         int step = int.max (1, (int.max (width, height) + 1999) / 2000);
         w = width / step;
         h = height / step;
@@ -180,13 +177,20 @@ namespace Flint.Qr {
 #endif
 
     /// Reads the QR codes in a picture: a screenshot, a photo, a saved code.
-    /// The reading is done aside, so the window does not stop.
-    public async string[] read (Gdk.Texture picture) {
+    /// Only the copy of its pixels is made here; the rest is done aside, so
+    /// the window does not stop.
+    public async string[] read (Gdk.Texture picture) throws Error {
 #if QR
-        int w, h;
-        var pixels = grey (picture, out w, out h);
+        int width = picture.width, height = picture.height;
+        if ((int64) width * height > 40000000) {
+            throw new IOError.NOT_SUPPORTED ("the picture has more than 40 megapixels");
+        }
+        var rgba = new uint8[width * height * 4];
+        picture.download (rgba, width * 4);
         string[] found = {};
         new Thread<void> ("qr", () => {
+            int w, h;
+            var pixels = grey (rgba, width, height, out w, out h);
             found = scan (pixels, w, h);
             Idle.add (read.callback);
         });
