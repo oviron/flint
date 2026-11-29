@@ -1,12 +1,28 @@
 /* The few looks libadwaita has no class for. Colours are the named colours of
    the theme, so the light and the dark style follow by themselves. */
 
+/* As much room under the card as over it: a list that runs under the card
+   shows its line there, not a row cut at the card's edge. */
 .status-header {
-  padding: 12px 18px 6px 18px;
+  padding: 12px 18px 12px 18px;
 }
 
 .status-card {
   padding: 16px 18px 14px 16px;
+}
+
+/* A narrow header: the switches over the choices, and closer to the edges. */
+.status-header.narrow {
+  padding: 10px 12px 10px 12px;
+}
+
+.status-header.narrow .status-card {
+  padding: 12px 12px 12px 12px;
+}
+
+.status-header.narrow .linked > button {
+  padding-left: 10px;
+  padding-right: 10px;
 }
 
 /* A state that asks for attention colours the card from its left edge. */
@@ -52,7 +68,7 @@
 }
 
 .server-tabs {
-  margin: 6px 18px 2px 18px;
+  margin: 0 18px 2px 18px;
 }
 
 /* The list of servers spans the page, its rows inset like the sidebar's. */

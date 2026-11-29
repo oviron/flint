@@ -1,7 +1,7 @@
 // Package model is what a front end knows, kept in one place: the state of
 // the engine and of the helper, what is in progress, the measurements, the
 // traffic. Every window and menu reads it and hears when it changes. The
-// macOS and Windows apps both run on it, through internal/agent, so the
+// macOS, Windows and Linux apps all run on it, through internal/agent, so the
 // rules are written once.
 package model
 

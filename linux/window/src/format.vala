@@ -163,12 +163,82 @@ namespace Flint.Fmt {
         if (name == null) {
             return up;
         }
-        // The system's translations follow its own language; one the window
-        // does not show keeps the English name.
-        if (L.current () != "en" && L.current () == L.system_language ()) {
-            return dgettext ("iso_3166-1", name);
+        if (L.current () == "en") {
+            return name;
         }
-        return name;
+        return translated (name);
+    }
+
+    HashTable<string, string>? country_words;
+    string? country_lang;
+
+    /// The name in the language shown, from the catalogue iso-codes keeps for
+    /// it. Read here rather than with gettext: gettext follows the language
+    /// of the system, which the window may not show.
+    string translated (string name) {
+        if (country_words == null || country_lang != L.current ()) {
+            country_lang = L.current ();
+            country_words = catalogue ("/usr/share/locale/%s/LC_MESSAGES/iso_3166-1.mo".printf (country_lang));
+        }
+        var word = country_words.lookup (name);
+        if (word == null) {
+            return name;
+        }
+        return word;
+    }
+
+    /// The translations of a gettext catalogue (.mo): original → translated.
+    HashTable<string, string> catalogue (string path) {
+        var map = new HashTable<string, string> (str_hash, str_equal);
+        uint8[] data;
+        try {
+            FileUtils.get_data (path, out data);
+        } catch (Error e) {
+            return map;
+        }
+        uint32 magic = 0x950412deU;
+        bool swap = mo_word (data, 0, false) != magic;
+        if (swap && mo_word (data, 0, true) != magic) {
+            return map;
+        }
+        var n = mo_word (data, 8, swap);
+        var originals = mo_word (data, 12, swap);
+        var translations = mo_word (data, 16, swap);
+        for (uint32 i = 0; i < n; i++) {
+            var key = mo_text (data, originals + i * 8, swap);
+            var value = mo_text (data, translations + i * 8, swap);
+            if (key != null && key != "" && value != null && value != "") {
+                map[key] = value;
+            }
+        }
+        return map;
+    }
+
+    uint32 mo_word (uint8[] d, uint32 at, bool swap) {
+        if ((int64) at + 4 > d.length) {
+            return 0;
+        }
+        uint32 v = (uint32) d[at] | ((uint32) d[at + 1] << 8) | ((uint32) d[at + 2] << 16) | ((uint32) d[at + 3] << 24);
+        if (swap) {
+            v = (v >> 24) | ((v >> 8) & 0xff00) | ((v << 8) & 0xff0000) | (v << 24);
+        }
+        return v;
+    }
+
+    /// The text an entry of a table of the catalogue points at.
+    string? mo_text (uint8[] d, uint32 entry, bool swap) {
+        var length = mo_word (d, entry, swap);
+        var offset = mo_word (d, entry + 4, swap);
+        if ((int64) entry + 8 > d.length || (int64) offset + length > d.length) {
+            return null;
+        }
+        uint8* start = d;
+        var text = new StringBuilder.sized (length + 1);
+        text.append_len ((string) (start + offset), (ssize_t) length);
+        if (!text.str.validate ()) {
+            return null;
+        }
+        return text.str;
     }
 
     /// The address of this computer in the local network, if it has one: the
