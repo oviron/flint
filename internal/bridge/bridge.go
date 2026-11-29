@@ -160,7 +160,7 @@ func Handle(req Request) (out Reply) {
 			return fail(err)
 		}
 	case "off":
-		s, err := app.Off()
+		s, err := app.Off(st)
 		out.Status = toStatus(s, helper.Probe())
 		if err != nil {
 			return fail(err)
@@ -184,7 +184,7 @@ func Handle(req Request) (out Reply) {
 			return fail(err)
 		}
 	case "policyImport":
-		if err := st.ImportPolicy(req.Name, req.Text); err != nil {
+		if err := app.WritePolicy(st, req.Name, req.Text); err != nil {
 			return fail(err)
 		}
 	case "policyRead":

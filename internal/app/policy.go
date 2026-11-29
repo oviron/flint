@@ -43,23 +43,36 @@ func ReadPolicy(st *store.Store, name string) (PolicyDoc, error) {
 }
 
 // WritePolicy saves a policy from its rules. A tunnel that runs by this
-// policy takes the new rules at once.
+// policy takes the new rules first: rules it refuses are not kept, or the next
+// change of anything would apply them unasked.
 func WritePolicy(st *store.Store, name, text string) error {
-	if err := st.ImportPolicy(name, text); err != nil {
+	if err := st.CheckPolicy(name, text); err != nil {
 		return err
 	}
+	release, err := st.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	state, err := st.Load()
 	if err != nil {
 		return err
 	}
-	if state.Policy != name {
-		return nil
+	if state.Policy != name || !running() {
+		return st.ImportPolicy(name, text)
 	}
-	if status, err := Status(); err == nil && status.Running {
-		_, err = On(st)
+	pol, err := policy.Parse(name, text)
+	if err != nil {
 		return err
 	}
-	return nil
+	keepAsIs := func() error { return nil }
+	if old, err := st.PolicyText(name); err == nil {
+		keepAsIs = func() error { return st.ImportPolicy(name, old) }
+	}
+	return runThenKeep(
+		keepAsIs,
+		func() error { _, err := run(state, pol); return err },
+		func() error { return st.ImportPolicy(name, text) })
 }
 
 // WritePolicyLists saves a policy from its lists.

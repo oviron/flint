@@ -52,6 +52,11 @@ func WriteBackup(st *store.Store, path string) error {
 // ReadBackup puts a saved setup in place of the current one. Nothing may run
 // meanwhile, and a backup that does not read whole changes nothing.
 func ReadBackup(st *store.Store, path string) error {
+	release, err := st.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	if status, err := Status(); err == nil && (status.Running || status.Blocked) {
 		return say.New("turn Flint off first: a restore replaces the server that runs")
 	}

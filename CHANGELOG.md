@@ -8,6 +8,7 @@ Flint for Linux.
 - The three modes on Linux: the local port, the system proxy of GNOME and KDE Plasma, and TUN through a systemd helper, installed through polkit the first time TUN is picked, with an optional nftables guard for the computer's own traffic.
 - Packages named `flint-desktop`: deb and rpm for x64 and arm64, and a package for Arch Linux on x86_64. Upgrading the package restarts the helper it installed with no new password prompt; removing the package removes that helper. A new release is offered in the app and installed with the package manager.
 - All systems: an error in an entry of a policy's list names the list in the language of the app. On Windows and Linux, a window that sends a message over 16 MB is disconnected instead of growing the app's memory.
+- All systems: while Flint is connected, a change of the settings or of the routing policy in use is kept only once the connection takes it. One it refuses, such as a local port another program holds, is reported and no longer stays in the settings to be applied unasked by the next change or connection. A change that cannot be saved is not applied either. Changes from the app and from `flintctl` go one at a time, and turning Flint off waits for a change under way. `flintctl policy import` of the policy in use applies it at once.
 
 ## [0.1.0] - 2026-11-28
 
