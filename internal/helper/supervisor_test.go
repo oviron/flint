@@ -704,6 +704,11 @@ func TestLeavingKeepsAProtectedSystemProxy(t *testing.T) {
 	if st := next.Status(); !st.Blocked || st.Mode != ModeSystem || p.current() != 7890 {
 		t.Fatalf("got %+v, %v", st, p.log)
 	}
+	// Leaving again, blocked from before, keeps it as well.
+	next.Leave()
+	if p.current() != 7890 {
+		t.Fatalf("got %v", p.log)
+	}
 
 	// Without protect it is put back.
 	s, _, p = withModes(t)
