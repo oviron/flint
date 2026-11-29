@@ -108,6 +108,39 @@ listview.server-list > row.group-heading:hover {
   padding: 14px;
 }
 
+/* Routing: the policies, inset like the servers, each with a tile. */
+listview.policy-list,
+list.policy-list {
+  background: none;
+  padding: 4px 12px 12px 12px;
+}
+
+.policy-tile {
+  border-radius: 8px;
+  color: white;
+}
+
+.policy-tile.blue { background-color: #3584e4; }
+.policy-tile.teal { background-color: #2190a4; }
+.policy-tile.indigo { background-color: #6a5acd; }
+.policy-tile.red { background-color: #e01b24; }
+.policy-tile.gray { background-color: #77767b; }
+
+/* The fields of lines in the policy editor. */
+.policy-field > textview,
+.policy-field > textview > text {
+  background-color: transparent;
+}
+
+.policy-field:focus-within {
+  box-shadow: inset 0 0 0 2px alpha(@accent_color, 0.5);
+}
+
+.routing-page:drop(active) {
+  box-shadow: inset 0 0 0 2px @accent_color;
+  background-color: alpha(@accent_bg_color, 0.08);
+}
+
 /* The connections: a table across the page, inset as the list of servers. */
 columnview.connection-table {
   background: none;

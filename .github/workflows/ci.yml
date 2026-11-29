@@ -42,9 +42,11 @@ jobs:
 
   # One job per OS keeps a single warm GOCACHE across vet, tests, app build and
   # govulncheck instead of repeating setup and cache restore on separate runners.
+  # The app is built on the oldest Ubuntu it supports: the window links the
+  # GTK 4 and libadwaita of the system that builds it.
   linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -61,6 +63,25 @@ jobs:
           restore-keys: |
             go-ci-linux-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-
             go-ci-linux-${{ env.GO_VERSION }}-
+      # The window's build, the packages' checks. man-db would reindex pages
+      # after every install for nothing.
+      - name: Install the build tools
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            valac meson ninja-build pkg-config libgtk-4-dev libadwaita-1-dev \
+            libjson-glib-dev libqrencode-dev libzbar-dev \
+            desktop-file-utils appstream lintian
+      - name: nfpm
+        env:
+          VERSION: 2.49.0
+          SHA256: 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
+        run: |
+          curl -fsSLo nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v$VERSION/nfpm_${VERSION}_Linux_x86_64.tar.gz"
+          echo "$SHA256  nfpm.tar.gz" | sha256sum -c -
+          sudo tar -xzf nfpm.tar.gz -C /usr/local/bin nfpm
+          rm nfpm.tar.gz
       - name: gofmt
         run: |
           out=$(gofmt -l .)
@@ -68,15 +89,75 @@ jobs:
       - run: go vet ./...
       - name: go test (-race)
         run: go test -race ./...
-      # govulncheck for the Windows builds runs on Linux in a few seconds.
-      - name: govulncheck (windows/amd64, arm64)
+      # govulncheck for the Linux and Windows builds runs here in a few seconds.
+      - name: govulncheck (linux and windows, amd64 and arm64)
         run: |
           bin="$(go env GOPATH)/bin/govulncheck"
           if [ ! -x "$bin" ]; then
             go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
           fi
-          GOOS=windows GOARCH=amd64 "$bin" -tags no_easytier,no_zerotier ./...
-          GOOS=windows GOARCH=arm64 "$bin" -tags no_easytier,no_zerotier ./...
+          for os in linux windows; do
+            for arch in amd64 arm64; do
+              GOOS=$os GOARCH=$arch "$bin" -tags no_easytier,no_zerotier ./...
+            done
+          done
+      # Vala's warnings would be lost in the log: any of them fails the build.
+      - name: Build the app and its packages
+        run: |
+          set -o pipefail
+          shellcheck -s sh linux/build.sh linux/scripts/*.sh
+          linux/build.sh --package 2>&1 | tee build.log
+          if grep -E '\.vala:[0-9.-]+: warning:' build.log; then exit 1; fi
+          ls -l dist/linux
+      # The deb is held to Debian's rules but for two: a package built outside
+      # Debian has no Debian changelog (the notes are on the release), and Go
+      # programs are static by design.
+      - name: Check the packages
+        run: |
+          desktop-file-validate linux/data/io.github.oviron.flint.desktop
+          appstreamcli validate --no-net linux/data/io.github.oviron.flint.metainfo.xml
+          lintian --suppress-tags no-changelog,statically-linked-binary dist/linux/*.deb
+      # Each package goes into a clean system of its family with what it
+      # depends on, runs, and leaves nothing when removed.
+      - name: Install the packages
+        env:
+          CHECK: |
+            set -eu
+            flintctl version
+            /usr/lib/flint/flint-window --help >/dev/null
+            if ldd /usr/lib/flint/flint-window | grep 'not found'; then exit 1; fi
+            for f in flint flintctl flint-core flint-helper flint-window; do test -x "/usr/lib/flint/$f"; done
+            test "$(readlink -f /usr/bin/flint)" = /usr/lib/flint/flint
+            test -f /usr/share/applications/io.github.oviron.flint.desktop
+            test -f /usr/share/metainfo/io.github.oviron.flint.metainfo.xml
+            test -f /usr/share/polkit-1/actions/io.github.oviron.flint.policy
+            test -f /usr/share/icons/hicolor/512x512/apps/io.github.oviron.flint.png
+            grep -q io.github.oviron.flint /usr/share/icons/hicolor/icon-theme.cache
+            for c in nft ip pkexec; do command -v "$c"; done
+        run: |
+          try() {
+            name=$1 image=$2 install=$3 remove=$4
+            docker run --rm -e CHECK -v "$PWD/dist/linux:/pkg:ro" "$image" sh -c \
+              "$install && sh -c \"\$CHECK\" && $remove && test ! -e /usr/lib/flint && test ! -e /usr/bin/flint" \
+              >"$name.log" 2>&1
+          }
+          try deb ubuntu:24.04 \
+            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /pkg/*.deb' \
+            'apt-get remove -y -qq flint-desktop' & deb=$!
+          try rpm fedora:latest \
+            'dnf install -y -q /pkg/*.rpm' \
+            'dnf remove -y -q flint-desktop' & rpm=$!
+          # pacman's sandbox needs what a container may not give.
+          try arch archlinux:latest \
+            'sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf && pacman -Syu --noconfirm >/dev/null && pacman -U --noconfirm /pkg/*.pkg.tar.zst' \
+            'pacman -R --noconfirm flint-desktop' & arch=$!
+          failed=0
+          for job in "deb:$deb" "rpm:$rpm" "arch:$arch"; do
+            name=${job%%:*} pid=${job#*:}
+            if wait "$pid"; then echo "$name: installed, ran, removed"; else failed=1; echo "::error::the $name package failed"; fi
+            echo "::group::$name"; tail -n 40 "$name.log"; echo "::endgroup::"
+          done
+          exit "$failed"
 
   macos:
     runs-on: macos-26
