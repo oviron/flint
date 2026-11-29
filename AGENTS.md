@@ -53,11 +53,12 @@ menu of Windows and Linux (`internal/tray`).
   helper accepts only the server shape `ingest` produces and rules `policy`
   produces. A new server field or rule type has to be added to those checks.
 - "On" means the tunnel device exists, not that the core accepted a config.
-- While connected, a change of a setting the connection runs with goes
-  through `app.change` and is kept only after what runs has taken it: an edit
-  the core refuses, such as a port another program holds, is not written, or
-  the next change of anything would apply it unasked. Settings of the app
-  alone, such as connecting at launch, are written directly.
+- While connected, a change made through `app.change` (the chosen server and
+  policy, mode, port, LAN, auth, DNS, protection) is kept only after what runs
+  has taken it: an edit the core refuses, such as a port another program
+  holds, is not written, or the next change of anything would apply it
+  unasked. Settings of the app alone, such as connecting at launch, are
+  written directly.
 - Public files are in English and carry no private context.
 
 ## Layout
