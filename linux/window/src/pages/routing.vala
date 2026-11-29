@@ -21,6 +21,7 @@ public class Flint.PoliciesPage : Object, Flint.Page {
     Policy[] rows = {};
     Policy? menu_policy;
     string key = "";
+    bool reading;
 
     public string name { get { return "routing"; } }
     public Gtk.Widget view { get { return root; } }
@@ -373,10 +374,19 @@ public class Flint.PoliciesPage : Object, Flint.Page {
     public delegate void Opened (PolicyDocument doc);
 
     void read (string policy, owned Opened then) {
+        // One policy opens at a time: a slow answer is not asked for twice.
+        if (reading) {
+            return;
+        }
+        reading = true;
         var r = new Request ("policyRead");
         r.name = policy;
         agent.do.begin (r, true, (obj, res) => {
             var reply = agent.do.end (res);
+            reading = false;
+            if (window.visible_dialog != null) {
+                return;
+            }
             if (reply.document != null) {
                 then (reply.document);
             } else {
@@ -398,18 +408,36 @@ public class Flint.PoliciesPage : Object, Flint.Page {
     void duplicate (Policy p) {
         var policy = p.name;
         read (policy, (doc) => {
-            doc.name = policy + "-copy";
+            // A name no policy has yet: a second copy does not replace the first.
+            var name = policy + "-copy";
+            for (int n = 2; exists (agent, name); n++) {
+                name = "%s-copy-%d".printf (policy, n);
+            }
+            doc.name = name;
             open_editor (doc, null);
         });
     }
 
     /// The name a policy is kept under, in the form the engine takes.
     public static string slug (string name) {
+        // By characters, as the other apps do: one dash for "é", not two.
         var sb = new StringBuilder ();
-        foreach (var c in name.strip ().down ().to_utf8 ()) {
-            sb.append_c (c.isalnum () || c == '-' || c == '_' ? c : '-');
+        var text = name.strip ().down ();
+        int i = 0;
+        unichar c;
+        while (text.get_next_char (ref i, out c)) {
+            sb.append_c (c < 128 && (((char) c).isalnum () || c == '-' || c == '_') ? (char) c : '-');
         }
         return sb.str;
+    }
+
+    public static bool exists (Agent agent, string name) {
+        foreach (var p in agent.s.view.policies) {
+            if (p.name == name) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void import_policy () {
@@ -495,6 +523,11 @@ public class Flint.PoliciesPage : Object, Flint.Page {
             if (!text.validate (length)) {
                 yield Ui.say (not_imported, L.t ("The file could not be read") + ": " + name);
                 return;
+            }
+            // A mark of UTF-8 at the start is not part of the first rule;
+            // Windows drops it when it reads the file too.
+            if (text.has_prefix ("\uFEFF")) {
+                text = text.substring (3);
             }
             // The file name becomes the policy name.
             var dot = name.last_index_of_char ('.');

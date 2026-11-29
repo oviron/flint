@@ -18,6 +18,8 @@ public class Flint.PolicyEditor : Adw.Dialog {
     Gtk.TextView rules;
     Gtk.Label problem;
     Gtk.Button save;
+    Gtk.Button cancel;
+    Gtk.Box body;
     bool saving;
 
     public static PolicyEditor open (MainWindow window, PolicyDocument doc, string? original) {
@@ -36,7 +38,7 @@ public class Flint.PolicyEditor : Adw.Dialog {
         content_width = 560;
         content_height = 660;
 
-        var cancel = new Gtk.Button.with_label (L.t ("Cancel"));
+        cancel = new Gtk.Button.with_label (L.t ("Cancel"));
         cancel.clicked.connect (() => close ());
         save = new Gtk.Button.with_label (L.t ("Save"));
         save.add_css_class ("suggested-action");
@@ -118,7 +120,7 @@ public class Flint.PolicyEditor : Adw.Dialog {
 
         // Under the scroller rather than a bottom bar of the view: libadwaita
         // 1.5 gives a bar the height of one line, and a wrapped one was cut.
-        var body = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        body = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         body.append (scroller);
         body.append (problem);
         var view = new Adw.ToolbarView ();
@@ -205,6 +207,14 @@ public class Flint.PolicyEditor : Adw.Dialog {
         problem.announce (text, Gtk.AccessibleAnnouncementPriority.HIGH);
     }
 
+    void set_busy (bool on) {
+        saving = on;
+        can_close = !on;
+        save.sensitive = !on;
+        cancel.sensitive = !on;
+        body.sensitive = !on;
+    }
+
     /// The dialog stays open until the engine took the policy.
     void save_policy () {
         if (saving) {
@@ -213,6 +223,13 @@ public class Flint.PolicyEditor : Adw.Dialog {
         var slug = PoliciesPage.slug (original ?? name_row.text);
         if (slug == "") {
             show_problem (L.t ("Give the policy a name."));
+            name_row.grab_focus ();
+            return;
+        }
+        // A new policy does not take the place of one there is: the engine
+        // would write over it.
+        if (original == null && PoliciesPage.exists (agent, slug)) {
+            show_problem (L.f ("There is already a policy named “%@”.", slug));
             name_row.grab_focus ();
             return;
         }
@@ -228,12 +245,18 @@ public class Flint.PolicyEditor : Adw.Dialog {
             r.text = lines (rules);
         }
         r.name = slug;
-        saving = true;
-        save.sensitive = false;
+        // The agent drops a line longer than 16 MB instead of answering it.
+        var size = (r.text ?? "").length + (r.direct ?? "").length + (r.proxy ?? "").length + (r.block ?? "").length;
+        if (size > Importer.LIMIT) {
+            show_problem (L.f ("“%@” is larger than 1 MB: a list of servers or a rules file is smaller.", slug));
+            return;
+        }
+        // What was sent is what gets saved: nothing changes or closes the
+        // dialog until the engine answers.
+        set_busy (true);
         agent.change.begin (r, true, (obj, res) => {
             var reply = agent.change.end (res);
-            saving = false;
-            save.sensitive = true;
+            set_busy (false);
             if (!reply.ok) {
                 show_problem (reply.error);
                 return;
