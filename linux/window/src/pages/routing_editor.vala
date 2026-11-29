@@ -245,10 +245,11 @@ public class Flint.PolicyEditor : Adw.Dialog {
             r.text = lines (rules);
         }
         r.name = slug;
-        // The agent drops a line longer than 16 MB instead of answering it.
+        // The agent drops a line longer than 16 MB instead of answering it;
+        // written as JSON, a line break takes two bytes.
         var size = (r.text ?? "").length + (r.direct ?? "").length + (r.proxy ?? "").length + (r.block ?? "").length;
-        if (size > Importer.LIMIT) {
-            show_problem (L.f ("“%@” is larger than 1 MB: a list of servers or a rules file is smaller.", slug));
+        if (size > 7 * Importer.LIMIT) {
+            show_problem (L.t ("The policy is too large to save."));
             return;
         }
         // What was sent is what gets saved: nothing changes or closes the

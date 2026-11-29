@@ -21,7 +21,7 @@ public class Flint.PoliciesPage : Object, Flint.Page {
     Policy[] rows = {};
     Policy? menu_policy;
     string key = "";
-    bool reading;
+    int reading;
 
     public string name { get { return "routing"; } }
     public Gtk.Widget view { get { return root; } }
@@ -374,17 +374,14 @@ public class Flint.PoliciesPage : Object, Flint.Page {
     public delegate void Opened (PolicyDocument doc);
 
     void read (string policy, owned Opened then) {
-        // One policy opens at a time: a slow answer is not asked for twice.
-        if (reading) {
-            return;
-        }
-        reading = true;
+        // Only the last asked opens, and not over a dialog: a slow answer
+        // does not open a second editor.
+        var id = ++reading;
         var r = new Request ("policyRead");
         r.name = policy;
         agent.do.begin (r, true, (obj, res) => {
             var reply = agent.do.end (res);
-            reading = false;
-            if (window.visible_dialog != null) {
+            if (id != reading || window.visible_dialog != null) {
                 return;
             }
             if (reply.document != null) {

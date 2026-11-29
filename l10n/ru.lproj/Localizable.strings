@@ -246,3 +246,4 @@
 "The text is larger than 1 MB: a list of servers is smaller." = "Текст больше 1 МБ — список серверов меньше.";
 "No policies" = "Нет политик";
 "There is already a policy named “%@”." = "Политика «%@» уже есть.";
+"The policy is too large to save." = "Политика слишком велика, чтобы её сохранить.";
