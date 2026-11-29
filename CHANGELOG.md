@@ -1,13 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-11-29
 
 Flint for Linux.
 
 - Linux app: `flint` runs the engine with an icon in the tray (StatusNotifierItem) and starts a GTK 4 and libadwaita window, `flint-window`, with the servers, routing, connections, log and settings pages. It needs GTK 4.14 and libadwaita 1.5: Ubuntu 24.04+, Debian 13+, current Fedora, Arch.
 - The three modes on Linux: the local port, the system proxy of GNOME and KDE Plasma, and TUN through a systemd helper, installed through polkit the first time TUN is picked, with an optional nftables guard for the computer's own traffic.
 - Packages named `flint-desktop`: deb and rpm for x64 and arm64, and a package for Arch Linux on x86_64. Upgrading the package restarts the helper it installed with no new password prompt, and a running Flint starts again as the new version and tries to turn back on what was on; removing the package quits a running Flint and removes that helper. A new release is offered in the app and installed with the package manager.
-- All systems: a change of what the connection runs with (the chosen server and policy, mode, port, LAN sharing, DNS, protection, or an edit of the routing policy in use from the window or `flintctl policy import`) made while connected is kept only once the core has taken it, and a change that cannot be saved is not applied; changes from the app and `flintctl` take turns so what is kept is what ran last. Policy list errors name the list in the app's language. On Windows and Linux, a window message over 16 MB disconnects instead of growing memory.
+- All systems: a change of what the connection runs with (the chosen server and policy, mode, port, LAN sharing, DNS, protection, or an edit of the routing policy in use from the window or `flintctl policy import`) made while connected is kept only once the core has taken it, and a change that cannot be saved is not applied; changes from the app and `flintctl` take turns so what is kept is what ran last. Update checks offer a release only if it carries a build for this system, policy list errors name the list in the app's language, and on Windows and Linux a window message over 16 MB disconnects instead of growing memory.
 
 ## [0.1.0] - 2026-11-28
 
