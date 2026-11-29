@@ -293,6 +293,11 @@ func change(st *store.Store, edit func(*store.State) error) error {
 	if err := edit(&state); err != nil {
 		return err
 	}
+	// What runs must not take an edit that cannot be kept: the settings are
+	// written once as they are before.
+	if err := st.Update(func(*store.State) error { return nil }); err != nil {
+		return err
+	}
 	revision := time.Now().UnixNano()
 	if _, err := apply(st, state, revision); err != nil {
 		return err
@@ -303,7 +308,8 @@ func change(st *store.Store, edit func(*store.State) error) error {
 		return say.New("another change of the settings came in meanwhile; this one was not kept")
 	}
 	if err := st.Update(edit); err != nil {
-		// Until the next change, what runs differs from what is kept.
+		// Only if the disk failed in between: until the next change, what
+		// runs differs from what is kept.
 		return say.Errorf("the change runs but was not saved: %w", err)
 	}
 	return nil

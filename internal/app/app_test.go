@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -97,7 +96,7 @@ func TestRefusedChangeIsNotKept(t *testing.T) {
 }
 
 // What is kept is what runs: a change another program applied after this one
-// is not saved over it, and a save that fails says so.
+// is not saved over it, and one that cannot be saved does not run.
 func TestKeptIsWhatRuns(t *testing.T) {
 	st := open(t)
 	if _, err := Import(st, "default", "hy2://p@a.example:443#one\n"); err != nil {
@@ -114,13 +113,14 @@ func TestKeptIsWhatRuns(t *testing.T) {
 	var runs helper.Request
 	// What a status read after the apply says of the revision: the one
 	// applied, a later one, or none, as when the core fell over meanwhile.
-	later, none := false, false
+	later, none, applied := false, false, false
 	callHelper = func(req helper.Request, _ time.Duration) (helper.Status, error) {
 		if req.Op == helper.OpApply {
-			runs = req
+			runs, applied = req, true
 		}
 		status := helper.Status{Running: true, Port: runs.Port, Revision: runs.Revision}
-		if req.Op == helper.OpStatus && runs.Revision != 0 {
+		if req.Op == helper.OpStatus && applied {
+			applied = false
 			switch {
 			case later:
 				status.Revision++
@@ -165,10 +165,10 @@ func TestKeptIsWhatRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o700) })
-	if err := SetPort(st, 7893); err == nil || !strings.Contains(err.Error(), "not saved") {
-		t.Fatalf("a change that could not be saved: %v", err)
+	if err := SetPort(st, 7893); err == nil {
+		t.Fatal("a change that cannot be saved was reported as kept")
 	}
-	if port() != 7892 {
-		t.Fatalf("kept port %d", port())
+	if port() != 7892 || runs.Port != 7892 {
+		t.Fatalf("kept port %d, runs port %d: a change that cannot be saved ran", port(), runs.Port)
 	}
 }
