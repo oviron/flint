@@ -724,7 +724,9 @@ func (s *Supervisor) Leave() {
 	defer s.mu.Unlock()
 	s.orders++
 	full := s.Guard != nil && s.status.Guard == GuardFull
-	proxied := s.SystemProxy != nil && s.status.Mode == ModeSystem && active(s.status) && s.last.Protect
+	// Blocked in the system mode is a promise kept from before, by this
+	// supervisor or, through the mark, the one before it.
+	proxied := s.SystemProxy != nil && s.status.Mode == ModeSystem && (s.status.Blocked || s.status.Running && s.last.Protect)
 	s.halt()
 	if full {
 		// Rules that could not be renewed are the old ones, still full: they stay.

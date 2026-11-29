@@ -25,17 +25,18 @@ running() {
 		esac
 	done
 }
-pids=$(running)
-if [ -n "$pids" ]; then
+# A Flint turns its connection off before it goes, which may take up to a
+# minute; one started meanwhile is told as well. One still there after that
+# runs on from memory and puts back what it set when it does go.
+i=0
+while [ $i -lt 65 ]; do
+	pids=$(running)
+	[ -n "$pids" ] || break
 	# shellcheck disable=SC2086 # one word per process
 	kill -TERM $pids 2>/dev/null || true
-	# A Flint turns its connection off before it goes; give it ten seconds.
-	i=0
-	while [ $i -lt 50 ] && [ -n "$(running)" ]; do
-		sleep 0.2
-		i=$((i + 1))
-	done
-fi
+	sleep 1
+	i=$((i + 1))
+done
 
 unit=/etc/systemd/system/flint-helper.service
 if grep -q '^ExecStart=/usr/lib/flint/flint-helper ' "$unit" 2>/dev/null; then

@@ -110,8 +110,9 @@ type Agent struct {
 	// window is connected, or always, to let the host start one.
 	Open func(page string)
 	// OpenToken, when set, is called in place of Open with the startup
-	// token of the start that asked, if any.
-	OpenToken func(page, token string)
+	// token of the start that asked, if any. An error, as from a host that
+	// is quitting, is the reply.
+	OpenToken func(page, token string) error
 	// Hello, when set, is called each time a window connects and says
 	// hello, once it is told what changes.
 	Hello func()
@@ -527,13 +528,11 @@ func (a *Agent) handle(c *client, m Message) {
 	case "open":
 		switch {
 		case a.OpenToken != nil:
-			a.OpenToken(m.Page, m.Token)
-		case refused(a.Open != nil):
-			return
-		default:
+			errReply(a.OpenToken(m.Page, m.Token))
+		case !refused(a.Open != nil):
 			a.Open(m.Page)
+			reply(bridge.Reply{})
 		}
-		reply(bridge.Reply{})
 	case "toggle":
 		model.Toggle()
 	case "turnOff":
@@ -641,7 +640,8 @@ func Send(conn io.ReadWriteCloser, m Message) error {
 
 // Ask sends one action with an ID and waits for its reply: the agent took it
 // when the reply has no error. A connection that ends first, as when the
-// agent's app quits, is an error too.
+// agent's app quits, is an error too. No word within wait is taken as yes:
+// an agent from before replies were sent to these actions says nothing.
 func Ask(conn net.Conn, m Message, wait time.Duration) error {
 	defer conn.Close()
 	m.ID = 1
@@ -661,7 +661,10 @@ func Ask(conn net.Conn, m Message, wait time.Duration) error {
 		}
 		return nil
 	}
-	if err := lines.Err(); err != nil {
+	var timeout net.Error
+	if err := lines.Err(); errors.As(err, &timeout) && timeout.Timeout() {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	return io.ErrUnexpectedEOF

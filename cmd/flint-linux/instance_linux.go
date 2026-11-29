@@ -23,8 +23,43 @@ type runningError struct{}
 func (runningError) Error() string { return "Flint is running" }
 
 // lock is held for the life of the process; the system lets go of it when the
-// process ends, however it ends.
+// process ends, however it ends. A Flint that starts again as a new version
+// hands it over: lockEnv names the descriptor.
 var lock *os.File
+
+const lockEnv = "FLINT_LOCK_FD"
+
+// keepLock leaves the lock open across exec and says its descriptor.
+func keepLock() (string, error) {
+	if lock == nil {
+		return "", errors.New("no lock")
+	}
+	fd := lock.Fd()
+	if _, err := unix.FcntlInt(fd, unix.F_SETFD, 0); err != nil {
+		return "", err
+	}
+	return strconv.Itoa(int(fd)), nil
+}
+
+// takenLock is the lock a Flint that started again in this process handed
+// over; nil when there is none.
+func takenLock(path string) *os.File {
+	s := os.Getenv(lockEnv)
+	os.Unsetenv(lockEnv)
+	fd, err := strconv.Atoi(s)
+	if s == "" || err != nil || fd < 3 {
+		return nil
+	}
+	f := os.NewFile(uintptr(fd), path)
+	// Still locked by this process, it locks again at once; anything else
+	// is not the lock.
+	if unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB) != nil {
+		f.Close()
+		return nil
+	}
+	unix.CloseOnExec(fd)
+	return f
+}
 
 // socketDir is the folder of the socket: in the session's runtime folder,
 // which only this person can enter, and closed to others itself.
@@ -61,16 +96,19 @@ func claim() (net.Listener, string, error) {
 		return nil, "", err
 	}
 	socket := filepath.Join(dir, "app.sock")
-	f, err := os.OpenFile(filepath.Join(dir, "app.lock"), os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, "", err
-	}
-	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		f.Close()
-		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, socket, &runningError{}
+	path := filepath.Join(dir, "app.lock")
+	f := takenLock(path)
+	if f == nil {
+		if f, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600); err != nil {
+			return nil, "", err
 		}
-		return nil, "", err
+		if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+			f.Close()
+			if errors.Is(err, unix.EWOULDBLOCK) {
+				return nil, socket, &runningError{}
+			}
+			return nil, "", err
+		}
 	}
 	lock = f
 	// A socket left by a Flint that was killed is gone with it: only the
@@ -106,7 +144,7 @@ func passOn(socket, dir string, m agent.Message) error {
 	}
 	// Taken only once the Flint says so: one that is quitting refuses, or
 	// is gone before it answers, and this start takes its place.
-	if err := agent.Ask(conn, m, 10*time.Second); err != nil {
+	if err := agent.Ask(conn, m, 3*time.Second); err != nil {
 		return fmt.Errorf("%w: %v", errNotListening, err)
 	}
 	return nil

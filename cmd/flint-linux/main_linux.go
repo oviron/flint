@@ -67,7 +67,6 @@ type activation struct{ page, token string }
 func main() {
 	background := flag.Bool("background", false, "start in the panel, without the window")
 	page := flag.String("page", "", "the page to open: servers, routing, connections, log or settings")
-	reconnect := flag.Bool("reconnect", false, "turn the connection on again once its mode can run, as it was before an upgrade")
 	flag.Parse()
 	// A package manager tells the Flints it upgraded or removed; caught
 	// before anything else, as the signal would end the process otherwise.
@@ -139,8 +138,15 @@ func main() {
 		}
 	}()
 	h.model.OnChange(h.keepOn)
-	if *reconnect {
-		h.reconnect()
+	// Started again after an upgrade, what was on before decides, not the
+	// setting to connect at start. In the environment, not a flag: a
+	// version that does not know it still starts.
+	if resume := os.Getenv(resumeEnv); resume != "" {
+		os.Unsetenv(resumeEnv)
+		h.model.NoAutoConnect = true
+		if resume == "on" {
+			h.reconnect()
+		}
 	}
 	h.startUpdater()
 	go h.agent.Serve(listener)
@@ -197,25 +203,30 @@ func fail(lang string, err error) {
 // open shows the window, starting it if it is not running.
 func (h *host) open(page string) { h.openToken(page, "") }
 
+// errQuitting: this Flint takes no more requests.
+var errQuitting = errors.New("Flint is quitting")
+
 // openToken is open for a start that brought a startup token, with which the
 // window may come forward; the host's own token serves its first window.
-func (h *host) openToken(page, token string) {
+func (h *host) openToken(page, token string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closing {
-		return
+		return errQuitting
 	}
 	if token == "" {
 		token, h.startup = h.startup, ""
 	}
 	if h.agent.ActivateToken(page, token) {
-		return
+		// Newer than what waited for the window to connect.
+		h.later = nil
+		return nil
 	}
 	// Started and not yet connected: it shows itself when it is, and is
 	// told then what was asked since.
 	if h.window != nil {
 		h.later = &activation{page, token}
-		return
+		return nil
 	}
 	args := []string{"--socket", h.socket}
 	// The window keeps its own settings beside the engine's.
@@ -237,7 +248,7 @@ func (h *host) openToken(page, token string) {
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		go alert(say.In(h.lang, say.Errorf("the window did not open: %w", err)))
-		return
+		return nil
 	}
 	h.window = cmd.Process
 	gone := make(chan struct{})
@@ -249,16 +260,17 @@ func (h *host) openToken(page, token string) {
 		h.mu.Unlock()
 		close(gone)
 	}()
+	return nil
 }
 
 // hello tells a window that has just connected what was asked while it was
 // starting: another page, or a newer token to come forward with.
+// Under the lock, so that an open told to the window directly comes after.
 func (h *host) hello() {
 	h.mu.Lock()
-	later := h.later
-	h.later = nil
-	h.mu.Unlock()
-	if later != nil {
+	defer h.mu.Unlock()
+	if later := h.later; later != nil {
+		h.later = nil
 		h.agent.ActivateToken(later.page, later.token)
 	}
 }

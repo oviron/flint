@@ -18,6 +18,9 @@ import (
 // process, and puts back what was on; removed, it quits. A Flint that was not
 // replaced, as one started after the upgrade, has nothing to do.
 
+// resumeEnv tells the new version what was on: "on" or "off".
+const resumeEnv = "FLINT_RESUME"
+
 // packageChanged is what the signal of a package manager leads to. The
 // program is told from the one now at its path by the file it was at start:
 // on Linux /proc/self/exe would tell as well, but not under an emulator,
@@ -62,8 +65,17 @@ func (h *host) restart(path string) {
 				<-gone
 			}
 		}
+		// A change of the connection already under way ends first, and
+		// what it left is what counts.
+		for deadline := time.Now().Add(10 * time.Second); h.model.Snapshot().Busy && time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		h.keepOn()
+		env := os.Environ()
 		if h.on.Load() {
-			args = append(args, "--reconnect")
+			env = append(env, resumeEnv+"=on")
+		} else {
+			env = append(env, resumeEnv+"=off")
 		}
 		t.remove()
 		// The tunnel stays with the helper, which the package has restarted
@@ -71,8 +83,13 @@ func (h *host) restart(path string) {
 		// system proxy the person protected stays pointed at its port until
 		// the new version is up.
 		helper.LeaveLocal()
-		// What this process holds open, the lock and the bus, closes on exec.
-		err := syscall.Exec(path, args, os.Environ())
+		// What this process holds open closes on exec, the bus with it,
+		// all but the lock: the new version takes it over, so that a start
+		// in between does not become the Flint in its place.
+		if fd, err := keepLock(); err == nil {
+			env = append(env, lockEnv+"="+fd)
+		}
+		err := syscall.Exec(path, args, env)
 		alert(say.In(h.lang, say.Errorf("the new version of Flint did not start: %w", err)))
 		h.model.Quit()
 		os.Exit(1)
@@ -93,28 +110,34 @@ func (h *host) keepOn() {
 // reconnect turns the connection on again, as it was before the upgrade that
 // started this Flint, once its mode can run: the tunnel needs the helper of
 // this version. Blocked counts as off: the guard held the host closed for the
-// connection to come back. A minute on, it gives up, and the person decides.
+// connection to come back. A helper that is still starting may refuse; it is
+// tried three times, a few seconds apart. A minute on, it gives up, and the
+// person decides.
 func (h *host) reconnect() {
 	var mu sync.Mutex
 	var stop func()
 	until := time.Now().Add(time.Minute)
+	var next time.Time
+	tries := 0
 	check := func() {
 		s := h.model.Snapshot()
 		mu.Lock()
+		defer mu.Unlock()
 		if stop == nil {
-			mu.Unlock()
 			return
 		}
-		late := time.Now().After(until)
-		if !late && (!s.Loaded || s.Busy || !s.HelperReady) {
-			mu.Unlock()
-			return
-		}
-		stop()
-		stop = nil
-		mu.Unlock()
-		if !late && !s.Status.Running {
-			h.model.Toggle()
+		now := time.Now()
+		// What runs counts once the helper of this version says so: the old
+		// one may still hold the tunnel it is about to lose.
+		ready := s.Loaded && !s.Busy && s.HelperReady
+		switch {
+		case now.After(until) || tries == 3 || ready && s.Status.Running:
+			stop()
+			stop = nil
+		case ready && !now.Before(next):
+			tries++
+			next = now.Add(4 * time.Second)
+			go h.model.Toggle()
 		}
 	}
 	mu.Lock()

@@ -74,6 +74,20 @@ func TestClaim(t *testing.T) {
 		t.Fatal("a copy from another folder was brought up")
 	}
 
+	// A Flint that starts again as a new version takes the lock over.
+	fd, err := keepLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(lockEnv, fd)
+	l.Close()
+	if l, _, err = claim(); err != nil || lock != first && lock.Fd() != first.Fd() {
+		t.Fatalf("the lock was not taken over: %v", err)
+	}
+	if os.Getenv(lockEnv) != "" {
+		t.Fatal("the descriptor is left for the children")
+	}
+
 	// The holder is killed: its socket stays, its lock goes.
 	l.(interface{ SetUnlinkOnClose(bool) }).SetUnlinkOnClose(false)
 	l.Close()
