@@ -1,4 +1,4 @@
-package main
+package tray
 
 import (
 	"image"
@@ -6,15 +6,16 @@ import (
 	"math"
 )
 
-// The icon in the notification area is the shield the macOS menu bar shows,
-// drawn here: one color on a clear background, like the system's own.
+// Draw draws the icon for a state (see State) at size pixels square: the
+// shield the macOS menu bar shows, in one color on a clear background, like
+// the system's own icons.
 //
 //	off      the outline
 //	on       filled, with a check cut out
 //	blocked  filled, with a lock cut out
 //	warning  the outline with "!": no helper, or on but not capturing
 //	busy     the outline with three dots: a change is on its way
-func drawIcon(size int, state string, ink color.NRGBA) *image.NRGBA {
+func Draw(size int, state string, ink color.NRGBA) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	const samples = 4
 	stroke := math.Max(0.085, 1.25/float64(size))
@@ -38,6 +39,14 @@ func drawIcon(size int, state string, ink color.NRGBA) *image.NRGBA {
 		}
 	}
 	return img
+}
+
+// Ink is the color the icon is drawn in on a light or a dark panel.
+func Ink(lightPanel bool) color.NRGBA {
+	if lightPanel {
+		return color.NRGBA{0, 0, 0, 255}
+	}
+	return color.NRGBA{255, 255, 255, 255}
 }
 
 func painted(state string, x, y, stroke float64) bool {
