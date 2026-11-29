@@ -48,7 +48,7 @@ func find(items []Item, title string) *Item {
 func TestItems(t *testing.T) {
 	view := app.View{
 		Servers: []app.Server{
-			{ID: "b1", Name: "Berlin", Group: "work"},
+			{ID: "b1", Name: "Berlin", Group: "default"},
 			{ID: "a1", Name: "Amsterdam", Group: "home"},
 			{ID: "a2", Name: "Athens", Group: "home"},
 		},
@@ -72,8 +72,9 @@ func TestItems(t *testing.T) {
 	for _, s := range servers {
 		titles = append(titles, s.Title)
 	}
-	// Groups come in order, each under its name, when there is more than one.
-	if got := []string{"home", "Amsterdam", "Athens", "work", "Berlin"}; len(titles) != len(got) {
+	// Groups come in order, each under its name, when there is more than one;
+	// the servers added by hand under the name the window gives them.
+	if got := []string{"Added by Hand", "Berlin", "home", "Amsterdam", "Athens"}; len(titles) != len(got) {
 		t.Fatalf("servers %q", titles)
 	} else {
 		for i := range got {

@@ -70,11 +70,16 @@ func describe(s helper.Status) string {
 	if s.GuardProblem != "" {
 		guard += " (" + s.GuardProblem + ")"
 	}
+	// A helper that started blocked, after a restart, knows no server.
+	through := ""
+	if s.Server != "" {
+		through = " through " + s.Server
+	}
 	switch {
 	case s.Blocked && s.Mode == helper.ModeSystem:
-		return fmt.Sprintf("BLOCKED: the core that ran through %s is gone and the system proxy stays set; turn it on again or off", s.Server)
+		return "BLOCKED: the core that ran" + through + " is gone and the system proxy stays set; turn it on again or off"
 	case s.Blocked:
-		return fmt.Sprintf("BLOCKED: the tunnel through %s is gone and the guard holds; turn it on again or off", s.Server)
+		return "BLOCKED: the tunnel" + through + " is gone and the guard holds; turn it on again or off"
 	case !s.Running:
 		return "off"
 	case !s.Captured:

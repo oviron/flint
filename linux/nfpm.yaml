@@ -154,6 +154,11 @@ contents:
     dst: /usr/share/doc/flint-desktop/copyright
     packager: deb
     file_info: {mode: 0644}
+  # The directory too: one the package does not own stays after removal.
+  - dst: /usr/share/licenses/flint-desktop
+    type: dir
+    packager: rpm
+    file_info: {mode: 0755}
   - src: LICENSE
     dst: /usr/share/licenses/flint-desktop/LICENSE
     type: license
