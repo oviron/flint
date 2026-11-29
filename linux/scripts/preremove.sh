@@ -1,6 +1,7 @@
 #!/bin/sh
-# Before the package goes, and not when it is upgraded, the helper it
-# installed goes with it: the service, its firewall table and rules, its state
+# Before the package goes, and not when it is upgraded, every Flint running
+# from it quits, turning its connection off, and the helper the package
+# installed goes too: the service, its firewall table and rules, its state
 # and its log. A helper installed from a build elsewhere runs its own copies
 # and stays. Should the helper not come off, the package stays too: its
 # flintctl is what takes the guard down, and without it a full guard would
@@ -12,6 +13,31 @@ set -e
 case ${1:-} in
 upgrade | failed-upgrade | deconfigure | [1-9]) exit 0 ;;
 esac
+
+# The Flints running from this package, of everyone signed in.
+running() {
+	for exe in /proc/[0-9]*/exe; do
+		case $(readlink "$exe" 2>/dev/null) in
+		/usr/lib/flint/flint | "/usr/lib/flint/flint (deleted)")
+			pid=${exe#/proc/}
+			echo "${pid%/exe}"
+			;;
+		esac
+	done
+}
+# A Flint turns its connection off before it goes, which may take up to a
+# minute; one started meanwhile is told as well. One still there after that
+# runs on from memory and puts back what it set when it does go.
+i=0
+while [ $i -lt 65 ]; do
+	pids=$(running)
+	[ -n "$pids" ] || break
+	# shellcheck disable=SC2086 # one word per process
+	kill -TERM $pids 2>/dev/null || true
+	sleep 1
+	i=$((i + 1))
+done
+
 unit=/etc/systemd/system/flint-helper.service
 if grep -q '^ExecStart=/usr/lib/flint/flint-helper ' "$unit" 2>/dev/null; then
 	if ! /usr/lib/flint/flintctl helper uninstall; then

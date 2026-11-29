@@ -688,6 +688,41 @@ func TestAHelperThatLeavesKeepsAFullGuard(t *testing.T) {
 	}
 }
 
+// An app that starts again in its own place, as after an upgrade, leaves a
+// protected system proxy pointed at the port; the next one finds it blocked.
+func TestLeavingKeepsAProtectedSystemProxy(t *testing.T) {
+	s, _, p := withModes(t)
+	if err := s.do(inMode(ModeSystem, 7890, 1)); err != nil {
+		t.Fatal(err)
+	}
+	s.Leave()
+	if st := s.Status(); st.Running || p.current() != 7890 {
+		t.Fatalf("got %+v, %v", st, p.log)
+	}
+	next := &Supervisor{SystemProxy: p, HomeDir: s.HomeDir}
+	next.init()
+	if st := next.Status(); !st.Blocked || st.Mode != ModeSystem || p.current() != 7890 {
+		t.Fatalf("got %+v, %v", st, p.log)
+	}
+	// Leaving again, blocked from before, keeps it as well.
+	next.Leave()
+	if p.current() != 7890 {
+		t.Fatalf("got %v", p.log)
+	}
+
+	// Without protect it is put back.
+	s, _, p = withModes(t)
+	req := inMode(ModeSystem, 7890, 1)
+	req.Protect = false
+	if err := s.do(req); err != nil {
+		t.Fatal(err)
+	}
+	s.Leave()
+	if p.current() != 0 {
+		t.Fatalf("got %v", p.log)
+	}
+}
+
 // presentGuard can tell whether its rules are loaded.
 type presentGuard struct{ *fakeGuard }
 

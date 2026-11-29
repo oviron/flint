@@ -110,8 +110,12 @@ type Agent struct {
 	// window is connected, or always, to let the host start one.
 	Open func(page string)
 	// OpenToken, when set, is called in place of Open with the startup
-	// token of the start that asked, if any.
-	OpenToken func(page, token string)
+	// token of the start that asked, if any. An error, as from a host that
+	// is quitting, is the reply.
+	OpenToken func(page, token string) error
+	// Hello, when set, is called each time a window connects and says
+	// hello, once it is told what changes.
+	Hello func()
 	// InstallHelper asks for the helper to be installed and waits for it.
 	InstallHelper func() error
 	// RemoveHelper asks for the helper to be removed, with what it keeps,
@@ -130,6 +134,7 @@ type Agent struct {
 
 	mu      sync.Mutex
 	windows map[*client]bool
+	closed  bool
 }
 
 type client struct {
@@ -267,6 +272,9 @@ func (a *Agent) serve(conn net.Conn) {
 		if json.Unmarshal(lines.Bytes(), &m) == nil {
 			if m.Action == "hello" && !c.window {
 				stop = c.hello()
+				if a.Hello != nil {
+					a.Hello()
+				}
 			}
 			a.handle(c, m)
 		}
@@ -477,11 +485,28 @@ func (a *Agent) removeHelper() error {
 	})
 }
 
+// Close is for a host that is quitting: from now on nothing is done, and a
+// message that wants a reply is told so. A second start of the app waits for
+// that reply, so that it takes the place of a host that leaves instead of
+// handing its action to one.
+func (a *Agent) Close() {
+	a.mu.Lock()
+	a.closed = true
+	a.mu.Unlock()
+}
+
 func (a *Agent) handle(c *client, m Message) {
 	reply := func(r bridge.Reply) {
 		if m.ID != 0 {
 			c.reply(Event{ID: m.ID, Event: "reply", Reply: &r})
 		}
+	}
+	a.mu.Lock()
+	closed := a.closed
+	a.mu.Unlock()
+	if closed {
+		reply(bridge.Reply{Error: "Flint is quitting"})
+		return
 	}
 	errReply := func(err error) {
 		r := bridge.Reply{}
@@ -503,9 +528,10 @@ func (a *Agent) handle(c *client, m Message) {
 	case "open":
 		switch {
 		case a.OpenToken != nil:
-			a.OpenToken(m.Page, m.Token)
+			errReply(a.OpenToken(m.Page, m.Token))
 		case !refused(a.Open != nil):
 			a.Open(m.Page)
+			reply(bridge.Reply{})
 		}
 	case "toggle":
 		model.Toggle()
@@ -513,6 +539,7 @@ func (a *Agent) handle(c *client, m Message) {
 		model.TurnOff()
 	case "refresh":
 		model.Refresh()
+		reply(bridge.Reply{})
 	case "updateAll":
 		model.UpdateAll()
 	case "dismiss":
@@ -609,4 +636,36 @@ func (a *Agent) handle(c *client, m Message) {
 func Send(conn io.ReadWriteCloser, m Message) error {
 	defer conn.Close()
 	return json.NewEncoder(conn).Encode(m)
+}
+
+// Ask sends one action with an ID and waits for its reply: the agent took it
+// when the reply has no error. A connection that ends first, as when the
+// agent's app quits, is an error too. No word within wait is taken as yes:
+// an agent from before replies were sent to these actions says nothing.
+func Ask(conn net.Conn, m Message, wait time.Duration) error {
+	defer conn.Close()
+	m.ID = 1
+	if err := json.NewEncoder(conn).Encode(m); err != nil {
+		return err
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(wait))
+	lines := bufio.NewScanner(conn)
+	lines.Buffer(make([]byte, 64*1024), maxLine)
+	for lines.Scan() {
+		var e Event
+		if json.Unmarshal(lines.Bytes(), &e) != nil || e.Event != "reply" || e.ID != m.ID {
+			continue
+		}
+		if e.Reply != nil && e.Reply.Error != "" {
+			return errors.New(e.Reply.Error)
+		}
+		return nil
+	}
+	var timeout net.Error
+	if err := lines.Err(); errors.As(err, &timeout) && timeout.Timeout() {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return io.ErrUnexpectedEOF
 }
