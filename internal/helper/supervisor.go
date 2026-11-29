@@ -713,15 +713,18 @@ func (s *Supervisor) Stop() {
 	s.status = Status{}
 }
 
-// Leave ends the core for a helper that is going away while the system keeps
-// running, as when a package upgrade restarts the service. A full guard stays,
-// without the device: the helper started next finds it and holds the host
-// closed until the person says otherwise. Removing the helper takes it off.
+// Leave ends the core for a supervisor that is going away while the system
+// keeps running, as when a package upgrade restarts the helper or the app. A
+// full guard stays, without the device: the helper started next finds it and
+// holds the host closed until the person says otherwise. Removing the helper
+// takes it off. So does a system proxy the person protected: it stays pointed
+// at the port, and the app started next finds it blocked.
 func (s *Supervisor) Leave() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.orders++
 	full := s.Guard != nil && s.status.Guard == GuardFull
+	proxied := s.SystemProxy != nil && s.status.Mode == ModeSystem && active(s.status) && s.last.Protect
 	s.halt()
 	if full {
 		// Rules that could not be renewed are the old ones, still full: they stay.
@@ -731,7 +734,9 @@ func (s *Supervisor) Leave() {
 	} else {
 		s.release()
 	}
-	s.clearProxy()
+	if !proxied {
+		s.clearProxy()
+	}
 	s.status = Status{}
 }
 

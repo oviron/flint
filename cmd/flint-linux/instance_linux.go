@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -103,7 +104,12 @@ func passOn(socket, dir string, m agent.Message) error {
 		conn.Close()
 		return say.Errorf("Flint is already running from %s; quit it first", other)
 	}
-	return agent.Send(conn, m)
+	// Taken only once the Flint says so: one that is quitting refuses, or
+	// is gone before it answers, and this start takes its place.
+	if err := agent.Ask(conn, m, 10*time.Second); err != nil {
+		return fmt.Errorf("%w: %v", errNotListening, err)
+	}
+	return nil
 }
 
 // peerDir is the folder of the program at the other end of a socket; "" when

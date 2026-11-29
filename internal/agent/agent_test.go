@@ -205,3 +205,41 @@ func TestOpenToken(t *testing.T) {
 	}
 	t.Fatalf("no activate: %v", in.Err())
 }
+
+// A host that quits takes nothing more: a second start that asked is told,
+// and so goes on to take its place. One that stays says it took the action.
+func TestAClosedAgentRefuses(t *testing.T) {
+	m := model.New("en")
+	m.Call = func(r bridge.Request) bridge.Reply { return bridge.Reply{} }
+	opened := make(chan string, 2)
+	hellos := make(chan struct{}, 1)
+	a := &Agent{Model: m, App: func() App { return App{} },
+		OpenToken: func(p, tok string) { opened <- p },
+		Hello:     func() { hellos <- struct{}{} }}
+	ask := func(m Message) error {
+		ours, theirs := net.Pipe()
+		go a.serve(theirs)
+		return Ask(ours, m, 3*time.Second)
+	}
+	if err := ask(Message{Action: "open", Page: "log"}); err != nil || <-opened != "log" {
+		t.Fatalf("open: %v", err)
+	}
+	if err := ask(Message{Action: "refresh"}); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	a.Close()
+	if err := ask(Message{Action: "open", Page: "log"}); err == nil || len(opened) != 0 {
+		t.Fatalf("a closed agent took open: %v", err)
+	}
+
+	// A window that says hello is told to the host.
+	ours, theirs := net.Pipe()
+	defer ours.Close()
+	go a.serve(theirs)
+	go ours.Write([]byte(`{"action":"hello"}` + "\n"))
+	select {
+	case <-hellos:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no hello")
+	}
+}

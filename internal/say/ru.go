@@ -179,6 +179,7 @@ var ru = map[string]string{
 	"turn the connection off before removing the helper":                                             "выключите подключение, прежде чем удалять помощника",
 	"the helper was not installed; to see why, run %s as administrator":                              "помощник не установлен; чтобы узнать причину, запустите %s от имени администратора",
 	"the window did not open: %w":                                                                    "окно не открылось: %w",
+	"the new version of Flint did not start: %w":                                                     "новая версия Flint не запустилась: %w",
 	"nothing here can ask for the administrator's password; run %s in a terminal":                    "запросить пароль администратора здесь нечем; выполните %s в терминале",
 	"another program holds the address Flint listens on":                                             "адрес, на котором работает Flint, занят другой программой",
 
