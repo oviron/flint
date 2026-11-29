@@ -50,7 +50,7 @@ Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.
   - **TUN** — whole-host tunnel with an optional kill-switch guard (`pf` on macOS, WFP on Windows, nftables on Linux) that blocks leaks including IPv6, even if the core crashes.
 - **Routing policies & visual editor:** switch between built-in policies (*Russia direct*, *Local addresses direct*, *Everything through the server*) or write your own using domain lists, GeoSite/GeoIP rule sets, and raw mihomo rules.
 - **Real latency & exit inspection:** measures warm-connection response times, detects each server's actual exit country and IP, tracks live upload/download throughput, and lets you inspect or close individual connections.
-- **Subscriptions & backups:** scheduled subscription updates with traffic quota display (`Subscription-Userinfo`), plus encrypted-permission (`0600`) full JSON backups.
+- **Subscriptions & backups:** scheduled subscription updates with traffic quota display (`Subscription-Userinfo`), plus full JSON backups. A backup holds your server keys and is not encrypted: Flint saves it readable only by your user, so keep it where file permissions are enforced (not, for example, on a FAT or exFAT USB stick or a drive that ignores ownership).
 - **Built for daily desktop use:** quick controls in the menu bar or tray, global connect shortcut (macOS and Windows), launch at login, optional LAN sharing with Basic/SOCKS5 authentication, English & Russian UI, and an optional **Captain Flint** pirate icon in Settings.
 
 ## Screenshots
@@ -118,7 +118,7 @@ sudo dnf install ./Flint-X.Y.Z-linux-x64.rpm          # Fedora
 sudo pacman -U ./Flint-X.Y.Z-linux-x64.pkg.tar.zst    # Arch
 ```
 
-Start Flint from the applications menu or with `flint`; `flintctl` is installed too. To remove it, first quit Flint (**Quit Flint** in the tray menu or the window's main menu), so that it disconnects and puts the system proxy back, then:
+Start Flint from the applications menu or with `flint`; `flintctl` is installed too. To remove it, first quit Flint if it is in System Proxy mode and check that your proxy settings are back (a removal cannot show you if putting them back failed), then:
 
 ```sh
 sudo apt remove flint-desktop     # Debian, Ubuntu
@@ -126,12 +126,19 @@ sudo dnf remove flint-desktop     # Fedora
 sudo pacman -R flint-desktop      # Arch
 ```
 
-Removing the package also removes the TUN helper it installed. A helper installed from a build of your own stays; remove it with `sudo flintctl helper uninstall` from that build.
+Removing the package quits a running Flint, which turns its connection off and puts the system proxy back, and removes the TUN helper the package installed. A helper installed from a build of your own stays; remove it with `sudo flintctl helper uninstall` from that build.
 
-- **Tray icon:** Flint shows its icon through StatusNotifierItem, which KDE Plasma, Xfce and Cinnamon display, and GNOME only with the AppIndicator extension. Without the icon Flint still runs: opening Flint from the applications menu brings up its window, and the window's main menu has **Disconnect** and **Quit Flint**.
+Your servers and settings stay in `~/.config/flint`, and if you turned on **Launch at Login**, so does `~/.config/autostart/io.github.oviron.flint.desktop` (with `XDG_CONFIG_HOME` set, both are under it instead of `~/.config`). To remove them too:
+
+```sh
+rm -rf ~/.config/flint ~/.config/autostart/io.github.oviron.flint.desktop
+```
+
+- **Tray icon:** Flint shows its icon through StatusNotifierItem, which KDE Plasma, Xfce and Cinnamon display, and GNOME only with the AppIndicator extension. Without the icon Flint still runs: opening Flint from the applications menu brings up its window, and the window's main menu has **Disconnect** and **Quit Flint**. On Wayland, only the applications menu brings a window that is already open to the front: running `flint` in a terminal cannot, and the desktop shows a notice instead.
 - **TUN:** the first time you pick TUN, Flint asks for an administrator password to install its helper: a systemd service that runs the tunnel.
 - **System Proxy:** works in GNOME and KDE Plasma, and in desktops that use GNOME's proxy settings (Cinnamon, Budgie). Elsewhere, use Port Only and point programs at `127.0.0.1:7890`.
 - **Leak protection:** the TUN guard covers the computer's own traffic, not what the computer forwards for containers and virtual machines. As on the other systems, the local network stays reachable outside the tunnel.
+- **Upgrades:** after the package manager installs a new version, a running Flint restarts as that version by itself and tries to turn the connection back on if it was on; if it is still off a minute later, connect again. Under TUN with full protection, traffic past the tunnel stays blocked while the helper restarts.
 - **Not on Linux:** the global connect shortcut.
 
 </details>
@@ -171,7 +178,7 @@ Removing the package also removes the TUN helper it installed. A helper installe
 
 ## Updates & Verification
 
-Flint checks GitHub Releases once a day (configurable in Settings). Installed macOS and Windows copies download, verify, and apply updates automatically; portable copies open the release page. On Linux, Flint offers the new version in the tray menu and in Settings and opens its release page when you choose it; install the new package with your package manager.
+Flint checks GitHub Releases once a day (configurable in Settings). Installed macOS and Windows copies download, verify, and apply updates automatically; portable copies open the release page. On Linux, Flint offers the new version in the tray menu and in Settings and opens its release page when you choose it; install the new package with your package manager, and a running Flint restarts as the new version by itself.
 
 An update is only offered and installed if:
 1. `SHA256SUMS.sig` verifies against the project's **Ed25519** public key compiled into Flint.
@@ -194,6 +201,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 
 - **Least privilege by default:** *Port Only* and *System Proxy* run the mihomo core as an unprivileged child process owned by your user. Quitting Flint stops the core immediately.
 - **On-demand TUN helper:** Only *TUN* mode requires administrator rights. The first time you select TUN, Flint prompts to install a minimal privileged helper (`launchd` daemon on macOS, Windows Service on Windows, systemd service on Linux). The helper never accepts raw mihomo YAML from the unprivileged UI — it validates typed server and rule structures and compiles the core config itself.
+- **Leak protection after a restart:** the rules of the TUN guard do not survive a restart of the computer. From boot until Flint is connected again in TUN, traffic goes out directly. With **Launch at Login** and **Connect when Flint starts** on, Flint connects right after you sign in; if that fails, traffic stays direct until you connect.
 - **Window on demand:** on Windows and Linux the window is a separate process that starts when you open it and exits when you close it; the engine and the tray icon stay in `Flint.exe` or `flint`.
 - **CLI included:** `flintctl` drives server import, listing, selection, policies, latency checks, and TUN control from the terminal. Run `flintctl` with no arguments for usage.
 
