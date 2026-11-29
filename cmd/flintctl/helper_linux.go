@@ -251,7 +251,8 @@ func uninstall() error {
 	if _, err := exec.LookPath("resolvectl"); err == nil {
 		_ = exec.Command("resolvectl", "revert", compile.LinuxDevice).Run()
 	}
-	for _, path := range []string{unitPath, helper.LogPath()} {
+	// The tunnel the stop above left for a next helper, with its server.
+	for _, path := range []string{unitPath, helper.LogPath(), helper.ResumeFile} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

@@ -65,6 +65,11 @@ func main() {
 		// The guard tells the core from everyone else by its group.
 		sup.CoreGID = helper.CoreGID
 	}
+	if runtime.GOOS == "linux" {
+		// A stop is most often a restart, as a package upgrade does: the
+		// tunnel that runs comes back with the helper.
+		sup.ResumePath = helper.ResumeFile
+	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	// Closed once a stop is under way: the listener closing then is the end
@@ -75,7 +80,8 @@ func main() {
 		close(stopping)
 		if runtime.GOOS == "linux" {
 			// systemd stops the helper to restart it, as an upgrade of the
-			// package does; a full guard outlives it. Uninstalling removes it.
+			// package does; a full guard outlives it, and the tunnel comes
+			// back with the next helper. Uninstalling removes both.
 			sup.Leave()
 		} else {
 			sup.Stop()
