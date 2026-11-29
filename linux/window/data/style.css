@@ -107,3 +107,24 @@ listview.server-list > row.group-heading:hover {
   border-radius: 12px;
   padding: 14px;
 }
+
+/* The connections: a table across the page, inset as the list of servers. */
+columnview.connection-table {
+  background: none;
+  margin: 0 12px 12px 12px;
+}
+
+/* The log: lines in a face of fixed width, close together. */
+listview.log-list {
+  background: none;
+  padding: 4px 12px 12px 12px;
+}
+
+listview.log-list > row {
+  min-height: 0;
+  padding: 2px 10px;
+}
+
+.log-line label {
+  font-size: 0.9em;
+}
