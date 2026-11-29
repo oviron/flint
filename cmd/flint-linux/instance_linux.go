@@ -1,0 +1,134 @@
+package main
+
+import (
+	"errors"
+	"io/fs"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/oviron/flint/internal/agent"
+	"github.com/oviron/flint/internal/say"
+)
+
+// runningError: another Flint of this person holds the lock.
+type runningError struct{}
+
+func (runningError) Error() string { return "Flint is running" }
+
+// lock is held for the life of the process; the system lets go of it when the
+// process ends, however it ends.
+var lock *os.File
+
+// socketDir is the folder of the socket: in the session's runtime folder,
+// which only this person can enter, and closed to others itself.
+func socketDir() (string, error) {
+	dir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "flint")
+	if os.Getenv("XDG_RUNTIME_DIR") == "" {
+		dir = filepath.Join(os.TempDir(), "flint-"+strconv.Itoa(os.Getuid()))
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", err
+	}
+	// A folder someone else made, or a link, is not trusted with the socket.
+	var st unix.Stat_t
+	if err := unix.Lstat(dir, &st); err != nil {
+		return "", err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR || int(st.Uid) != os.Getuid() {
+		return "", say.New("another program holds the address Flint listens on")
+	}
+	if st.Mode&0o077 != 0 {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
+// claim makes this process the one Flint of the person: it takes the lock
+// and listens on the socket. With another holding the lock, it returns a
+// runningError and the socket to reach that one at.
+func claim() (net.Listener, string, error) {
+	dir, err := socketDir()
+	if err != nil {
+		return nil, "", err
+	}
+	socket := filepath.Join(dir, "app.sock")
+	f, err := os.OpenFile(filepath.Join(dir, "app.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, socket, &runningError{}
+		}
+		return nil, "", err
+	}
+	lock = f
+	// A socket left by a Flint that was killed is gone with it: only the
+	// holder of the lock removes it.
+	if err := os.Remove(socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, "", err
+	}
+	// Readable and writable by this person alone from the moment it exists.
+	old := unix.Umask(0o177)
+	l, err := net.Listen("unix", socket)
+	unix.Umask(old)
+	if err != nil {
+		return nil, "", err
+	}
+	return l, socket, nil
+}
+
+// passOn hands an action to the Flint that runs: a second start brings up
+// the first, as on Windows.
+func passOn(socket, dir string, m agent.Message) error {
+	var conn net.Conn
+	var err error
+	// The one holding the lock may not be listening yet.
+	for range 30 {
+		if conn, err = net.Dial("unix", socket); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
+		return err
+	}
+	// A copy from another folder keeps other data: it is not brought up in
+	// this one's place.
+	if other := peerDir(conn); other != "" && other != dir {
+		conn.Close()
+		return say.Errorf("Flint is already running from %s; quit it first", other)
+	}
+	return agent.Send(conn, m)
+}
+
+// peerDir is the folder of the program at the other end of a socket; "" when
+// that cannot be told.
+func peerDir(conn net.Conn) string {
+	raw, err := conn.(*net.UnixConn).SyscallConn()
+	if err != nil {
+		return ""
+	}
+	var cred *unix.Ucred
+	raw.Control(func(fd uintptr) {
+		cred, err = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	})
+	if err != nil || cred == nil {
+		return ""
+	}
+	exe, err := os.Readlink("/proc/" + strconv.Itoa(int(cred.Pid)) + "/exe")
+	if err != nil {
+		return ""
+	}
+	// A package update replaces the program under a running Flint.
+	return filepath.Dir(strings.TrimSuffix(exe, " (deleted)"))
+}

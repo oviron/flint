@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Flint
+GenericName=Proxy Client
+GenericName[ru]=Прокси-клиент
+Comment=Connect through your proxy servers
+Comment[ru]=Подключение через ваши прокси-серверы
+Exec=flint
+Icon=io.github.oviron.flint
+Terminal=false
+Categories=Network;
+Keywords=proxy;vpn;tunnel;mihomo;
+Keywords[ru]=прокси;впн;туннель;mihomo;
+StartupNotify=true
+StartupWMClass=io.github.oviron.flint
+SingleMainWindow=true
