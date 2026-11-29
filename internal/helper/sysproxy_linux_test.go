@@ -201,12 +201,43 @@ func TestAPortChangeThatStoppedHalfWayIsStillPutBack(t *testing.T) {
 	}
 }
 
+func TestAChangeMadeWhileOnIsKeptOnTheNextApply(t *testing.T) {
+	keys := map[string]string{gnomeProxy + " mode": "'none'", gnomeProxy + " ignore-hosts": "@as []"}
+	proxy, _ := newFake(t, "GNOME", keys)
+	if err := proxy.Set(7890); err != nil {
+		t.Fatal(err)
+	}
+	keys[gnomeProxy+" ignore-hosts"] = "['mine.example']"
+	// Another server: the same port is set again.
+	if err := proxy.Set(7890); err != nil {
+		t.Fatal(err)
+	}
+	if err := proxy.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if keys[gnomeProxy+" ignore-hosts"] != "['mine.example']" || keys[gnomeProxy+" mode"] != "'none'" {
+		t.Fatalf("got %v", keys)
+	}
+}
+
 func TestAWriteThatDidNotTakeIsAFailure(t *testing.T) {
 	keys := map[string]string{}
 	proxy, fake := newFake(t, "KDE", keys)
 	fake.ignore = true
 	if err := proxy.Set(7890); err == nil || !strings.Contains(err.Error(), "did not take") {
 		t.Fatalf("got %v", err)
+	}
+	// Nor is a write back believed that did not read back: the file stays.
+	fake.ignore = false
+	if err := proxy.Set(7890); err != nil {
+		t.Fatal(err)
+	}
+	fake.ignore = true
+	if err := proxy.Clear(); err == nil {
+		t.Fatal("a restore that did not take says nothing")
+	}
+	if _, err := os.Stat(proxy.saved); err != nil {
+		t.Fatal("the saved setting is gone")
 	}
 }
 

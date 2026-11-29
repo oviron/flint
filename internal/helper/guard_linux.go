@@ -102,10 +102,11 @@ func (nftGuard) Release() error {
 	return nil
 }
 
-// Present reports whether the table is loaded, with whatever rules.
+// Present reports whether the table is loaded with its rules: a flush of the
+// table leaves it empty.
 func (nftGuard) Present() bool {
-	_, err := nft("", append([]string{"list", "table"}, strings.Fields(nftTable)...)...)
-	return err == nil
+	out, err := nft("", append([]string{"list", "table"}, strings.Fields(nftTable)...)...)
+	return err == nil && strings.Contains(out, "hook output") && strings.Contains(out, "reject")
 }
 
 func (nftGuard) Holding() bool {

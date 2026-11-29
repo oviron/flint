@@ -150,9 +150,23 @@ func (d *desktopProxy) Set(port int) error {
 	}
 	plan := store.plan(port, saved.Settings)
 	for _, s := range plan {
+		entry, ok := saved.Settings[s.key]
+		if !ok {
+			// A key the person changed while Flint was on is theirs from then on.
+			continue
+		}
+		if entry.Ours != "" {
+			now, missing, err := store.read(s.key)
+			if err != nil {
+				return err
+			}
+			if missing || (now != entry.Ours && (entry.Prior == "" || now != entry.Prior)) {
+				delete(saved.Settings, s.key)
+				continue
+			}
+		}
 		// The key is marked as ours before it is written: a crash in between
 		// must not leave it changed and forgotten.
-		entry := saved.Settings[s.key]
 		if entry.Ours != "" && entry.Ours != s.value {
 			entry.Prior = entry.Ours
 		}
@@ -226,6 +240,11 @@ func (d *desktopProxy) Clear() error {
 		}
 		if err := store.write(key, entry.Was, entry.Missing); err != nil {
 			failed = append(failed, err)
+			continue
+		}
+		// As in Set, a write is believed only when it reads back.
+		if now, missing, err := store.read(key); err != nil || missing != entry.Missing || (!missing && now != entry.Was) {
+			failed = append(failed, fmt.Errorf("the desktop did not take back the proxy setting %s", key))
 		}
 	}
 	if err := store.done(); err != nil {

@@ -42,7 +42,9 @@ func ClearTunnel() error {
 }
 
 // ourRules picks from `ip -j rule show` the priorities of the core's rules,
-// once for each rule: several rules may share one. A rule counts as the core's
+// once for each rule: several rules may share one. A rule is removed by its
+// priority alone, so a priority that also holds a rule of someone else is
+// left as it is. A rule counts as the core's
 // only in its range and only in a shape the core makes: it looks up the table
 // of the tunnel, comes in on its device, jumps within the range, does nothing,
 // or sends all but names to the main table.
@@ -62,6 +64,7 @@ func ourRules(listing string) []int {
 	}
 	first, last := compile.LinuxRuleIndex, compile.LinuxRuleIndex+10
 	var out []int
+	foreign := map[int]bool{}
 	for i, rule := range rules {
 		if rule.Priority < first || rule.Priority > last {
 			continue
@@ -71,9 +74,17 @@ func ourRules(listing string) []int {
 		names := rule.Table == "main" && rule.Suppress != nil && *rule.Suppress == 0 && rule.Dport == 53
 		if rule.Table == strconv.Itoa(compile.LinuxRouteTable) || rule.Iif == compile.LinuxDevice || jump || nop || names {
 			out = append(out, rule.Priority)
+		} else {
+			foreign[rule.Priority] = true
 		}
 	}
-	return out
+	mine := out[:0]
+	for _, priority := range out {
+		if !foreign[priority] {
+			mine = append(mine, priority)
+		}
+	}
+	return mine
 }
 
 func ip(stdin string, args ...string) (string, error) {

@@ -97,8 +97,16 @@ func cmdHelper(args []string) error {
 			staged = append(staged, tmp)
 		}
 	}
-	// Stop what runs now; an error only means there was nothing to stop.
+	// Stop what runs now; an error only means there was nothing to stop. A
+	// helper stopped under a full guard leaves the host closed, so from here
+	// on a failure starts whatever service is there again.
 	_ = systemctl("stop", helperUnit)
+	installed := false
+	defer func() {
+		if !installed {
+			_ = systemctl("start", helperUnit)
+		}
+	}()
 	for _, tmp := range staged {
 		if err := os.Rename(tmp, strings.TrimSuffix(tmp, ".new")); err != nil {
 			return err
@@ -128,6 +136,7 @@ func cmdHelper(args []string) error {
 	for {
 		status, err := helper.Call(helper.Request{Op: helper.OpStatus}, 3*time.Second)
 		if err == nil && status.Version == helper.Version {
+			installed = true
 			fmt.Println("the helper is installed and running")
 			return nil
 		}

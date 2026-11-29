@@ -724,9 +724,9 @@ func (s *Supervisor) Leave() {
 	full := s.Guard != nil && s.status.Guard == GuardFull
 	s.halt()
 	if full {
+		// Rules that could not be renewed are the old ones, still full: they stay.
 		if err := s.Guard.Engage("", s.CoreGID, true); err != nil {
 			log.Printf("guard: %v", err)
-			s.release()
 		}
 	} else {
 		s.release()

@@ -14,6 +14,7 @@ func TestOnlyTheRulesOfTheCoreAreCleared(t *testing.T) {
 {"priority":9252,"src":"all","iif":"flint","goto":9261},
 {"priority":9253,"not":null,"src":"all","iif":"lo","table":"49251"},
 {"priority":9255,"src":"10.8.0.0","srclen":16,"table":"100"},
+{"priority":9256,"src":"all","table":"49251"},
 {"priority":9256,"src":"all","fwmark":"0xca6c","table":"51820"},
 {"priority":9261,"src":"all","nop":null},
 {"priority":9262,"src":"all","table":"main"},
