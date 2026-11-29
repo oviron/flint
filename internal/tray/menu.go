@@ -66,6 +66,9 @@ func PolicyTitle(lang, name string) string {
 
 // Item is a line of the menu; one with no Title is a separator.
 type Item struct {
+	// Key names what the item does across menus: the same key, the same
+	// choice. Empty means the title says it.
+	Key      string
 	Title    string
 	Action   func()
 	Disabled bool
@@ -131,11 +134,11 @@ func Items(h Host) []Item {
 	last := "\x00"
 	for _, server := range ordered {
 		if len(groups) > 1 && server.Group != last {
-			servers = append(servers, Item{Title: server.Group, Disabled: true, Bold: true})
+			servers = append(servers, Item{Key: "group:" + server.Group, Title: server.Group, Disabled: true, Bold: true})
 		}
 		last = server.Group
 		id := server.ID
-		servers = append(servers, Item{Title: server.Name, Choice: true, Checked: id == s.View.Selected, Action: func() { m.Change(selectServer(id), false, nil) }})
+		servers = append(servers, Item{Key: "server:" + id, Title: server.Name, Choice: true, Checked: id == s.View.Selected, Action: func() { m.Change(selectServer(id), false, nil) }})
 	}
 	if len(servers) == 0 {
 		servers = append(servers, Item{Title: T("No servers yet"), Disabled: true})
@@ -145,14 +148,14 @@ func Items(h Host) []Item {
 	var policies []Item
 	for _, p := range s.View.Policies {
 		name := p.Name
-		policies = append(policies, Item{Title: PolicyTitle(lang, name), Choice: true, Checked: name == s.View.Policy, Action: func() { m.Change(selectPolicy(name), false, nil) }})
+		policies = append(policies, Item{Key: "policy:" + name, Title: PolicyTitle(lang, name), Choice: true, Checked: name == s.View.Policy, Action: func() { m.Change(selectPolicy(name), false, nil) }})
 	}
 	items = append(items, Item{Title: T("Routing"), Sub: policies})
 
 	var modes []Item
 	for _, mode := range [][2]string{{"proxy", "Port Only"}, {"system", "System Proxy"}, {"tun", "TUN"}} {
 		name := mode[0]
-		modes = append(modes, Item{Title: T(mode[1]), Choice: true, Checked: name == s.View.Mode, Action: func() {
+		modes = append(modes, Item{Key: "mode:" + name, Title: T(mode[1]), Choice: true, Checked: name == s.View.Mode, Action: func() {
 			if name != m.Snapshot().View.Mode {
 				// The tunnel installs the helper first, if it has to.
 				h.Agent.SetMode(name, nil)

@@ -82,7 +82,7 @@ func TestItems(t *testing.T) {
 			}
 		}
 	}
-	if athens := find(servers, "Athens"); !athens.Choice || !athens.Checked || find(servers, "Berlin").Checked {
+	if athens := find(servers, "Athens"); athens.Key != "server:a2" || !athens.Choice || !athens.Checked || find(servers, "Berlin").Checked {
 		t.Fatal("the selected server is not the one checked")
 	}
 	if home := find(servers, "home"); home.Action != nil || !home.Disabled || !home.Bold {

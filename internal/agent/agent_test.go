@@ -169,3 +169,39 @@ func TestLongLine(t *testing.T) {
 		t.Fatalf("not closed: %v", err)
 	}
 }
+
+// The startup token of a second start reaches the host, and from it the
+// window, so the window may come forward on Wayland.
+func TestOpenToken(t *testing.T) {
+	m := model.New("en")
+	m.Call = func(r bridge.Request) bridge.Reply { return bridge.Reply{} }
+	type open struct{ page, token string }
+	opened := make(chan open, 1)
+	a := &Agent{Model: m, App: func() App { return App{} }, OpenToken: func(p, tok string) { opened <- open{p, tok} }}
+	ours, theirs := net.Pipe()
+	go a.serve(theirs)
+	defer ours.Close()
+	ours.SetDeadline(time.Now().Add(3 * time.Second))
+	go ours.Write([]byte(`{"id":1,"action":"hello"}` + "\n" + `{"action":"open","page":"log","token":"t-1"}` + "\n"))
+	select {
+	case o := <-opened:
+		if o != (open{"log", "t-1"}) {
+			t.Fatalf("opened %+v", o)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("not opened")
+	}
+	go a.ActivateToken("settings", "t-2")
+	in := bufio.NewScanner(ours)
+	for in.Scan() {
+		var e Event
+		json.Unmarshal(in.Bytes(), &e)
+		if e.Event == "activate" {
+			if e.Page != "settings" || e.Token != "t-2" {
+				t.Fatalf("activate %+v", e)
+			}
+			return
+		}
+	}
+	t.Fatalf("no activate: %v", in.Err())
+}

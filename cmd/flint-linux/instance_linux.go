@@ -2,13 +2,13 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -87,20 +87,15 @@ func claim() (net.Listener, string, error) {
 	return l, socket, nil
 }
 
+// errNotListening: the Flint holding the lock is starting or quitting.
+var errNotListening = errors.New("Flint is starting or quitting")
+
 // passOn hands an action to the Flint that runs: a second start brings up
 // the first, as on Windows.
 func passOn(socket, dir string, m agent.Message) error {
-	var conn net.Conn
-	var err error
-	// The one holding the lock may not be listening yet.
-	for range 30 {
-		if conn, err = net.Dial("unix", socket); err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	conn, err := net.Dial("unix", socket)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", errNotListening, err)
 	}
 	// A copy from another folder keeps other data: it is not brought up in
 	// this one's place.

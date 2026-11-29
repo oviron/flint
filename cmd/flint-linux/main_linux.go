@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/oviron/flint/internal/agent"
 	"github.com/oviron/flint/internal/app"
@@ -39,11 +40,12 @@ type host struct {
 	agent    *agent.Agent
 	tray     *tray
 
-	mu     sync.Mutex
-	window *os.Process
+	mu      sync.Mutex
+	window  *os.Process
+	closing bool
 	// startup is the token the desktop gave this start to bring a window
 	// forward with; it is good for the first window only.
-	startup []string
+	startup string
 
 	quitting sync.Once
 }
@@ -59,26 +61,37 @@ func main() {
 	if err != nil {
 		fail(lang, err)
 	}
-	h := &host{lang: lang, dir: filepath.Dir(exe)}
-	// One Flint per person: a second start brings up the first.
-	listener, socket, err := claim()
-	var running *runningError
-	switch {
-	case errors.As(err, &running):
-		if err := passOn(socket, h.dir, agentAction(*background, *page)); err != nil {
+	h := &host{lang: lang, dir: filepath.Dir(exe), startup: startupToken()}
+	// Signing out ends the session's processes with SIGTERM, and its bus
+	// with them: either ends the app as Quit does, so the system proxy is
+	// put back while the session can still be changed. Caught from the
+	// start: the model may turn the tunnel on before the icon is up.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+
+	// One Flint per person: a second start brings up the first. One that
+	// is quitting no longer listens; it is waited for, and this start
+	// takes its place.
+	var listener net.Listener
+	var socket string
+	for deadline := time.Now().Add(75 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		listener, socket, err = claim()
+		var running *runningError
+		if !errors.As(err, &running) {
+			break
+		}
+		action := agentAction(*background, *page, h.startup)
+		if err = passOn(socket, h.dir, action); err == nil {
+			return
+		}
+		if !errors.Is(err, errNotListening) || time.Now().After(deadline) {
 			fail(lang, err)
 		}
-		return
-	case err != nil:
+	}
+	if err != nil {
 		fail(lang, err)
 	}
 	h.listener, h.socket = listener, socket
-	for _, name := range []string{"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"} {
-		if v, ok := os.LookupEnv(name); ok {
-			h.startup = append(h.startup, name+"="+v)
-			os.Unsetenv(name)
-		}
-	}
 
 	// The local port and the system proxy run here; the helper is for the
 	// tunnel alone. Should this fail, every mode goes to the helper.
@@ -89,30 +102,40 @@ func main() {
 	h.agent = &agent.Agent{
 		Model:         h.model,
 		App:           h.app,
-		Open:          h.open,
+		OpenToken:     h.openToken,
 		InstallHelper: h.installHelper,
 		RemoveHelper:  h.removeHelper,
 		SetLogin:      h.setLogin,
 		Quit:          h.quit,
 	}
+	go func() {
+		<-signals
+		h.quit()
+	}()
 	h.startUpdater()
 	go h.agent.Serve(listener)
 	h.model.Start()
-	h.tray = startTray(h)
+	t := startTray(h)
+	h.mu.Lock()
+	h.tray = t
+	h.mu.Unlock()
 	if !*background {
 		go h.open(*page)
 	}
-
-	// Signing out ends the session's processes with SIGTERM, and its bus
-	// with them: either ends the app as Quit does, so the system proxy is
-	// put back while the session can still be changed.
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-	select {
-	case <-signals:
-	case <-h.tray.gone():
-	}
+	<-t.gone()
 	h.quit()
+}
+
+// startupToken takes the token the desktop gave this start to bring a
+// window forward with, so that no later window reuses it.
+func startupToken() string {
+	token := os.Getenv("XDG_ACTIVATION_TOKEN")
+	if token == "" {
+		token = os.Getenv("DESKTOP_STARTUP_ID")
+	}
+	os.Unsetenv("XDG_ACTIVATION_TOKEN")
+	os.Unsetenv("DESKTOP_STARTUP_ID")
+	return token
 }
 
 // language is the language of the session, if the app speaks it.
@@ -128,11 +151,11 @@ func language() string {
 	return "en"
 }
 
-func agentAction(background bool, page string) agent.Message {
+func agentAction(background bool, page, token string) agent.Message {
 	if background {
 		return agent.Message{Action: "refresh"}
 	}
-	return agent.Message{Action: "open", Page: page}
+	return agent.Message{Action: "open", Page: page, Token: token}
 }
 
 // fail says why Flint cannot start, where the person sees it, and exits.
@@ -142,10 +165,20 @@ func fail(lang string, err error) {
 }
 
 // open shows the window, starting it if it is not running.
-func (h *host) open(page string) {
+func (h *host) open(page string) { h.openToken(page, "") }
+
+// openToken is open for a start that brought a startup token, with which the
+// window may come forward; the host's own token serves its first window.
+func (h *host) openToken(page, token string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.agent.Activate(page) {
+	if h.closing {
+		return
+	}
+	if token == "" {
+		token, h.startup = h.startup, ""
+	}
+	if h.agent.ActivateToken(page, token) {
 		return
 	}
 	// Started and not yet connected: it shows itself when it is.
@@ -161,13 +194,19 @@ func (h *host) open(page string) {
 		args = append(args, "--page", page)
 	}
 	cmd := exec.Command(filepath.Join(h.dir, "flint-window"), args...)
-	cmd.Env = append(os.Environ(), h.startup...)
+	cmd.Env = os.Environ()
+	if token != "" {
+		name := "DESKTOP_STARTUP_ID"
+		if os.Getenv("WAYLAND_DISPLAY") != "" {
+			name = "XDG_ACTIVATION_TOKEN"
+		}
+		cmd.Env = append(cmd.Env, name+"="+token)
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		go alert(say.In(h.lang, say.Errorf("the window did not open: %w", err)))
 		return
 	}
-	h.startup = nil
 	h.window = cmd.Process
 	go func() {
 		cmd.Wait()
@@ -180,15 +219,18 @@ func (h *host) open(page string) {
 func (h *host) quit() {
 	h.quitting.Do(func() {
 		h.mu.Lock()
+		// No window opens from now on, and a new start waits for the lock,
+		// which goes with this process, instead of reaching one that leaves.
+		h.closing = true
+		h.listener.Close()
 		if h.window != nil {
 			h.window.Signal(syscall.SIGTERM)
 		}
+		t := h.tray
 		h.mu.Unlock()
-		h.tray.remove()
+		t.remove()
 		// Quitting turns the connection off, whatever the mode.
 		h.model.Quit()
-		// The socket goes with the listener; the lock goes with the process.
-		h.listener.Close()
 		os.Exit(0)
 	})
 }

@@ -52,6 +52,8 @@ type tray struct {
 	root     *node
 	menuKey  string
 	actions  map[int32]func()
+	// ids are the IDs given so far, by what the item does.
+	ids map[string]int32
 }
 
 // pixmap is one size of an icon: ARGB32, in network byte order.
@@ -278,26 +280,49 @@ func (t *tray) iconLocked() ([]pixmap, tooltip) {
 
 // rebuild makes the menu for the state now; changed says it differs from
 // the one before, under a new revision.
+//
+// An item keeps its ID for as long as it does the same thing, and an ID is
+// never given to anything else: a panel may send a click on the menu it
+// showed after the menu changed, and the click must not land on another
+// server.
 func (t *tray) rebuild() (uint32, bool) {
 	h := t.host
 	items := traymenu.Items(traymenu.Host{Model: h.model, Agent: h.agent, Lang: h.lang, Open: h.open, Update: h.updateNow, Quit: h.quit})
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ids == nil {
+		t.ids = map[string]int32{}
+	}
 	actions := map[int32]func(){}
 	var key strings.Builder
-	next := int32(0)
-	var build func(items []traymenu.Item) []*node
-	build = func(items []traymenu.Item) []*node {
+	var build func(parent string, items []traymenu.Item) []*node
+	build = func(parent string, items []traymenu.Item) []*node {
 		var nodes []*node
+		separators := 0
 		for _, item := range items {
-			next++
-			n := &node{ID: next, Props: map[string]dbus.Variant{}}
+			name := item.Key
+			switch {
+			case item.Title == "":
+				separators++
+				name = "separator:" + strconv.Itoa(separators)
+			case name == "":
+				name = "title:" + item.Title
+			}
+			name = parent + "/" + name
+			id, ok := t.ids[name]
+			if !ok {
+				id = int32(len(t.ids) + 1)
+				t.ids[name] = id
+			}
+			n := &node{ID: id, Props: map[string]dbus.Variant{}}
 			if item.Title == "" {
 				n.Props["type"] = dbus.MakeVariant("separator")
 			} else {
 				// An underscore marks the access key; one meant as itself is doubled.
 				n.Props["label"] = dbus.MakeVariant(strings.ReplaceAll(item.Title, "_", "__"))
-			}
-			if item.Disabled {
-				n.Props["enabled"] = dbus.MakeVariant(false)
+				// Said every time: a panel keeps what it was told of an ID
+				// and not told again.
+				n.Props["enabled"] = dbus.MakeVariant(!item.Disabled)
 			}
 			if item.Choice || item.Checked {
 				kind := "checkmark"
@@ -317,7 +342,7 @@ func (t *tray) rebuild() (uint32, bool) {
 			fmt.Fprintf(&key, "%d|%q|%v|%v|%v|%v[", n.ID, item.Title, item.Disabled, item.Checked, item.Choice, item.Action != nil)
 			if item.Sub != nil {
 				n.Props["children-display"] = dbus.MakeVariant("submenu")
-				n.kids = build(item.Sub)
+				n.kids = build(name, item.Sub)
 			}
 			key.WriteString("]")
 			nodes = append(nodes, n)
@@ -325,11 +350,9 @@ func (t *tray) rebuild() (uint32, bool) {
 		return nodes
 	}
 	root := &node{ID: 0, Props: map[string]dbus.Variant{"children-display": dbus.MakeVariant("submenu")}}
-	root.kids = build(items)
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	root.kids = build("", items)
 	// The actions are new closures each time; they replace the old ones
-	// even when the menu reads the same.
+	// even when the menu reads the same. A click on an item gone does nothing.
 	t.actions = actions
 	if key.String() == t.menuKey {
 		return t.revision, false

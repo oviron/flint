@@ -35,7 +35,7 @@ type Message struct {
 	ID int `json:"id,omitempty"`
 	// Action is one of:
 	//   hello                 this client is a window; state follows
-	//   open {page}           show the window, at a page if given
+	//   open {page, token}    show the window, at a page if given
 	//   toggle, turnOff, refresh, updateAll, dismiss
 	//   connect {server}      choose a server and turn on through it
 	//   measure {servers}
@@ -58,6 +58,10 @@ type Message struct {
 	Quiet   bool            `json:"quiet,omitempty"`
 	Request *bridge.Request `json:"request,omitempty"`
 	HotKey  *HotKey         `json:"hotKey,omitempty"`
+	// Token, with open, is the startup token the desktop gave the start
+	// that asked, for the window to come forward with (XDG activation on
+	// Wayland, the startup ID on X11).
+	Token string `json:"token,omitempty"`
 }
 
 // Event is what a client is sent.
@@ -70,6 +74,8 @@ type Event struct {
 	App   *App            `json:"app,omitempty"`
 	Reply *bridge.Reply   `json:"reply,omitempty"`
 	Page  string          `json:"page,omitempty"`
+	// Token, with activate, is the startup token to come forward with.
+	Token string `json:"token,omitempty"`
 }
 
 // HotKey is a system-wide shortcut: the key and modifiers as the system
@@ -103,6 +109,9 @@ type Agent struct {
 	// Open shows the window, at page if not empty. It is called when no
 	// window is connected, or always, to let the host start one.
 	Open func(page string)
+	// OpenToken, when set, is called in place of Open with the startup
+	// token of the start that asked, if any.
+	OpenToken func(page, token string)
 	// InstallHelper asks for the helper to be installed and waits for it.
 	InstallHelper func() error
 	// RemoveHelper asks for the helper to be removed, with what it keeps,
@@ -182,7 +191,11 @@ func (a *Agent) Serve(l net.Listener) error {
 
 // Activate tells the windows to come to the front; it reports whether there
 // was one to tell.
-func (a *Agent) Activate(page string) bool {
+func (a *Agent) Activate(page string) bool { return a.ActivateToken(page, "") }
+
+// ActivateToken is Activate with a startup token for the windows to come to
+// the front with.
+func (a *Agent) ActivateToken(page, token string) bool {
 	a.mu.Lock()
 	var windows []*client
 	for c := range a.windows {
@@ -190,7 +203,7 @@ func (a *Agent) Activate(page string) bool {
 	}
 	a.mu.Unlock()
 	for _, c := range windows {
-		c.send(Event{Event: "activate", Page: page})
+		c.send(Event{Event: "activate", Page: page, Token: token})
 	}
 	return len(windows) > 0
 }
@@ -488,7 +501,10 @@ func (a *Agent) handle(c *client, m Message) {
 	case "hello":
 		reply(bridge.Reply{})
 	case "open":
-		if !refused(a.Open != nil) {
+		switch {
+		case a.OpenToken != nil:
+			a.OpenToken(m.Page, m.Token)
+		case !refused(a.Open != nil):
 			a.Open(m.Page)
 		}
 	case "toggle":

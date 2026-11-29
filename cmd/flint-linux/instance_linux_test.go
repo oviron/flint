@@ -48,13 +48,13 @@ func TestClaim(t *testing.T) {
 		}
 	}()
 	exe, _ := os.Executable()
-	if err := passOn(socket, filepath.Dir(exe), agentAction(false, "log")); err != nil {
+	if err := passOn(socket, filepath.Dir(exe), agentAction(false, "log", "")); err != nil {
 		t.Fatal(err)
 	}
 	if m := <-got; m.Action != "open" || m.Page != "log" {
 		t.Fatalf("passed on %+v", m)
 	}
-	if err := passOn(socket, "/elsewhere", agentAction(true, "")); err == nil {
+	if err := passOn(socket, "/elsewhere", agentAction(true, "", "")); err == nil {
 		t.Fatal("a copy from another folder was brought up")
 	}
 
@@ -72,11 +72,34 @@ func TestClaim(t *testing.T) {
 
 func TestQuoteExec(t *testing.T) {
 	for path, want := range map[string]string{
-		"/usr/lib/flint/flint":   `"/usr/lib/flint/flint"`,
+		"/usr/lib/flint/flint":  `"/usr/lib/flint/flint"`,
 		`/home/a b/100%/$x"y\z`: `"/home/a b/100%%/\\$x\\"y\\\\z"`,
 	} {
 		if got := quoteExec(path); got != want {
 			t.Errorf("%s: %s, want %s", path, got, want)
 		}
+	}
+}
+
+// The autostart entry is made and removed, and one the desktop turned off
+// reads as off.
+func TestLogin(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	h := &host{}
+	if err := h.setLogin(true); err != nil || !h.login() {
+		t.Fatalf("on: %v %v", err, h.login())
+	}
+	path, _ := autostartPath()
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString("Hidden=true\n")
+	f.Close()
+	if h.login() {
+		t.Fatal("an entry turned off reads as on")
+	}
+	if err := h.setLogin(false); err != nil || h.login() {
+		t.Fatalf("off: %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the entry stays: %v", err)
 	}
 }

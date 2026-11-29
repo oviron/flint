@@ -48,7 +48,9 @@ func quoteExec(path string) string {
 	return strings.ReplaceAll(b.String(), `\`, `\\`)
 }
 
-// login says whether Flint starts with the session, from this place.
+// login says whether Flint starts with the session, from this place: the
+// entry runs this copy, and the desktop's own settings have not turned it
+// off.
 func (h *host) login() bool {
 	path, err := autostartPath()
 	if err != nil {
@@ -58,12 +60,16 @@ func (h *host) login() bool {
 	if err != nil {
 		return false
 	}
+	ours := false
 	for _, line := range strings.Split(string(data), "\n") {
-		if strings.TrimSpace(line) == "Exec="+startCommand() {
-			return true
+		switch strings.TrimSpace(line) {
+		case "Exec=" + startCommand():
+			ours = true
+		case "Hidden=true", "X-GNOME-Autostart-enabled=false":
+			return false
 		}
 	}
-	return false
+	return ours
 }
 
 func (h *host) setLogin(on bool) error {
