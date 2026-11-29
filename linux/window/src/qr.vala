@@ -219,24 +219,38 @@ namespace Flint.Qr {
                 var input = file.read ();
                 var loader = new Gdk.PixbufLoader ();
                 bool large = false;
-                loader.size_prepared.connect ((w, h) => large = (int64) w * h > 40000000);
-                var chunk = new uint8[64 * 1024];
-                while (!large) {
-                    var n = input.read (chunk);
-                    if (n <= 0) {
-                        break;
+                // A size of nothing stops the decoding before the pixels are
+                // made. Some decoders say the size only once the file is all in.
+                unowned Gdk.PixbufLoader l = loader;
+                loader.size_prepared.connect ((w, h) => {
+                    large = (int64) w * h > 40000000;
+                    if (large) {
+                        l.set_size (0, 0);
                     }
-                    loader.write (chunk[0:(int) n]);
+                });
+                var chunk = new uint8[64 * 1024];
+                // Once the size is refused a decoder may fail on what comes
+                // next; what is said then is the size.
+                Error? broke = null;
+                try {
+                    for (var n = input.read (chunk); n > 0 && !large; n = input.read (chunk)) {
+                        loader.write (chunk[0:(int) n]);
+                    }
+                } catch (Error e) {
+                    broke = e;
                 }
                 input.close ();
+                try {
+                    loader.close ();
+                } catch (Error e) {
+                    broke = broke ?? e;
+                }
                 if (large) {
-                    try {
-                        loader.close ();
-                    } catch (Error e) {
-                    }
                     throw new IOError.NOT_SUPPORTED ("the picture has more than 40 megapixels");
                 }
-                loader.close ();
+                if (broke != null) {
+                    throw broke;
+                }
                 var p = loader.get_pixbuf ();
                 if (p == null) {
                     throw new IOError.INVALID_DATA ("not a picture");

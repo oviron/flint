@@ -204,6 +204,10 @@ namespace Flint.Fmt {
         var n = mo_word (data, 8, swap);
         var originals = mo_word (data, 12, swap);
         var translations = mo_word (data, 16, swap);
+        // A damaged count must not walk past the file.
+        if ((int64) originals + (int64) n * 8 > data.length || (int64) translations + (int64) n * 8 > data.length) {
+            return map;
+        }
         for (uint32 i = 0; i < n; i++) {
             var key = mo_text (data, originals + i * 8, swap);
             var value = mo_text (data, translations + i * 8, swap);
