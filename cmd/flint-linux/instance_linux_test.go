@@ -91,7 +91,7 @@ func TestLogin(t *testing.T) {
 	}
 	path, _ := autostartPath()
 	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-	f.WriteString("Hidden=true\n")
+	f.WriteString("Hidden = true\n")
 	f.Close()
 	if h.login() {
 		t.Fatal("an entry turned off reads as on")

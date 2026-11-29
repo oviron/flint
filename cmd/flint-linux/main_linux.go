@@ -62,13 +62,6 @@ func main() {
 		fail(lang, err)
 	}
 	h := &host{lang: lang, dir: filepath.Dir(exe), startup: startupToken()}
-	// Signing out ends the session's processes with SIGTERM, and its bus
-	// with them: either ends the app as Quit does, so the system proxy is
-	// put back while the session can still be changed. Caught from the
-	// start: the model may turn the tunnel on before the icon is up.
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
-
 	// One Flint per person: a second start brings up the first. One that
 	// is quitting no longer listens; it is waited for, and this start
 	// takes its place.
@@ -92,6 +85,12 @@ func main() {
 		fail(lang, err)
 	}
 	h.listener, h.socket = listener, socket
+	// Signing out ends the session's processes with SIGTERM, and its bus
+	// with them: either ends the app as Quit does, so the system proxy is
+	// put back while the session can still be changed. Caught from the
+	// start: the model may turn the tunnel on before the icon is up.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 
 	// The local port and the system proxy run here; the helper is for the
 	// tunnel alone. Should this fail, every mode goes to the helper.

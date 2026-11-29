@@ -477,12 +477,12 @@ func (m *dbusmenu) EventGroup(events []menuEvent) ([]int32, *dbus.Error) {
 	return []int32{}, nil
 }
 
-// AboutToShow: the menu is kept current as the model changes, so there is
-// never anything to fetch first.
-func (m *dbusmenu) AboutToShow(id int32) (bool, *dbus.Error) { return false, nil }
+// AboutToShow asks the panel to read a menu again before it opens: it tells
+// changes below the top only when asked (Plasma keeps a submenu it read).
+func (m *dbusmenu) AboutToShow(id int32) (bool, *dbus.Error) { return true, nil }
 
 func (m *dbusmenu) AboutToShowGroup(ids []int32) ([]int32, []int32, *dbus.Error) {
-	return []int32{}, []int32{}, nil
+	return ids, []int32{}, nil
 }
 
 // lightPanel says whether the panel is light, so the icon is drawn dark: the

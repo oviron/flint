@@ -62,10 +62,12 @@ func (h *host) login() bool {
 	}
 	ours := false
 	for _, line := range strings.Split(string(data), "\n") {
-		switch strings.TrimSpace(line) {
-		case "Exec=" + startCommand():
+		key, value, _ := strings.Cut(line, "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		switch {
+		case key == "Exec" && value == startCommand():
 			ours = true
-		case "Hidden=true", "X-GNOME-Autostart-enabled=false":
+		case key == "Hidden" && value == "true", key == "X-GNOME-Autostart-enabled" && value == "false":
 			return false
 		}
 	}
