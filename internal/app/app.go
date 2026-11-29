@@ -232,11 +232,12 @@ func On(st *store.Store) (helper.Status, error) {
 	if err != nil {
 		return helper.Status{}, err
 	}
-	return apply(st, state)
+	return apply(st, state, time.Now().UnixNano())
 }
 
-// apply runs what state chooses.
-func apply(st *store.Store, state store.State) (helper.Status, error) {
+// apply runs what state chooses. A revision orders applies: what runs never
+// goes back to an older one.
+func apply(st *store.Store, state store.State, revision int64) (helper.Status, error) {
 	if state.Selected == "" {
 		return helper.Status{}, say.New("no server is selected")
 	}
@@ -250,7 +251,7 @@ func apply(st *store.Store, state store.State) (helper.Status, error) {
 	}
 	return callHelper(helper.Request{
 		Op:       helper.OpApply,
-		Revision: time.Now().UnixNano(),
+		Revision: revision,
 		Server:   entry.Server,
 		Policy:   pol.Name,
 		Rules:    pol.Rules,
@@ -292,21 +293,18 @@ func change(st *store.Store, edit func(*store.State) error) error {
 	if err := edit(&state); err != nil {
 		return err
 	}
-	ran, err := apply(st, state)
-	if err != nil {
+	revision := time.Now().UnixNano()
+	if _, err := apply(st, state, revision); err != nil {
 		return err
 	}
 	// Another program applied a change after this one: what runs is its, and
 	// so is what it keeps.
-	if now, err := Status(); err == nil && now.Revision != ran.Revision {
+	if now, err := Status(); err == nil && now.Revision > revision {
 		return say.New("another change of the settings came in meanwhile; this one was not kept")
 	}
 	if err := st.Update(edit); err != nil {
-		// What runs goes back to what is kept.
-		if saved, loadErr := st.Load(); loadErr == nil {
-			_, _ = apply(st, saved)
-		}
-		return err
+		// Until the next change, what runs differs from what is kept.
+		return say.Errorf("the change runs but was not saved: %w", err)
 	}
 	return nil
 }

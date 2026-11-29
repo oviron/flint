@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,8 +96,8 @@ func TestRefusedChangeIsNotKept(t *testing.T) {
 	}
 }
 
-// What is kept is what runs: a change another program applied meanwhile, or a
-// save that fails, leaves the two alike.
+// What is kept is what runs: a change another program applied after this one
+// is not saved over it, and a save that fails says so.
 func TestKeptIsWhatRuns(t *testing.T) {
 	st := open(t)
 	if _, err := Import(st, "default", "hy2://p@a.example:443#one\n"); err != nil {
@@ -110,38 +112,63 @@ func TestKeptIsWhatRuns(t *testing.T) {
 	}
 
 	var runs helper.Request
-	overtaken := false
+	// What a status read after the apply says of the revision: the one
+	// applied, a later one, or none, as when the core fell over meanwhile.
+	later, none := false, false
 	callHelper = func(req helper.Request, _ time.Duration) (helper.Status, error) {
 		if req.Op == helper.OpApply {
 			runs = req
 		}
 		status := helper.Status{Running: true, Port: runs.Port, Revision: runs.Revision}
-		if req.Op == helper.OpStatus && overtaken && runs.Revision != 0 {
-			// The other program's change: a later revision.
-			status.Revision++
+		if req.Op == helper.OpStatus && runs.Revision != 0 {
+			switch {
+			case later:
+				status.Revision++
+			case none:
+				status = helper.Status{}
+			}
 		}
 		return status, nil
 	}
 	t.Cleanup(func() { callHelper = helper.Call })
+	port := func() int {
+		state, err := st.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state.LocalPort()
+	}
 
-	overtaken = true
+	later = true
 	if err := SetPort(st, 7891); err == nil {
 		t.Fatal("a change overtaken by another was reported as kept")
 	}
-	if state, _ := st.Load(); state.LocalPort() != store.DefaultPort {
-		t.Fatalf("kept port %d of the overtaken change", state.LocalPort())
+	if port() != store.DefaultPort {
+		t.Fatalf("kept port %d of the overtaken change", port())
 	}
 
-	overtaken = false
+	later, none = false, true
+	if err := SetPort(st, 7892); err != nil {
+		t.Fatal(err)
+	}
+	if port() != 7892 {
+		t.Fatalf("kept port %d, want 7892: no newer change ran", port())
+	}
+
+	// A folder without the right to write is no such folder on Windows.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	none = false
 	dir := filepath.Dir(st.CoreDir())
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o700) })
-	if err := SetPort(st, 7892); err == nil {
-		t.Fatal("a change that could not be saved was reported as kept")
+	if err := SetPort(st, 7893); err == nil || !strings.Contains(err.Error(), "not saved") {
+		t.Fatalf("a change that could not be saved: %v", err)
 	}
-	if state, _ := st.Load(); state.LocalPort() != store.DefaultPort || runs.Port != store.DefaultPort {
-		t.Fatalf("kept port %d, runs port %d", state.LocalPort(), runs.Port)
+	if port() != 7892 {
+		t.Fatalf("kept port %d", port())
 	}
 }

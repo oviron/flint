@@ -57,6 +57,7 @@ var ru = map[string]string{
 	"the login is user:password, in Latin letters, digits and signs, with no spaces": "логин записывается как user:password: латинские буквы, цифры и знаки, без пробелов",
 	"the config captures nothing: neither TUN nor a local port":                      "конфиг ничего не перехватывает: нет ни TUN, ни локального порта",
 	"another change of the settings came in meanwhile; this one was not kept":        "тем временем пришло другое изменение настроек, это не сохранено",
+	"the change runs but was not saved: %w":                                          "изменение работает, но не сохранено: %w",
 
 	// Subscriptions.
 	"the address does not read as one":                                      "это не похоже на адрес",
