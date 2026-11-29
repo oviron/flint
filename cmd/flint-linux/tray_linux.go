@@ -41,12 +41,12 @@ type tray struct {
 	name  string
 	props *prop.Properties
 	done  chan struct{}
+	wake  chan struct{}
 
-	// updating keeps updates in order: the last state is the one shown.
-	updating sync.Mutex
 	mu       sync.Mutex
 	light    bool
 	iconKey  string
+	icons    map[string][]pixmap
 	tip      string
 	revision uint32
 	root     *node
@@ -94,7 +94,7 @@ type node struct {
 // startTray puts the icon in the panel, if there is a session bus; without
 // one the returned tray does nothing.
 func startTray(h *host) *tray {
-	t := &tray{host: h, actions: map[int32]func(){}}
+	t := &tray{host: h, actions: map[int32]func(){}, wake: make(chan struct{}, 1)}
 	// A connection of its own, to see each call as it comes, in order.
 	conn, err := dbus.ConnectSessionBus(dbus.WithIncomingInterceptor(t.intercept))
 	if err != nil {
@@ -106,6 +106,7 @@ func startTray(h *host) *tray {
 	t.rebuild()
 	if err := t.export(); err != nil {
 		fmt.Fprintln(os.Stderr, "flint: no icon:", err)
+		_ = conn.Close()
 		t.conn = nil
 		return t
 	}
@@ -117,7 +118,8 @@ func startTray(h *host) *tray {
 	conn.AddMatchSignal(dbus.WithMatchSender("org.freedesktop.DBus"), dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, watcherName))
 	conn.AddMatchSignal(dbus.WithMatchInterface("org.freedesktop.portal.Settings"), dbus.WithMatchMember("SettingChanged"))
 	go t.listen(signals)
-	t.register()
+	go t.runUpdates()
+	go t.register()
 	go func() {
 		t.setLight(lightPanel(conn))
 	}()
@@ -239,11 +241,30 @@ func (t *tray) export() error {
 	return nil
 }
 
-// update follows the model: a new icon, tooltip or menu is announced only
-// when it differs from the one shown.
+// update schedules a tray refresh without blocking Model.OnChange callers.
 func (t *tray) update() {
-	t.updating.Lock()
-	defer t.updating.Unlock()
+	if t == nil || t.conn == nil {
+		return
+	}
+	select {
+	case t.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (t *tray) runUpdates() {
+	for {
+		select {
+		case <-t.done:
+			return
+		case <-t.wake:
+			t.sync()
+		}
+	}
+}
+
+// sync pushes any changed icon, tooltip, or menu to the panel.
+func (t *tray) sync() {
 	t.mu.Lock()
 	oldIcon, oldTip := t.iconKey, t.tip
 	icon, tip := t.iconLocked()
@@ -269,7 +290,7 @@ func (t *tray) setLight(light bool) {
 	t.update()
 }
 
-// iconLocked draws the icon for the state, once per state.
+// iconLocked draws and caches the icon for the state, once per (state, light).
 func (t *tray) iconLocked() ([]pixmap, tooltip) {
 	s := t.host.model.Snapshot()
 	state := traymenu.State(s)
@@ -280,6 +301,9 @@ func (t *tray) iconLocked() ([]pixmap, tooltip) {
 		return nil, tip
 	}
 	t.iconKey = key
+	if cached, ok := t.icons[key]; ok {
+		return cached, tip
+	}
 	ink := traymenu.Ink(t.light)
 	icon := make([]pixmap, 0, len(iconSizes))
 	for _, size := range iconSizes {
@@ -290,6 +314,10 @@ func (t *tray) iconLocked() ([]pixmap, tooltip) {
 		}
 		icon = append(icon, pixmap{W: int32(size), H: int32(size), Data: data})
 	}
+	if t.icons == nil {
+		t.icons = map[string][]pixmap{}
+	}
+	t.icons[key] = icon
 	return icon, tip
 }
 
@@ -302,7 +330,7 @@ func (t *tray) iconLocked() ([]pixmap, tooltip) {
 // server.
 func (t *tray) rebuild() (uint32, bool) {
 	h := t.host
-	items := traymenu.Items(traymenu.Host{Model: h.model, Agent: h.agent, Lang: h.lang, Open: t.open, Update: h.updateNow, Quit: h.quit})
+	items := traymenu.Items(traymenu.Host{Agent: h.agent, Lang: h.lang, Open: t.open, Update: h.updateNow, Quit: h.quit})
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.ids == nil {
@@ -310,9 +338,10 @@ func (t *tray) rebuild() (uint32, bool) {
 	}
 	actions := map[int32]func(){}
 	var key strings.Builder
-	var build func(parent string, items []traymenu.Item) []*node
-	build = func(parent string, items []traymenu.Item) []*node {
+	var build func(parent string, items []traymenu.Item) ([]*node, string)
+	build = func(parent string, items []traymenu.Item) ([]*node, string) {
 		var nodes []*node
+		var sig strings.Builder
 		separators := 0
 		for _, item := range items {
 			name := item.Key
@@ -351,23 +380,23 @@ func (t *tray) rebuild() (uint32, bool) {
 				n.Props["toggle-type"] = dbus.MakeVariant(kind)
 				n.Props["toggle-state"] = dbus.MakeVariant(state)
 			}
-			if item.Action != nil {
+			if item.Action != nil && !item.Disabled {
 				actions[n.ID] = item.Action
 			}
-			fmt.Fprintf(&key, "%d|%q|%v|%v|%v|%v[", n.ID, item.Title, item.Disabled, item.Checked, item.Choice, item.Action != nil)
+			// Direct item signature (for AboutToShow) and full tree key.
+			fmt.Fprintf(&sig, "%d|%q|%v|%v|%v|%v;", n.ID, item.Title, item.Disabled, item.Checked, item.Choice, item.Sub != nil)
+			fmt.Fprintf(&key, "%d|%q|%v|%v|%v|%v[", n.ID, item.Title, item.Disabled, item.Checked, item.Choice, item.Action != nil && !item.Disabled)
 			if item.Sub != nil {
 				n.Props["children-display"] = dbus.MakeVariant("submenu")
-				n.kids = build(name, item.Sub)
-				n.menu = menuOf(n.kids)
+				n.kids, n.menu = build(name, item.Sub)
 			}
 			key.WriteString("]")
 			nodes = append(nodes, n)
 		}
-		return nodes
+		return nodes, sig.String()
 	}
 	root := &node{ID: 0, Props: map[string]dbus.Variant{"children-display": dbus.MakeVariant("submenu")}}
-	root.kids = build("", items)
-	root.menu = menuOf(root.kids)
+	root.kids, root.menu = build("", items)
 	// The actions are new closures each time; they replace the old ones
 	// even when the menu reads the same. A click on an item gone does nothing.
 	t.actions = actions
@@ -377,16 +406,6 @@ func (t *tray) rebuild() (uint32, bool) {
 	t.root, t.menuKey = root, key.String()
 	t.revision++
 	return t.revision, true
-}
-
-// menuOf says what the items of a menu read: their IDs and properties.
-func menuOf(kids []*node) string {
-	var b strings.Builder
-	for _, k := range kids {
-		// fmt prints a map by its sorted keys.
-		fmt.Fprintf(&b, "%d%v;", k.ID, k.Props)
-	}
-	return b.String()
 }
 
 // find is the node with an ID and the depth asked of it; held under t.mu.
@@ -636,7 +655,9 @@ func notify(text string) {
 	if err != nil {
 		return
 	}
-	conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Call(
-		"org.freedesktop.Notifications.Notify", 0,
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").CallWithContext(
+		ctx, "org.freedesktop.Notifications.Notify", 0,
 		"Flint", uint32(0), appID, "Flint", text, []string{}, map[string]dbus.Variant{}, int32(-1))
 }

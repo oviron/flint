@@ -113,13 +113,7 @@ func cmdHelper(args []string) error {
 		}
 	}
 	staged = nil
-	if dir != copyDir {
-		// Copies of an earlier install have no use now.
-		if err := os.RemoveAll(copyDir); err != nil {
-			return err
-		}
-	}
-	if err := os.WriteFile(unitPath, []byte(unit(dir, uid)), 0o644); err != nil {
+	if err := writeAtomicFile(unitPath, []byte(unit(dir, uid)), 0o644); err != nil {
 		return err
 	}
 	if err := systemctl("daemon-reload"); err != nil {
@@ -131,12 +125,16 @@ func cmdHelper(args []string) error {
 	if err := systemctl("restart", helperUnit); err != nil {
 		return fmt.Errorf("%w; see %s", err, helper.LogPath())
 	}
-	// Installed means it answers, not that the files are in place.
+	// Installed means it answers with this build, not just that files are in place.
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		status, err := helper.Call(helper.Request{Op: helper.OpStatus}, 3*time.Second)
-		if err == nil && status.Version == helper.Version {
+		if err == nil && status.Current() {
 			installed = true
+			if dir != copyDir {
+				// Clean up copies of an earlier non-package install only after the new helper runs.
+				_ = os.RemoveAll(copyDir)
+			}
 			fmt.Println("the helper is installed and running")
 			return nil
 		}
@@ -147,15 +145,19 @@ func cmdHelper(args []string) error {
 	}
 }
 
-// servedUser is the user who asked for the install: pkexec and sudo say it
-// themselves, the flag is for when neither ran.
+// servedUser is the user who asked for the install: pkexec always sets the
+// caller in PKEXEC_UID; otherwise an explicit -uid wins over SUDO_UID.
 func servedUser(flagUID int) int {
-	for _, name := range []string{"PKEXEC_UID", "SUDO_UID"} {
-		if uid, err := strconv.Atoi(os.Getenv(name)); err == nil && uid > 0 {
-			return uid
-		}
+	if uid, err := strconv.Atoi(os.Getenv("PKEXEC_UID")); err == nil && uid > 0 {
+		return uid
 	}
-	return flagUID
+	if flagUID > 0 {
+		return flagUID
+	}
+	if uid, err := strconv.Atoi(os.Getenv("SUDO_UID")); err == nil && uid > 0 {
+		return uid
+	}
+	return 0
 }
 
 func selfDir() (string, error) {
@@ -189,17 +191,38 @@ func programDir() (string, error) {
 	return dir, nil
 }
 
-// rootOnly reports whether only root can change the file at path: the file
-// and every directory above it belong to root, and neither the group nor
-// others may write to them.
+// rootOnly reports whether only root can change the file at path: the file,
+// every directory above it, and any symlink target along the way belong to
+// root and are not group- or world-writable.
 func rootOnly(path string) bool {
+	return rootOnlyDepth(filepath.Clean(path), 8)
+}
+
+func rootOnlyDepth(path string, depth int) bool {
+	if depth < 0 {
+		return false
+	}
 	for {
 		info, err := os.Lstat(path)
-		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+		if err != nil {
 			return false
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != 0 || info.Mode().Perm()&0o022 != 0 {
+		if !ok || stat.Uid != 0 {
+			return false
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil {
+				return false
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(path), target)
+			}
+			if !rootOnlyDepth(filepath.Clean(target), depth-1) {
+				return false
+			}
+		} else if info.Mode().Perm()&0o022 != 0 {
 			return false
 		}
 		parent := filepath.Dir(path)
@@ -245,8 +268,8 @@ func uninstall() error {
 	if exec.Command("systemctl", "is-active", "--quiet", helperUnit).Run() == nil {
 		return fmt.Errorf("the service %s did not stop, so nothing was removed", helperUnit)
 	}
-	guardErr := helper.NewGuard().Release()
-	tunnelErr := helper.ClearTunnel()
+	var errs []error
+	errs = append(errs, helper.NewGuard().Release(), helper.ClearTunnel())
 	// The device is gone with the core; should it not be, its resolver goes.
 	if _, err := exec.LookPath("resolvectl"); err == nil {
 		_ = exec.Command("resolvectl", "revert", compile.LinuxDevice).Run()
@@ -254,20 +277,45 @@ func uninstall() error {
 	// The tunnel the stop above left for a next helper, with its server.
 	for _, path := range []string{unitPath, helper.LogPath(), helper.ResumeFile} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			errs = append(errs, err)
 		}
 	}
 	_ = systemctl("daemon-reload")
 	_ = systemctl("reset-failed", helperUnit)
 	for _, path := range []string{copyDir, runDir, helper.StateDir()} {
 		if err := os.RemoveAll(path); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 	}
-	if err := errors.Join(guardErr, tunnelErr); err != nil {
+	if err := errors.Join(errs...); err != nil {
 		return err
 	}
 	fmt.Println("the helper is removed")
+	return nil
+}
+
+func writeAtomicFile(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".new"
+	_ = os.Remove(tmp)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
 	return nil
 }
 
@@ -298,11 +346,17 @@ func stage(from, to string) (string, error) {
 		os.Remove(tmp)
 		return "", err
 	}
-	if err := dst.Close(); err != nil {
+	if err := dst.Chown(0, 0); err != nil {
+		dst.Close()
 		os.Remove(tmp)
 		return "", err
 	}
-	if err := os.Chown(tmp, 0, 0); err != nil {
+	if err := dst.Sync(); err != nil {
+		dst.Close()
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := dst.Close(); err != nil {
 		os.Remove(tmp)
 		return "", err
 	}

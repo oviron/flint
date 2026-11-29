@@ -122,7 +122,7 @@ func main() {
 	h.agent = &agent.Agent{
 		Model:         h.model,
 		App:           h.app,
-		OpenToken:     h.openToken,
+		Open:          h.openToken,
 		InstallHelper: h.installHelper,
 		RemoveHelper:  h.removeHelper,
 		SetLogin:      h.setLogin,
@@ -153,7 +153,6 @@ func main() {
 		h.connectAtStart()
 	}
 	h.startUpdater()
-	h.keepLogin()
 	go h.agent.Serve(listener)
 	h.model.Start()
 	t := startTray(h)
@@ -181,8 +180,14 @@ func startupToken() string {
 
 // language is the language of the session, if the app speaks it.
 func language() string {
-	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+	for _, name := range []string{"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"} {
 		if v := os.Getenv(name); v != "" {
+			if name == "LANGUAGE" {
+				v, _, _ = strings.Cut(v, ":")
+			}
+			if v == "" {
+				continue
+			}
 			if strings.HasPrefix(v, "ru") {
 				return "ru"
 			}
@@ -215,17 +220,25 @@ var errQuitting = errors.New("Flint is quitting")
 // window may come forward; the host's own token serves its first window.
 func (h *host) openToken(page, token string) error {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if h.closing {
+		h.mu.Unlock()
 		return errQuitting
 	}
 	if token == "" {
 		token, h.startup = h.startup, ""
 	}
-	if h.agent.ActivateToken(page, token) {
+	h.mu.Unlock()
+	if h.agent.Activate(page, token) {
+		h.mu.Lock()
 		// Newer than what waited for the window to connect.
 		h.later = nil
+		h.mu.Unlock()
 		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closing {
+		return errQuitting
 	}
 	// Started and not yet connected: it shows itself when it is, and is
 	// told then what was asked since.
@@ -270,13 +283,13 @@ func (h *host) openToken(page, token string) error {
 
 // hello tells a window that has just connected what was asked while it was
 // starting: another page, or a newer token to come forward with.
-// Under the lock, so that an open told to the window directly comes after.
 func (h *host) hello() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if later := h.later; later != nil {
-		h.later = nil
-		h.agent.ActivateToken(later.page, later.token)
+	later := h.later
+	h.later = nil
+	h.mu.Unlock()
+	if later != nil {
+		h.agent.Activate(later.page, later.token)
 	}
 }
 
@@ -328,6 +341,10 @@ func (h *host) removeHelper() error {
 func (h *host) elevated(verb string, failed error) error {
 	flintctl := filepath.Join(h.dir, "flintctl")
 	cmd := exec.Command("pkexec", flintctl, "helper", verb)
+	// Keep pkexec's own stderr in English so we can distinguish a missing
+	// authentication agent or a dismissed KDE prompt on non-English desktops;
+	// the polkit agent dialog runs in the session daemon's own locale.
+	cmd.Env = append(os.Environ(), "LC_MESSAGES=C")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()

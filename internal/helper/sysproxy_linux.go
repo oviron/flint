@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,9 +57,6 @@ type savedSetting struct {
 	Was     string `json:"was"`
 	Missing bool   `json:"missing,omitempty"` // the key was not set at all
 	Ours    string `json:"ours"`
-	// Prior is what Flint wrote before Ours, until Ours is known to be there:
-	// a change of the port that stopped half way is Flint's either way.
-	Prior string `json:"prior,omitempty"`
 }
 
 // desktopStore reads and writes the keys of one desktop.
@@ -66,6 +64,7 @@ type desktopStore interface {
 	read(key string) (value string, missing bool, err error)
 	write(key, value string, missing bool) error
 	// plan says what to write, in order, given what the keys held before.
+	// The last entry is the master switch enabling the proxy.
 	plan(port int, was map[string]savedSetting) []setting
 	// done tells running programs to read the setting again.
 	done() error
@@ -90,7 +89,8 @@ func (d *desktopProxy) store(desktop string) (desktopStore, error) {
 			read, err1 := d.look("kreadconfig" + version)
 			write, err2 := d.look("kwriteconfig" + version)
 			if err1 == nil && err2 == nil {
-				return kioslaverc{run: d.run, reader: read, writer: write, notify: version == "6"}, nil
+				_, dbusErr := d.look("dbus-send")
+				return kioslaverc{run: d.run, reader: read, writer: write, notify: version == "6", hasDBusSend: dbusErr == nil}, nil
 			}
 		}
 		return nil, errors.New("kreadconfig6 and kwriteconfig6 are not installed, so the proxy setting of KDE Plasma cannot be changed")
@@ -130,9 +130,13 @@ func (d *desktopProxy) load() (*savedProxy, error) {
 func (d *desktopProxy) Set(port int) error {
 	// What was there is saved once and before anything changes: a second Set,
 	// for another port, must not save our own setting as the thing to go back to.
+	desktop := d.desktop()
 	saved, err := d.load()
-	if err != nil {
-		saved = &savedProxy{Desktop: d.desktop()}
+	if err != nil || saved.Desktop != desktop {
+		if err == nil && saved.Desktop != desktop {
+			_ = os.Remove(d.saved)
+		}
+		saved = &savedProxy{Desktop: desktop}
 	}
 	store, err := d.store(saved.Desktop)
 	if err != nil {
@@ -147,8 +151,17 @@ func (d *desktopProxy) Set(port int) error {
 			}
 			saved.Settings[s.key] = savedSetting{Was: value, Missing: missing}
 		}
+		if err := d.keep(saved); err != nil {
+			return err
+		}
 	}
 	plan := store.plan(port, saved.Settings)
+	dirty := false
+	defer func() {
+		if dirty {
+			_ = d.keep(saved)
+		}
+	}()
 	for _, s := range plan {
 		entry, ok := saved.Settings[s.key]
 		if !ok {
@@ -160,38 +173,34 @@ func (d *desktopProxy) Set(port int) error {
 			if err != nil {
 				return err
 			}
-			if missing || (now != entry.Ours && (entry.Prior == "" || now != entry.Prior)) {
+			if missing || now != entry.Ours {
 				delete(saved.Settings, s.key)
+				dirty = true
 				continue
 			}
-		}
-		// The key is marked as ours before it is written: a crash in between
-		// must not leave it changed and forgotten.
-		if entry.Ours != "" && entry.Ours != s.value {
-			entry.Prior = entry.Ours
-		}
-		entry.Ours = s.value
-		saved.Settings[s.key] = entry
-		if err := d.keep(saved); err != nil {
-			return err
 		}
 		if err := store.write(s.key, s.value, false); err != nil {
 			return err
 		}
-		// A tool may say it wrote and not have: the setting is read back.
-		now, missing, err := store.read(s.key)
-		if err != nil {
-			return err
-		}
-		if missing || now != s.value {
-			return fmt.Errorf("the desktop did not take the proxy setting %s", s.key)
-		}
-		entry.Prior = ""
+		entry.Ours = s.value
 		saved.Settings[s.key] = entry
+		dirty = true
+	}
+	// Verify the master switch key actually took effect.
+	if sw := plan[len(plan)-1]; saved.Settings[sw.key].Ours == sw.value {
+		if now, missing, err := store.read(sw.key); err != nil {
+			return err
+		} else if missing || now != sw.value {
+			entry := saved.Settings[sw.key]
+			entry.Ours = ""
+			saved.Settings[sw.key] = entry
+			return fmt.Errorf("the desktop did not take the proxy setting %s", sw.key)
+		}
 	}
 	if err := d.keep(saved); err != nil {
 		return err
 	}
+	dirty = false
 	return store.done()
 }
 
@@ -235,16 +244,18 @@ func (d *desktopProxy) Clear() error {
 			failed = append(failed, err)
 			continue
 		}
-		if missing || (now != entry.Ours && (entry.Prior == "" || now != entry.Prior)) {
+		if missing || now != entry.Ours {
 			continue
 		}
 		if err := store.write(key, entry.Was, entry.Missing); err != nil {
 			failed = append(failed, err)
 			continue
 		}
-		// As in Set, a write is believed only when it reads back.
-		if now, missing, err := store.read(key); err != nil || missing != entry.Missing || (!missing && now != entry.Was) {
-			failed = append(failed, fmt.Errorf("the desktop did not take back the proxy setting %s", key))
+		// Verify the master switch restored before clearing the rest.
+		if i == len(plan)-1 {
+			if now, missing, err := store.read(key); err != nil || missing != entry.Missing || (!missing && now != entry.Was) {
+				failed = append(failed, fmt.Errorf("the desktop did not take back the proxy setting %s", key))
+			}
 		}
 	}
 	if err := store.done(); err != nil {
@@ -313,7 +324,11 @@ func parseStrv(text string) []string {
 	for _, item := range strings.Split(text, ",") {
 		item = strings.TrimSpace(item)
 		if len(item) >= 2 && (item[0] == '\'' || item[0] == '"') && item[len(item)-1] == item[0] {
+			quote := item[0]
 			item = item[1 : len(item)-1]
+			if quote == '\'' {
+				item = strings.ReplaceAll(item, `\'`, `'`)
+			}
 		}
 		if item != "" {
 			out = append(out, item)
@@ -334,20 +349,11 @@ func formatStrv(items []string) string {
 func withBypass(list []string) []string {
 	out := append([]string{}, list...)
 	for _, host := range proxyBypass {
-		if !contains(out, host) {
+		if !slices.Contains(out, host) {
 			out = append(out, host)
 		}
 	}
 	return out
-}
-
-func contains(list []string, item string) bool {
-	for _, x := range list {
-		if x == item {
-			return true
-		}
-	}
-	return false
 }
 
 // kioslaverc is the proxy setting of KDE Plasma, the group "Proxy Settings"
@@ -357,7 +363,8 @@ type kioslaverc struct {
 	reader, writer string
 	// notify: the tools of KDE Frameworks 6 can tell the programs that
 	// watch the file, as Plasma's own do.
-	notify bool
+	notify      bool
+	hasDBusSend bool
 }
 
 const (
@@ -423,6 +430,12 @@ func (k kioslaverc) plan(port int, was map[string]savedSetting) []setting {
 // done tells the programs of KDE to read the setting again, as the settings
 // page of Plasma does when it saves.
 func (k kioslaverc) done() error {
+	if !k.hasDBusSend {
+		if k.notify {
+			return nil
+		}
+		return errors.New("dbus-send is not installed")
+	}
 	_, _, err := k.run("dbus-send", "--session", "--type=signal", "/KIO/Scheduler", "org.kde.KIO.Scheduler.reparseSlaveConfiguration", "string:")
 	return err
 }
@@ -435,7 +448,11 @@ func runQuiet(name string, args ...string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
-		return out.String(), errOut.String(), fmt.Errorf("%s %s: %v: %s", filepath.Base(name), args[0], err, strings.TrimSpace(errOut.String()))
+		sub := ""
+		if len(args) > 0 {
+			sub = " " + args[0]
+		}
+		return out.String(), errOut.String(), fmt.Errorf("%s%s: %v: %s", filepath.Base(name), sub, err, strings.TrimSpace(errOut.String()))
 	}
 	return out.String(), errOut.String(), nil
 }

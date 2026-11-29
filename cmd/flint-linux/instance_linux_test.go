@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/oviron/flint/internal/agent"
 )
@@ -25,8 +28,11 @@ func TestClaim(t *testing.T) {
 	defer l.Close()
 	for path, want := range map[string]os.FileMode{filepath.Dir(socket): 0o700, socket: 0o600} {
 		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm() != want {
-			t.Fatalf("%s: %v %v, want %v", path, info.Mode().Perm(), err, want)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if info.Mode().Perm() != want {
+			t.Fatalf("%s: %v, want %v", path, info.Mode().Perm(), want)
 		}
 	}
 	first := lock
@@ -75,23 +81,35 @@ func TestClaim(t *testing.T) {
 	}
 
 	// A Flint that starts again as a new version takes the lock over.
-	fd, err := keepLock()
+	// Dup the fd so two *os.File objects never alias the same fd number
+	// (otherwise GC finalization of the first closes a reused fd later).
+	fdStr, err := keepLock()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(lockEnv, fd)
+	fdNum, err := strconv.Atoi(fdStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dupFD, err := unix.Dup(fdNum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(lockEnv, strconv.Itoa(dupFD))
 	l.Close()
-	if l, _, err = claim(); err != nil || lock != first && lock.Fd() != first.Fd() {
+	if l, _, err = claim(); err != nil || int(lock.Fd()) != dupFD {
 		t.Fatalf("the lock was not taken over: %v", err)
 	}
 	if os.Getenv(lockEnv) != "" {
 		t.Fatal("the descriptor is left for the children")
 	}
+	taken := lock
 
 	// The holder is killed: its socket stays, its lock goes.
 	l.(interface{ SetUnlinkOnClose(bool) }).SetUnlinkOnClose(false)
 	l.Close()
 	first.Close()
+	taken.Close()
 	l, _, err = claim()
 	if err != nil {
 		t.Fatalf("after the holder died: %v", err)

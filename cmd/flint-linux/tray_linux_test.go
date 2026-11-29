@@ -15,9 +15,8 @@ func TestAboutToShowOnlyForAMenuThatChanged(t *testing.T) {
 	}
 	server := item(1, "Server")
 	server.kids = []*node{item(2, "Amsterdam"), item(3, "Berlin")}
-	server.menu = menuOf(server.kids)
-	root := &node{ID: 0, kids: []*node{server, item(4, "Quit")}}
-	root.menu = menuOf(root.kids)
+	server.menu = "2:Amsterdam;3:Berlin;"
+	root := &node{ID: 0, kids: []*node{server, item(4, "Quit")}, menu: "1:Server;4:Quit;"}
 	tr := &tray{root: root}
 	m := &dbusmenu{tr}
 	shows := func(panel dbus.Sender, id int32) bool {
@@ -52,7 +51,7 @@ func TestAboutToShowOnlyForAMenuThatChanged(t *testing.T) {
 	// The submenu changes: every panel reads it again, and only it.
 	tr.mu.Lock()
 	server.kids[1].Props["enabled"] = dbus.MakeVariant(false)
-	server.menu = menuOf(server.kids)
+	server.menu = "2:Amsterdam;3:Berlin:off;"
 	tr.mu.Unlock()
 	if !shows("gnome", 1) || !shows("plasma", 1) || shows("gnome", 0) {
 		t.Fatal("a changed submenu is not read again")

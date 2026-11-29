@@ -114,7 +114,7 @@ func TestLaterActivation(t *testing.T) {
 	m := model.New("en")
 	m.Call = func(bridge.Request) bridge.Reply { return bridge.Reply{} }
 	h := &host{model: m}
-	h.agent = &agent.Agent{Model: m, App: func() agent.App { return agent.App{} }, OpenToken: h.openToken, Hello: h.hello}
+	h.agent = &agent.Agent{Model: m, App: func() agent.App { return agent.App{} }, Open: h.openToken, Hello: h.hello}
 	socket := filepath.Join(t.TempDir(), "app.sock")
 	l, err := net.Listen("unix", socket)
 	if err != nil {

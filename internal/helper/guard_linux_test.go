@@ -39,6 +39,11 @@ func TestTheNftRulesOfAFullGuard(t *testing.T) {
 	if strings.Contains(loose, `oifname "flint"`) || strings.Contains(loose, "ip daddr") || strings.Contains(loose, guardLabel) || !strings.Contains(loose, "meta nfproto ipv6 reject") {
 		t.Errorf("got:\n%s", loose)
 	}
+	// Overlapping connected networks are pruned so nftables does not reject the set.
+	overlap := nftRules("flint", CoreGID, true, []string{"100.64.0.0/10", "100.64.1.0/24", "10.1.2.0/24"})
+	if !strings.Contains(overlap, "100.64.0.0/10") || strings.Contains(overlap, "100.64.1.0/24") || strings.Contains(overlap, "10.1.2.0/24") {
+		t.Errorf("overlapping prefixes were not pruned:\n%s", overlap)
+	}
 }
 
 // nft -c checks the rules against the kernel without loading them; it needs

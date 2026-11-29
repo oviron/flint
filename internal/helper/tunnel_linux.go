@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -20,8 +21,12 @@ import (
 // stay and would send traffic to a table that is empty. Only rules of the
 // shapes the core makes, at the priorities it was told to use, are touched.
 func ClearTunnel() error {
+	families := []string{"-4"}
+	if _, err := os.Stat("/proc/sys/net/ipv6"); err == nil {
+		families = append(families, "-6")
+	}
 	var failed []error
-	for _, family := range []string{"-4", "-6"} {
+	for _, family := range families {
 		out, err := ip("", family, "-j", "rule", "show")
 		if err != nil {
 			failed = append(failed, err)
@@ -50,26 +55,25 @@ func ClearTunnel() error {
 // or sends all but names to the main table.
 func ourRules(listing string) []int {
 	var rules []struct {
-		Priority int    `json:"priority"`
-		Table    string `json:"table"`
-		Iif      string `json:"iif"`
-		Goto     *int   `json:"goto"`
-		Dport    int    `json:"dport"`
-		Suppress *int   `json:"suppress_prefixlen"`
+		Priority int             `json:"priority"`
+		Table    string          `json:"table"`
+		Iif      string          `json:"iif"`
+		Goto     *int            `json:"goto"`
+		Dport    int             `json:"dport"`
+		Suppress *int            `json:"suppress_prefixlen"`
+		Nop      json.RawMessage `json:"nop"`
 	}
-	// "nop" comes as a key with no value.
-	var keys []map[string]json.RawMessage
-	if json.Unmarshal([]byte(listing), &rules) != nil || json.Unmarshal([]byte(listing), &keys) != nil {
+	if json.Unmarshal([]byte(listing), &rules) != nil {
 		return nil
 	}
 	first, last := compile.LinuxRuleIndex, compile.LinuxRuleIndex+10
 	var out []int
 	foreign := map[int]bool{}
-	for i, rule := range rules {
+	for _, rule := range rules {
 		if rule.Priority < first || rule.Priority > last {
 			continue
 		}
-		_, nop := keys[i]["nop"]
+		nop := len(rule.Nop) > 0
 		jump := rule.Goto != nil && *rule.Goto >= first && *rule.Goto <= last
 		names := rule.Table == "main" && rule.Suppress != nil && *rule.Suppress == 0 && rule.Dport == 53
 		if rule.Table == strconv.Itoa(compile.LinuxRouteTable) || rule.Iif == compile.LinuxDevice || jump || nop || names {
@@ -88,9 +92,13 @@ func ourRules(listing string) []int {
 }
 
 func ip(stdin string, args ...string) (string, error) {
+	path, err := lookSbin("ip")
+	if err != nil {
+		return "", err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ip", args...)
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut

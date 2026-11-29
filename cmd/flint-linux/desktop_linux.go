@@ -24,10 +24,19 @@ func autostartPath() (string, error) {
 	return filepath.Join(base, "autostart", appID+".desktop"), nil
 }
 
-// startCommand is the Exec line that starts this copy in the panel.
-func startCommand() string {
+// programPath returns this copy's path captured at startup, avoiding
+// "/proc/self/exe ... (deleted)" if the binary was replaced during an upgrade.
+func (h *host) programPath() string {
+	if h.exe != "" {
+		return h.exe
+	}
 	exe, _ := os.Executable()
-	return quoteExec(exe) + " --background"
+	return exe
+}
+
+// startCommand is the Exec line that starts this copy in the panel.
+func (h *host) startCommand() string {
+	return quoteExec(h.programPath()) + " --background"
 }
 
 // quoteExec quotes a program path for the Exec key of a desktop entry: the
@@ -62,11 +71,12 @@ func (h *host) login() bool {
 		return false
 	}
 	ours := false
+	want := h.startCommand()
 	for _, line := range strings.Split(string(data), "\n") {
 		key, value, _ := strings.Cut(line, "=")
 		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
 		switch {
-		case key == "Exec" && value == startCommand():
+		case key == "Exec" && value == want:
 			ours = true
 		case key == "Hidden" && value == "true", key == "X-GNOME-Autostart-enabled" && value == "false":
 			return false
@@ -94,49 +104,13 @@ func (h *host) setLogin(on bool) error {
 		"Name=Flint\n" +
 		// Once the package is removed, the entry is passed over rather than
 		// failing at every sign-in.
-		tryExec() +
-		"Exec=" + startCommand() + "\n" +
+		"TryExec=" + strings.ReplaceAll(h.programPath(), `\`, `\\`) + "\n" +
+		"Exec=" + h.startCommand() + "\n" +
 		"Icon=" + appID + "\n" +
 		"Terminal=false\n" +
 		"NoDisplay=true\n" +
 		"X-GNOME-Autostart-enabled=true\n"
 	return os.WriteFile(path, []byte(entry), 0o644)
-}
-
-// keepLogin adds the program to try to an entry that starts this copy and
-// was written before entries named it: such an entry outlives the package.
-// The rest of the entry stays as the person may have changed it.
-func (h *host) keepLogin() {
-	path, err := autostartPath()
-	if err != nil || !h.login() {
-		return
-	}
-	// A link is someone's own arrangement, such as dotfiles: it stays a link.
-	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
-		return
-	}
-	data, err := os.ReadFile(path)
-	if err != nil || strings.Contains(string(data), "\nTryExec=") {
-		return
-	}
-	group := "[Desktop Entry]\n"
-	at := strings.Index(string(data), group)
-	if at < 0 {
-		return
-	}
-	at += len(group)
-	entry := string(data[:at]) + tryExec() + string(data[at:])
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, []byte(entry), 0o644) == nil {
-		_ = os.Rename(tmp, path)
-	}
-}
-
-// tryExec is the line that has the desktop pass over the entry once the
-// program is gone: the desktops skip an entry whose TryExec is not there.
-func tryExec() string {
-	exe, _ := os.Executable()
-	return "TryExec=" + strings.ReplaceAll(exe, `\`, `\\`) + "\n"
 }
 
 // startUpdater looks for new releases. Packages are installed by the

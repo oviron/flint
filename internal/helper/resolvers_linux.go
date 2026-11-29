@@ -32,9 +32,12 @@ func linuxResolvers(resolvConf, resolvedConf string) []string {
 		return all, outside
 	}
 	all, outside := read(resolvConf)
-	if len(outside) < len(all) {
-		if _, upstream := read(resolvedConf); len(upstream) > 0 {
-			return upstream
+	for _, server := range all {
+		if server == "127.0.0.53" || server == "127.0.0.54" {
+			if _, upstream := read(resolvedConf); len(upstream) > 0 {
+				return upstream
+			}
+			break
 		}
 	}
 	return outside

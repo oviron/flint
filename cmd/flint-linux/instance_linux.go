@@ -50,6 +50,12 @@ func takenLock(path string) *os.File {
 	if s == "" || err != nil || fd < 3 {
 		return nil
 	}
+	// Verify the inherited descriptor is actually the lock file before
+	// taking ownership of it: an unrelated inherited fd is ignored.
+	var fst, pst unix.Stat_t
+	if unix.Fstat(fd, &fst) != nil || unix.Stat(path, &pst) != nil || fst.Dev != pst.Dev || fst.Ino != pst.Ino {
+		return nil
+	}
 	f := os.NewFile(uintptr(fd), path)
 	// Still locked by this process, it locks again at once; anything else
 	// is not the lock.
@@ -110,10 +116,10 @@ func claim() (net.Listener, string, error) {
 			return nil, "", err
 		}
 	}
-	lock = f
 	// A socket left by a Flint that was killed is gone with it: only the
 	// holder of the lock removes it.
 	if err := os.Remove(socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		f.Close()
 		return nil, "", err
 	}
 	// Readable and writable by this person alone from the moment it exists.
@@ -121,8 +127,10 @@ func claim() (net.Listener, string, error) {
 	l, err := net.Listen("unix", socket)
 	unix.Umask(old)
 	if err != nil {
+		f.Close()
 		return nil, "", err
 	}
+	lock = f
 	return l, socket, nil
 }
 
@@ -136,9 +144,13 @@ func passOn(socket, dir string, m agent.Message) error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", errNotListening, err)
 	}
-	// A copy from another folder keeps other data: it is not brought up in
-	// this one's place.
-	if other := peerDir(conn); other != "" && other != dir {
+	// Verify the peer belongs to this user and folder before handing over an action.
+	other, ok := peerDir(conn)
+	if !ok {
+		conn.Close()
+		return say.New("another program holds the address Flint listens on")
+	}
+	if other != "" && other != dir {
 		conn.Close()
 		return say.Errorf("Flint is already running from %s; quit it first", other)
 	}
@@ -150,24 +162,24 @@ func passOn(socket, dir string, m agent.Message) error {
 	return nil
 }
 
-// peerDir is the folder of the program at the other end of a socket; "" when
-// that cannot be told.
-func peerDir(conn net.Conn) string {
+// peerDir verifies the peer belongs to this user and returns the folder of
+// the program at the other end of a socket ("" if unreadable).
+func peerDir(conn net.Conn) (string, bool) {
 	raw, err := conn.(*net.UnixConn).SyscallConn()
 	if err != nil {
-		return ""
+		return "", false
 	}
 	var cred *unix.Ucred
-	raw.Control(func(fd uintptr) {
-		cred, err = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
-	})
-	if err != nil || cred == nil {
-		return ""
+	var ctlErr error
+	if err := raw.Control(func(fd uintptr) {
+		cred, ctlErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	}); err != nil || ctlErr != nil || cred == nil || int(cred.Uid) != os.Getuid() {
+		return "", false
 	}
 	exe, err := os.Readlink("/proc/" + strconv.Itoa(int(cred.Pid)) + "/exe")
 	if err != nil {
-		return ""
+		return "", true
 	}
 	// A package update replaces the program under a running Flint.
-	return filepath.Dir(strings.TrimSuffix(exe, " (deleted)"))
+	return filepath.Dir(strings.TrimSuffix(exe, " (deleted)")), true
 }

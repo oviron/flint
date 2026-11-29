@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -103,7 +104,7 @@ func TestTheProxyOfGNOMEIsSetAndPutBack(t *testing.T) {
 		t.Fatalf("not set: %v", keys)
 	}
 	hosts := parseStrv(keys[gnomeProxy+" ignore-hosts"])
-	if !contains(hosts, "corp.example") || !contains(hosts, "192.168.0.0/16") {
+	if !slices.Contains(hosts, "corp.example") || !slices.Contains(hosts, "192.168.0.0/16") {
 		t.Fatalf("the exceptions are %q", hosts)
 	}
 	if info, err := os.Stat(proxy.saved); err != nil || info.Mode().Perm() != 0o600 {
@@ -300,5 +301,36 @@ func TestReadingGSettingsLists(t *testing.T) {
 	}
 	if got := formatStrv([]string{"a", "*.local"}); got != "['a', '*.local']" {
 		t.Fatalf("got %q", got)
+	}
+	if got := parseStrv(formatStrv([]string{"a'b", "c"})); !reflect.DeepEqual(got, []string{"a'b", "c"}) {
+		t.Fatalf("round-trip quotes: %q", got)
+	}
+}
+
+func TestStaleDesktopFileDoesNotBlockNewDesktop(t *testing.T) {
+	gnomeKeys := map[string]string{gnomeProxy + " mode": "'none'"}
+	gnome, _ := newFake(t, "GNOME", gnomeKeys)
+	if err := gnome.Set(7890); err != nil {
+		t.Fatal(err)
+	}
+	// User switches desktop to KDE without Clear running first.
+	kdeKeys := map[string]string{}
+	kde, _ := newFake(t, "KDE", kdeKeys)
+	kde.saved = gnome.saved
+	// Missing dbus-send on Plasma 6 still succeeds because kwriteconfig6 passes --notify.
+	kde.look = func(name string) (string, error) {
+		if name == "dbus-send" {
+			return "", errors.New("not found")
+		}
+		return "/bin/" + name, nil
+	}
+	if err := kde.Set(7891); err != nil {
+		t.Fatalf("KDE Set after GNOME crash: %v", err)
+	}
+	if kdeKeys["ProxyType"] != "1" || kdeKeys["httpProxy"] != "http://127.0.0.1 7891" {
+		t.Fatalf("KDE keys: %v", kdeKeys)
+	}
+	if err := kde.Clear(); err != nil {
+		t.Fatalf("KDE Clear without dbus-send: %v", err)
 	}
 }

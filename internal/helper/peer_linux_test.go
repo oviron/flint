@@ -34,20 +34,27 @@ func TestOnlyTheServedUserGetsIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		select {
-		case passed := <-got:
-			if passed != c.pass {
-				t.Errorf("%s: let in: %v", name, passed)
+		if c.pass {
+			select {
+			case passed := <-got:
+				if !passed {
+					t.Errorf("%s: not let in", name)
+				}
+			case <-time.After(time.Second):
+				t.Errorf("%s: timed out", name)
 			}
-		case <-time.After(500 * time.Millisecond):
-			// A refused connection is closed and Accept waits for the next one.
-			if c.pass {
-				t.Errorf("%s: not let in", name)
-			}
+		} else {
 			buf := make([]byte, 1)
 			_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 			if _, err := conn.Read(buf); err == nil {
 				t.Errorf("%s: the refused connection stays open", name)
+			}
+			select {
+			case passed := <-got:
+				if passed {
+					t.Errorf("%s: let in", name)
+				}
+			default:
 			}
 		}
 		conn.Close()

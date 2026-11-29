@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -24,8 +26,21 @@ type nftGuard struct{}
 
 var errNoNft = errors.New("nftables is not installed (there is no nft command), so the firewall rules cannot be set")
 
+func lookSbin(name string) (string, error) {
+	if path, err := exec.LookPath(name); err == nil {
+		return path, nil
+	}
+	for _, dir := range []string{"/usr/sbin", "/sbin"} {
+		path := dir + "/" + name
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			return path, nil
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
 func nft(stdin string, args ...string) (string, error) {
-	path, err := exec.LookPath("nft")
+	path, err := lookSbin("nft")
 	if err != nil {
 		return "", errNoNft
 	}
@@ -66,7 +81,7 @@ func nftRules(tun string, coreGID int, full bool, connected []string) string {
 		// Names are resolved inside the tunnel or by the core, never by the
 		// resolver of the local network: a name is a leak too.
 		line("\t\tmeta l4proto { tcp, udp } th dport { 53, 853 } reject")
-		line("\t\tip daddr { %s } accept", strings.Join(append(append([]string{}, localV4...), connected...), ", "))
+		line("\t\tip daddr { %s } accept", strings.Join(disjointPrefixes(localV4, connected), ", "))
 	}
 	line("\t\tip6 daddr { %s } accept", strings.Join(localV6, ", "))
 	if full {
@@ -77,6 +92,43 @@ func nftRules(tun string, coreGID int, full bool, connected []string) string {
 	line("\t}")
 	line("}")
 	return b.String()
+}
+
+// disjointPrefixes drops any prefix covered by another in the combined lists:
+// nftables anonymous interval sets reject overlapping CIDRs.
+func disjointPrefixes(lists ...[]string) []string {
+	var parsed []netip.Prefix
+	for _, list := range lists {
+		for _, s := range list {
+			if p, err := netip.ParsePrefix(s); err == nil {
+				parsed = append(parsed, p.Masked())
+			}
+		}
+	}
+	var out []string
+	for i, a := range parsed {
+		covered := false
+		for j, b := range parsed {
+			if i == j {
+				continue
+			}
+			if b == a {
+				if j < i {
+					covered = true
+					break
+				}
+				continue
+			}
+			if b.Bits() < a.Bits() && b.Contains(a.Addr()) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			out = append(out, a.String())
+		}
+	}
+	return out
 }
 
 func (nftGuard) Engage(tun string, coreGID int, full bool) error {

@@ -14,8 +14,11 @@ func TestTheServedUserIsWhoAsked(t *testing.T) {
 		t.Fatalf("with neither pkexec nor sudo: %d", got)
 	}
 	t.Setenv("SUDO_UID", "1002")
-	if got := servedUser(1001); got != 1002 {
-		t.Fatalf("through sudo: %d", got)
+	if got := servedUser(0); got != 1002 {
+		t.Fatalf("through sudo without flag: %d", got)
+	}
+	if got := servedUser(1001); got != 1001 {
+		t.Fatalf("through sudo with explicit -uid: %d", got)
 	}
 	t.Setenv("PKEXEC_UID", "1003")
 	if got := servedUser(1001); got != 1003 {

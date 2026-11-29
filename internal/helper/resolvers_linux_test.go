@@ -28,7 +28,7 @@ func TestTheResolversOfTheNetworkAreTheRealOnes(t *testing.T) {
 		"resolved":            {stub, uplink, []string{"192.168.1.1", "2001:db8::53"}},
 		"resolved, no file":   {stub, filepath.Join(dir, "none"), nil},
 		"plain":               {plain, uplink, []string{"192.168.1.1", "1.1.1.1"}},
-		"another local cache": {cache, filepath.Join(dir, "none"), nil},
+		"another local cache": {cache, uplink, nil},
 	} {
 		if got := linuxResolvers(c.resolv, c.resolved); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)

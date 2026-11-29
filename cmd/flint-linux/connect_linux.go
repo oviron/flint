@@ -81,7 +81,7 @@ func (h *host) keepConnecting(t tries, keep func(model.Snapshot) bool, gaveUp fu
 			}
 			mu.Unlock()
 			if on {
-				h.model.Toggle()
+				h.model.TurnOn()
 				return
 			}
 			check()
