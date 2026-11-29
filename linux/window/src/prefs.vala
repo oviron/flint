@@ -6,6 +6,8 @@ public class Flint.Prefs : Object {
     public bool maximized;
     public string server_tab = "";
     public string server_order = "added";
+    /// Captain Flint's icon in place of the app's own.
+    public bool pirate_icon;
 
     string path;
 
@@ -30,6 +32,7 @@ public class Flint.Prefs : Object {
             if (order == "added" || order == "name" || order == "latency") {
                 server_order = order;
             }
+            pirate_icon = J.flag (o, "pirateIcon");
         } catch (Error e) {
         }
     }
@@ -42,6 +45,7 @@ public class Flint.Prefs : Object {
         b.set_member_name ("maximized").add_boolean_value (maximized);
         b.set_member_name ("serverTab").add_string_value (server_tab);
         b.set_member_name ("serverOrder").add_string_value (server_order);
+        b.set_member_name ("pirateIcon").add_boolean_value (pirate_icon);
         b.end_object ();
         try {
             DirUtils.create_with_parents (Path.get_dirname (path), 0700);
