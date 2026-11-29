@@ -110,15 +110,15 @@ Ubuntu 22.04 and Debian 12 are not supported: the Linux window needs GTK 4.14 an
 <details>
 <summary><b>Installing on Linux</b></summary>
 
-The package is called `flint-desktop`. Install the file you downloaded with your package manager, which also pulls in what Flint needs (GTK 4, libadwaita, nftables, polkit):
+The package is called `flint-desktop`. Check the file you downloaded (see the next section), then install it with your package manager, which also pulls in what Flint needs (GTK 4, libadwaita, nftables, polkit). Put in the name of your file:
 
 ```sh
-sudo apt install ./Flint-<version>-linux-x64.deb          # Debian, Ubuntu
-sudo dnf install ./Flint-<version>-linux-x64.rpm          # Fedora
-sudo pacman -U ./Flint-<version>-linux-x64.pkg.tar.zst    # Arch
+sudo apt install ./Flint-X.Y.Z-linux-x64.deb          # Debian, Ubuntu
+sudo dnf install ./Flint-X.Y.Z-linux-x64.rpm          # Fedora
+sudo pacman -U ./Flint-X.Y.Z-linux-x64.pkg.tar.zst    # Arch
 ```
 
-Start Flint from the applications menu or with `flint`; `flintctl` is installed too. To remove it:
+Start Flint from the applications menu or with `flint`; `flintctl` is installed too. To remove it, first quit Flint (**Quit Flint** in the tray menu or the window's main menu), so that it disconnects and puts the system proxy back, then:
 
 ```sh
 sudo apt remove flint-desktop     # Debian, Ubuntu
@@ -126,12 +126,12 @@ sudo dnf remove flint-desktop     # Fedora
 sudo pacman -R flint-desktop      # Arch
 ```
 
-Removing the package also removes the TUN helper, if you installed it.
+Removing the package also removes the TUN helper it installed. A helper installed from a build of your own stays; remove it with `sudo flintctl helper uninstall` from that build.
 
 - **Tray icon:** Flint shows its icon through StatusNotifierItem, which KDE Plasma, Xfce and Cinnamon display, and GNOME only with the AppIndicator extension. Without the icon Flint still runs: opening Flint from the applications menu brings up its window, and the window's main menu has **Disconnect** and **Quit Flint**.
 - **TUN:** the first time you pick TUN, Flint asks for an administrator password to install its helper: a systemd service that runs the tunnel.
 - **System Proxy:** works in GNOME and KDE Plasma, and in desktops that use GNOME's proxy settings (Cinnamon, Budgie). Elsewhere, use Port Only and point programs at `127.0.0.1:7890`.
-- **Leak protection:** the TUN guard covers the computer's own traffic, not what the computer forwards for containers and virtual machines.
+- **Leak protection:** the TUN guard covers the computer's own traffic, not what the computer forwards for containers and virtual machines. As on the other systems, the local network stays reachable outside the tunnel.
 - **Not on Linux:** the global connect shortcut.
 
 </details>
@@ -144,7 +144,11 @@ Removing the package also removes the TUN helper, if you installed it.
   xattr -dr com.apple.quarantine /Applications/Flint.app
   ```
 - **Windows:** SmartScreen may warn on first run because the binaries are not Authenticode-signed yet. Click **More info → Run anyway**.
-- **Linux:** the packages carry no package signature, and Flint has no package repository yet. Check the file you downloaded against `SHA256SUMS` and its attestation, as shown under [Updates & Verification](#updates--verification).
+- **Linux:** the packages carry no package signature, and Flint has no package repository yet. Before installing, check the file against `SHA256SUMS` and its attestation (see [Updates & Verification](#updates--verification)):
+  ```sh
+  sha256sum -c SHA256SUMS --ignore-missing
+  gh attestation verify Flint-X.Y.Z-linux-x64.deb -R oviron/flint
+  ```
 
 </details>
 
@@ -161,7 +165,7 @@ Removing the package also removes the TUN helper, if you installed it.
   # Windows (PowerShell as Administrator, from the app folder)
   .\flintctl.exe helper uninstall
   ```
-  On Linux, removing the package removes the helper; `sudo flintctl helper uninstall` removes it while keeping the app.
+  On Linux, removing the package removes the helper it installed; `sudo flintctl helper uninstall` removes the helper and keeps the app.
 
 </details>
 
@@ -220,7 +224,7 @@ linux/build.sh             # or make linux: everything into dist/linux/flint
 linux/build.sh --package   # also the deb, the rpm and, on x86_64, the Arch package; needs nfpm
 ```
 
-The build is for the machine it runs on (x86_64 or aarch64): the window cannot be cross-compiled.
+The script builds for the machine it runs on (x86_64 or aarch64); it does not cross-compile the window.
 
 See [AGENTS.md](AGENTS.md) for repository layout, architecture invariants, and CI checks.
 

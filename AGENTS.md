@@ -144,24 +144,29 @@ linux/build.sh    # make linux; the five programs into dist/linux/flint
                   # --skip-go, --skip-window; --package needs nfpm
 ```
 
-It builds for the machine it runs on; the window cannot be cross-compiled.
+It builds for the machine it runs on, with no cross-compiling of the window.
 `dist/linux/flint/flint` starts the window beside it; look at a window change
-in the running app. A Vala warning fails CI. To keep your own state, point
-`HOME` and `XDG_CONFIG_HOME` at a scratch directory (`FLINT_HOME` also works,
-but titles the window as a test). Without a desktop, the window runs under
+in the running app. A Vala warning fails CI. To keep a test run apart from
+your own Flint, point `HOME`, `XDG_CONFIG_HOME` and `XDG_RUNTIME_DIR` (the
+lock and the agent's socket) at scratch directories; `FLINT_HOME` also moves
+the state, but titles the window as a test. Without a desktop, run the host
+under `dbus-run-session` and
 `weston --backend=headless --renderer=pixman --shell=kiosk-shell.so --debug`
-with `GDK_BACKEND=wayland`, `weston-screenshooter` takes the picture, and its
-actions are reachable over D-Bus (`org.gtk.Actions` of `io.github.oviron.flint`
-at `/io/github/oviron/flint/window/1`). `TestNftAcceptsTheRules` loads the guard
-into `nft -c` and runs only as root; CI skips it.
+with `GDK_BACKEND=wayland`; `weston-screenshooter` takes the picture, and the
+window's actions are reachable on that bus (`org.gtk.Actions` of
+`io.github.oviron.flint` at `/io/github/oviron/flint/window/1`).
+`TestNftAcceptsTheRules` checks the guard with `nft -c` and runs only as root
+with `nft` installed; CI skips it.
 
 CI (`.github/workflows/ci.yml`) runs on `main`, `linux` and pull requests into
 them, but not for changes to the READMEs, `LICENSE` or `docs/` alone. It runs
 gitleaks; the Go checks on Linux (with `-race`), macOS and Windows; govulncheck
 for every build; and builds the three apps. The Linux job also runs
 shellcheck on the scripts, builds the packages, validates the desktop file
-and the metainfo, runs lintian on the deb, and installs, runs and removes
-each package in a clean Ubuntu, Fedora and Arch container.
+and the metainfo, runs lintian on the deb, and installs each x64 package in a
+clean Ubuntu, Fedora and Arch container, runs `flintctl version` and
+`flint-window --help`, checks the files and removes it. Nothing there starts
+the host, the window or the helper service.
 
 A `v*` tag runs `release.yml`: the version comes from the tag, the notes from
 the tag's section in `CHANGELOG.md` (rename `[Unreleased]` to the version

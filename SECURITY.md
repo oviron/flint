@@ -28,9 +28,9 @@ know is refused.
 On Linux the app installs and removes the helper through `pkexec`, which
 asks for an administrator's password every time. The polkit action the
 package ships applies only to `/usr/lib/flint/flintctl helper` and grants no
-more than `pkexec` or `sudo` would. Root runs only programs a user cannot
-replace: those of the package in `/usr/lib/flint`, or copies of a build kept
-elsewhere, made into a directory of root's.
+more than `pkexec` or `sudo` would. The service runs only programs a user
+cannot replace: those of the package in `/usr/lib/flint`, or, for a build kept
+elsewhere, copies made into a directory of root's at install time.
 
 Settings, System helper, removes the helper through the system's prompt; so
 does `flintctl helper uninstall`, run with `sudo` on macOS and Linux or as
@@ -38,9 +38,11 @@ administrator on Windows. On Linux, removing the package removes the helper
 it installed.
 
 The TUN guard (pf on macOS, WFP on Windows, an nftables table on Linux) keeps
-the computer's own traffic from leaving outside the tunnel. On Linux it does
-not cover traffic the computer forwards for containers or virtual machines,
-and it does not override another firewall that drops what the tunnel needs.
+the computer's own traffic from leaving outside the tunnel. The local network
+stays reachable outside it: loopback, private and link-local addresses and
+the networks the computer is connected to. On Linux it does not cover traffic
+the computer forwards for containers or virtual machines, and it does not
+override another firewall that drops what the tunnel needs.
 
 ## Builds
 
