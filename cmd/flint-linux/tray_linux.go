@@ -54,7 +54,18 @@ type tray struct {
 	actions  map[int32]func()
 	// ids are the IDs given so far, by what the item does.
 	ids map[string]int32
+	// token is the one the panel gave last to bring a window forward with,
+	// until it is used or old.
+	token     string
+	tokenTime time.Time
+	// served is what each panel was last sent of each menu: what its items
+	// read, by the ID of the menu, by the panel's name on the bus.
+	served map[dbus.Sender]map[int32]string
 }
+
+// maxPanels is how many panels' names are kept: one desktop shows one, and a
+// panel that restarts comes back under a new name.
+const maxPanels = 8
 
 // pixmap is one size of an icon: ARGB32, in network byte order.
 type pixmap struct {
@@ -75,13 +86,17 @@ type node struct {
 	Props    map[string]dbus.Variant
 	Children []dbus.Variant
 	kids     []*node
+	// menu is what the items under it read, to tell a panel whether the
+	// menu it read is still the one.
+	menu string
 }
 
 // startTray puts the icon in the panel, if there is a session bus; without
 // one the returned tray does nothing.
 func startTray(h *host) *tray {
 	t := &tray{host: h, actions: map[int32]func(){}}
-	conn, err := dbus.SessionBus()
+	// A connection of its own, to see each call as it comes, in order.
+	conn, err := dbus.ConnectSessionBus(dbus.WithIncomingInterceptor(t.intercept))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "flint: no session bus, so no icon:", err)
 		return t
@@ -287,7 +302,7 @@ func (t *tray) iconLocked() ([]pixmap, tooltip) {
 // server.
 func (t *tray) rebuild() (uint32, bool) {
 	h := t.host
-	items := traymenu.Items(traymenu.Host{Model: h.model, Agent: h.agent, Lang: h.lang, Open: h.open, Update: h.updateNow, Quit: h.quit})
+	items := traymenu.Items(traymenu.Host{Model: h.model, Agent: h.agent, Lang: h.lang, Open: t.open, Update: h.updateNow, Quit: h.quit})
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.ids == nil {
@@ -343,6 +358,7 @@ func (t *tray) rebuild() (uint32, bool) {
 			if item.Sub != nil {
 				n.Props["children-display"] = dbus.MakeVariant("submenu")
 				n.kids = build(name, item.Sub)
+				n.menu = menuOf(n.kids)
 			}
 			key.WriteString("]")
 			nodes = append(nodes, n)
@@ -351,6 +367,7 @@ func (t *tray) rebuild() (uint32, bool) {
 	}
 	root := &node{ID: 0, Props: map[string]dbus.Variant{"children-display": dbus.MakeVariant("submenu")}}
 	root.kids = build("", items)
+	root.menu = menuOf(root.kids)
 	// The actions are new closures each time; they replace the old ones
 	// even when the menu reads the same. A click on an item gone does nothing.
 	t.actions = actions
@@ -360,6 +377,16 @@ func (t *tray) rebuild() (uint32, bool) {
 	t.root, t.menuKey = root, key.String()
 	t.revision++
 	return t.revision, true
+}
+
+// menuOf says what the items of a menu read: their IDs and properties.
+func menuOf(kids []*node) string {
+	var b strings.Builder
+	for _, k := range kids {
+		// fmt prints a map by its sorted keys.
+		fmt.Fprintf(&b, "%d%v;", k.ID, k.Props)
+	}
+	return b.String()
 }
 
 // find is the node with an ID and the depth asked of it; held under t.mu.
@@ -394,14 +421,57 @@ func layout(n *node, depth int32) node {
 	return out
 }
 
+// tokenLife is how long a token the panel gave waits for the click it came
+// with.
+const tokenLife = 10 * time.Second
+
+// intercept sees every message from the bus as it comes, before any call is
+// answered. Calls are answered each on its own, in any order, and Plasma
+// gives the token just before the click, without waiting for the answer:
+// taken here, the token is in before the click is.
+func (t *tray) intercept(msg *dbus.Message) {
+	if msg.Type != dbus.TypeMethodCall || len(msg.Body) != 1 {
+		return
+	}
+	member, _ := msg.Headers[dbus.FieldMember].Value().(string)
+	iface, _ := msg.Headers[dbus.FieldInterface].Value().(string)
+	token, _ := msg.Body[0].(string)
+	if member == "ProvideXdgActivationToken" && iface == itemIface && token != "" {
+		t.mu.Lock()
+		t.token, t.tokenTime = token, time.Now()
+		t.mu.Unlock()
+	}
+}
+
+// takeToken is the token the panel gave for the click being answered, if it
+// gave one; it is good once.
+func (t *tray) takeToken() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	token := t.token
+	t.token = ""
+	if time.Since(t.tokenTime) > tokenLife {
+		return ""
+	}
+	return token
+}
+
+// open shows the window from a click in the panel, with the token the panel
+// gave for it: Wayland raises a window over others only with one.
+func (t *tray) open(page string) { t.host.openToken(page, t.takeToken()) }
+
 // sni answers the panel: org.kde.StatusNotifierItem.
 type sni struct{ t *tray }
 
 // Activate is a click on the icon: it opens the window.
 func (s *sni) Activate(x, y int32) *dbus.Error {
-	go s.t.host.open("")
+	go s.t.open("")
 	return nil
 }
+
+// ProvideXdgActivationToken comes before a click, from a panel that has a
+// token for it (Plasma): intercept keeps it.
+func (s *sni) ProvideXdgActivationToken(token string) *dbus.Error { return nil }
 
 func (s *sni) SecondaryActivate(x, y int32) *dbus.Error { return nil }
 
@@ -425,13 +495,34 @@ type menuEvent struct {
 	Timestamp uint32
 }
 
-func (m *dbusmenu) GetLayout(parent, depth int32, names []string) (uint32, node, *dbus.Error) {
+func (m *dbusmenu) GetLayout(sender dbus.Sender, parent, depth int32, names []string) (uint32, node, *dbus.Error) {
 	m.t.mu.Lock()
 	defer m.t.mu.Unlock()
 	n := m.t.find(parent)
 	if n == nil {
 		return 0, node{}, dbus.NewError("com.canonical.dbusmenu.Error", []any{"no item " + strconv.Itoa(int(parent))})
 	}
+	// A panel that starts again reads under a new name; the names of the
+	// panels gone are forgotten all at once, and a panel still there reads
+	// its menus once more.
+	if m.t.served == nil || m.t.served[sender] == nil && len(m.t.served) >= maxPanels {
+		m.t.served = map[dbus.Sender]map[int32]string{}
+	}
+	if m.t.served[sender] == nil {
+		m.t.served[sender] = map[int32]string{}
+	}
+	served := m.t.served[sender]
+	var mark func(n *node, depth int32)
+	mark = func(n *node, depth int32) {
+		if depth == 0 || n.kids == nil {
+			return
+		}
+		served[n.ID] = n.menu
+		for _, k := range n.kids {
+			mark(k, depth-1)
+		}
+	}
+	mark(n, depth)
 	return m.t.revision, layout(n, depth), nil
 }
 
@@ -477,12 +568,41 @@ func (m *dbusmenu) EventGroup(events []menuEvent) ([]int32, *dbus.Error) {
 	return []int32{}, nil
 }
 
-// AboutToShow asks the panel to read a menu again before it opens: it tells
-// changes below the top only when asked (Plasma keeps a submenu it read).
-func (m *dbusmenu) AboutToShow(id int32) (bool, *dbus.Error) { return true, nil }
+// AboutToShow is asked as a menu opens: true has the panel read it again.
+// It is true only when the menu changed since this panel last read it.
+// Plasma reads a submenu only when it first opens, or when told so here, and
+// would show one gone stale; the AppIndicator extension of GNOME rebuilds a
+// menu it reads again and closes it, so a submenu would never stay open.
+func (m *dbusmenu) AboutToShow(sender dbus.Sender, id int32) (bool, *dbus.Error) {
+	m.t.mu.Lock()
+	defer m.t.mu.Unlock()
+	return m.t.stale(sender, id), nil
+}
 
-func (m *dbusmenu) AboutToShowGroup(ids []int32) ([]int32, []int32, *dbus.Error) {
-	return ids, []int32{}, nil
+func (m *dbusmenu) AboutToShowGroup(sender dbus.Sender, ids []int32) ([]int32, []int32, *dbus.Error) {
+	m.t.mu.Lock()
+	defer m.t.mu.Unlock()
+	updates, missing := []int32{}, []int32{}
+	for _, id := range ids {
+		switch {
+		case m.t.find(id) == nil:
+			missing = append(missing, id)
+		case m.t.stale(sender, id):
+			updates = append(updates, id)
+		}
+	}
+	return updates, missing, nil
+}
+
+// stale says the menu with an ID is not the one the panel last read; held
+// under t.mu.
+func (t *tray) stale(sender dbus.Sender, id int32) bool {
+	n := t.find(id)
+	if n == nil {
+		return false
+	}
+	menu, ok := t.served[sender][id]
+	return !ok || menu != n.menu
 }
 
 // lightPanel says whether the panel is light, so the icon is drawn dark: the
