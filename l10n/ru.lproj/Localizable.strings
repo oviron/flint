@@ -244,6 +244,12 @@
 "Pictures" = "Изображения";
 "The window closes. Start Flint again to open it." = "Окно закроется. Чтобы открыть его снова, запустите Flint.";
 "The text is larger than 1 MB: a list of servers is smaller." = "Текст больше 1 МБ — список серверов меньше.";
+"In TUN mode nothing leaves this computer past the tunnel, IPv6 included; traffic it forwards for containers and virtual machines is not covered. If the connection breaks, the internet stays off until it is back or you turn it off; in System Proxy mode, which works in GNOME and KDE Plasma, that holds for the apps that follow the system proxy. The local network always works." = "В режиме TUN с этого компьютера ничего не уходит мимо туннеля, включая IPv6; трафик, который он пересылает для контейнеров и виртуальных машин, не защищается. Если соединение оборвётся, интернета не будет, пока оно не вернётся или вы его не выключите; в режиме системного прокси, который работает в GNOME и KDE Plasma, это касается программ, которые его слушаются. Локальная сеть работает всегда.";
+"Version %@ is out. Install it with your package manager." = "Вышла версия %@. Установите её менеджером пакетов.";
+"GNU GPL-3.0, without warranty. Powered by mihomo (GPL-3.0)." = "GNU GPL-3.0, без гарантий. Работает на ядре mihomo (GPL-3.0).";
+"Restore from the backup?" = "Восстановить из копии?";
+"Choose a file on this computer." = "Выберите файл на этом компьютере.";
+"Use the pirate icon in About Flint and for the window on X11." = "Пиратская иконка в окне «О Flint» и у окна в X11.";
 "No policies" = "Нет политик";
 "There is already a policy named “%@”." = "Политика «%@» уже есть.";
 "The policy is too large to save." = "Политика слишком велика, чтобы её сохранить.";

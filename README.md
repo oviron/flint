@@ -4,14 +4,14 @@
 
 # Flint
 
-**Native desktop proxy client for macOS and Windows, built on the mihomo core.**
+**Native desktop proxy client for macOS, Windows and Linux, built on the mihomo core.**
 
 **English** · [Русский](README.ru.md)
 
 <p>
   <a href="https://github.com/oviron/flint/releases/latest"><img src="https://img.shields.io/github/v/release/oviron/flint?style=flat-square&color=FF6B00&logo=github" alt="Latest Release"></a>
   <a href="https://github.com/oviron/flint/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/oviron/flint/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status"></a>
-  <a href="https://github.com/oviron/flint/releases/latest"><img src="https://img.shields.io/badge/platforms-macOS%2015%2B%20%7C%20Windows%2010%2B-162B3D?style=flat-square" alt="Platforms"></a>
+  <a href="https://github.com/oviron/flint/releases/latest"><img src="https://img.shields.io/badge/platforms-macOS%2015%2B%20%7C%20Windows%2010%2B%20%7C%20Linux-162B3D?style=flat-square" alt="Platforms"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/oviron/flint?style=flat-square&color=2B6CB0" alt="GPL-3.0 License"></a>
 </p>
 
@@ -37,21 +37,21 @@
 
 ---
 
-Flint pairs a single shared Go engine with a genuine native window on each OS — **AppKit** on macOS and **WPF** (.NET Framework 4.8) on Windows. No Electron, no embedded browser, no bundled runtime. Closing the window releases its memory while Flint stays quietly in the menu bar or notification area.
+Flint pairs a single shared Go engine with a genuine native window on each OS: **AppKit** on macOS, **WPF** (.NET Framework 4.8) on Windows, and **GTK 4 with libadwaita** on Linux. No Electron, no embedded browser, no bundled runtime. Closing the window releases its memory while Flint stays in the menu bar, notification area or tray.
 
-Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.com/oviron/mihomo) — the same core available in the companion Android app, [oviron/flint-android](https://github.com/oviron/flint-android). Linux support is planned.
+Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.com/oviron/mihomo), the same core as the companion Android app, [oviron/flint-android](https://github.com/oviron/flint-android).
 
 ## Features
 
 - **Strict, lossless import:** accepts share links (`VLESS`, `Hysteria2`, `TUIC`, `Trojan`, `Shadowsocks`, `VMess`), base64 subscriptions, Xray JSON, Clash YAML, Throne entries, and QR codes. If an entry contains a field Flint does not understand, it refuses that entry and names the field instead of silently connecting with a dropped setting.
 - **Three connection modes:**
   - **Port Only** *(default)* — local HTTP/SOCKS5 mixed port (`127.0.0.1:7890`), leaving OS settings untouched.
-  - **System Proxy** — local port plus OS proxy settings pointed at it, restored automatically on disconnect.
-  - **TUN** — whole-host tunnel with an optional kill-switch guard (`pf` on macOS, WFP on Windows) that blocks leaks including IPv6, even if the core crashes.
+  - **System Proxy** — local port plus OS proxy settings pointed at it, restored automatically on disconnect. On Linux this works in GNOME and KDE Plasma.
+  - **TUN** — whole-host tunnel with an optional kill-switch guard (`pf` on macOS, WFP on Windows, nftables on Linux) that blocks leaks including IPv6, even if the core crashes.
 - **Routing policies & visual editor:** switch between built-in policies (*Russia direct*, *Local addresses direct*, *Everything through the server*) or write your own using domain lists, GeoSite/GeoIP rule sets, and raw mihomo rules.
 - **Real latency & exit inspection:** measures warm-connection response times, detects each server's actual exit country and IP, tracks live upload/download throughput, and lets you inspect or close individual connections.
 - **Subscriptions & backups:** scheduled subscription updates with traffic quota display (`Subscription-Userinfo`), plus encrypted-permission (`0600`) full JSON backups.
-- **Built for daily desktop use:** menu bar / tray popover, global connect shortcut, launch at login, optional LAN sharing with Basic/SOCKS5 authentication, English & Russian UI, and an optional **Captain Flint** pirate icon in Settings.
+- **Built for daily desktop use:** quick controls in the menu bar or tray, global connect shortcut (macOS and Windows), launch at login, optional LAN sharing with Basic/SOCKS5 authentication, English & Russian UI, and an optional **Captain Flint** pirate icon in Settings.
 
 ## Screenshots
 
@@ -71,6 +71,24 @@ Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.
       <br><sub><b>Live connections</b> — inspect rules, traffic & close sessions</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-servers-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/linux-servers-light.png">
+        <img src="docs/screenshots/linux-servers-dark.png" alt="Servers on Linux" width="420">
+      </picture>
+      <br><sub><b>Linux</b> — the same servers in a GTK 4 window</sub>
+    </td>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/linux-settings-dark.png">
+        <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/linux-settings-light.png">
+        <img src="docs/screenshots/linux-settings-dark.png" alt="Settings on Linux" width="420">
+      </picture>
+      <br><sub><b>Settings on Linux</b> — leak protection, port & DNS</sub>
+    </td>
+  </tr>
 </table>
 </div>
 
@@ -83,15 +101,54 @@ Download the latest build from [GitHub Releases](https://github.com/oviron/flint
 | **macOS** *(Apple Silicon)* | `Flint-<version>-macos-arm64.dmg` / `.zip` | macOS 15+. Drag `Flint.app` to Applications. |
 | **Windows** *(Installer)* | `Flint-<version>-windows-<x64\|arm64>-setup.exe` | Windows 10 2004+. Per-user install, no admin rights required. |
 | **Windows** *(Portable)* | `Flint-<version>-windows-<x64\|arm64>-portable.zip` | Unpack anywhere; keeps state in `data\` next to `Flint.exe`. |
+| **Linux** *(Debian, Ubuntu)* | `Flint-<version>-linux-<x64\|arm64>.deb` | Ubuntu 24.04+, Debian 13+. |
+| **Linux** *(Fedora)* | `Flint-<version>-linux-<x64\|arm64>.rpm` | Current Fedora releases. |
+| **Linux** *(Arch)* | `Flint-<version>-linux-x64.pkg.tar.zst` | x86_64 only. |
+
+Ubuntu 22.04 and Debian 12 are not supported: the Linux window needs GTK 4.14 and libadwaita 1.5 or newer.
 
 <details>
-<summary><b>First launch on macOS & Windows (unsigned builds)</b></summary>
+<summary><b>Installing on Linux</b></summary>
+
+The package is called `flint-desktop`. Check the file you downloaded (see the next section), then install it with your package manager, which also pulls in what Flint needs (GTK 4, libadwaita, nftables, polkit). Put in the name of your file:
+
+```sh
+sudo apt install ./Flint-X.Y.Z-linux-x64.deb          # Debian, Ubuntu
+sudo dnf install ./Flint-X.Y.Z-linux-x64.rpm          # Fedora
+sudo pacman -U ./Flint-X.Y.Z-linux-x64.pkg.tar.zst    # Arch
+```
+
+Start Flint from the applications menu or with `flint`; `flintctl` is installed too. To remove it, first quit Flint (**Quit Flint** in the tray menu or the window's main menu), so that it disconnects and puts the system proxy back, then:
+
+```sh
+sudo apt remove flint-desktop     # Debian, Ubuntu
+sudo dnf remove flint-desktop     # Fedora
+sudo pacman -R flint-desktop      # Arch
+```
+
+Removing the package also removes the TUN helper it installed. A helper installed from a build of your own stays; remove it with `sudo flintctl helper uninstall` from that build.
+
+- **Tray icon:** Flint shows its icon through StatusNotifierItem, which KDE Plasma, Xfce and Cinnamon display, and GNOME only with the AppIndicator extension. Without the icon Flint still runs: opening Flint from the applications menu brings up its window, and the window's main menu has **Disconnect** and **Quit Flint**.
+- **TUN:** the first time you pick TUN, Flint asks for an administrator password to install its helper: a systemd service that runs the tunnel.
+- **System Proxy:** works in GNOME and KDE Plasma, and in desktops that use GNOME's proxy settings (Cinnamon, Budgie). Elsewhere, use Port Only and point programs at `127.0.0.1:7890`.
+- **Leak protection:** the TUN guard covers the computer's own traffic, not what the computer forwards for containers and virtual machines. As on the other systems, the local network stays reachable outside the tunnel.
+- **Not on Linux:** the global connect shortcut.
+
+</details>
+
+<details>
+<summary><b>First launch and unsigned builds</b></summary>
 
 - **macOS:** Flint is not notarized by Apple yet. On first launch, open it once, then go to **System Settings → Privacy & Security → Open Anyway**, or strip the quarantine attribute:
   ```sh
   xattr -dr com.apple.quarantine /Applications/Flint.app
   ```
 - **Windows:** SmartScreen may warn on first run because the binaries are not Authenticode-signed yet. Click **More info → Run anyway**.
+- **Linux:** the packages carry no package signature, and Flint has no package repository yet. Before installing, check the file against `SHA256SUMS` and its attestation (see [Updates & Verification](#updates--verification)):
+  ```sh
+  sha256sum -c SHA256SUMS --ignore-missing
+  gh attestation verify Flint-X.Y.Z-linux-x64.deb -R oviron/flint
+  ```
 
 </details>
 
@@ -108,12 +165,13 @@ Download the latest build from [GitHub Releases](https://github.com/oviron/flint
   # Windows (PowerShell as Administrator, from the app folder)
   .\flintctl.exe helper uninstall
   ```
+  On Linux, removing the package removes the helper it installed; `sudo flintctl helper uninstall` removes the helper and keeps the app.
 
 </details>
 
 ## Updates & Verification
 
-Flint checks GitHub Releases once a day (configurable in Settings). Installed macOS and Windows copies download, verify, and apply updates automatically; portable copies open the release page.
+Flint checks GitHub Releases once a day (configurable in Settings). Installed macOS and Windows copies download, verify, and apply updates automatically; portable copies open the release page. On Linux, Flint offers the new version in the tray menu and in Settings and opens its release page when you choose it; install the new package with your package manager.
 
 An update is only offered and installed if:
 1. `SHA256SUMS.sig` verifies against the project's **Ed25519** public key compiled into Flint.
@@ -122,7 +180,7 @@ An update is only offered and installed if:
 Every release also publishes GitHub **SLSA build provenance attestations** tying each file to the exact workflow run and tag:
 
 ```sh
-shasum -a 256 -c SHA256SUMS --ignore-missing
+shasum -a 256 -c SHA256SUMS --ignore-missing    # sha256sum on Linux
 gh attestation verify Flint-<version>-macos-arm64.dmg -R oviron/flint
 ```
 
@@ -135,13 +193,14 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 ## How It Runs
 
 - **Least privilege by default:** *Port Only* and *System Proxy* run the mihomo core as an unprivileged child process owned by your user. Quitting Flint stops the core immediately.
-- **On-demand TUN helper:** Only *TUN* mode requires administrator rights. The first time you select TUN, Flint prompts to install a minimal privileged helper (`launchd` daemon on macOS, Windows Service on Windows). The helper never accepts raw mihomo YAML from the unprivileged UI — it validates typed server and rule structures and compiles the core config itself.
+- **On-demand TUN helper:** Only *TUN* mode requires administrator rights. The first time you select TUN, Flint prompts to install a minimal privileged helper (`launchd` daemon on macOS, Windows Service on Windows, systemd service on Linux). The helper never accepts raw mihomo YAML from the unprivileged UI — it validates typed server and rule structures and compiles the core config itself.
+- **Window on demand:** on Windows and Linux the window is a separate process that starts when you open it and exits when you close it; the engine and the tray icon stay in `Flint.exe` or `flint`.
 - **CLI included:** `flintctl` drives server import, listing, selection, policies, latency checks, and TUN control from the terminal. Run `flintctl` with no arguments for usage.
 
 ## Building from Source
 
 <details>
-<summary><b>Build instructions (macOS, Windows, releasing)</b></summary>
+<summary><b>Build instructions (macOS, Windows, Linux, releasing)</b></summary>
 
 **macOS** (Go + Xcode Command Line Tools):
 
@@ -155,6 +214,17 @@ make app     # builds ad-hoc signed dist/Flint.app
 ```powershell
 windows\build.ps1   # builds everything into dist\windows\Flint
 ```
+
+**Linux** (Go from `go.mod`, plus the window's build tools; on Ubuntu 24.04):
+
+```sh
+sudo apt install valac meson ninja-build pkg-config libgtk-4-dev libadwaita-1-dev \
+  libjson-glib-dev libqrencode-dev libzbar-dev
+linux/build.sh             # or make linux: everything into dist/linux/flint
+linux/build.sh --package   # also the deb, the rpm and, on x86_64, the Arch package; needs nfpm
+```
+
+The script builds for the machine it runs on (x86_64 or aarch64); it does not cross-compile the window.
 
 See [AGENTS.md](AGENTS.md) for repository layout, architecture invariants, and CI checks.
 
@@ -173,7 +243,7 @@ Flint is a small set of focused repositories. The apps and Android JNI bridge ar
 
 ```mermaid
 flowchart LR
-  FD["<b>oviron/flint</b><br/>macOS · Windows"] --> MH
+  FD["<b>oviron/flint</b><br/>macOS · Windows · Linux"] --> MH
   FA["<b>oviron/flint-android</b><br/>Android app"] --> LM["<b>oviron/libmihomo-android</b><br/>Android JNI .aar"]
   LM -. "stable: upstream" .-> UP["MetaCubeX/mihomo"]
   LM -. "compat/full builds" .-> MH["<b>oviron/mihomo</b><br/>temporary patchset"]
@@ -183,7 +253,7 @@ flowchart LR
 
 | Repository | Role | Lifecycle |
 | :--- | :--- | :--- |
-| **[oviron/flint](https://github.com/oviron/flint)** | Native desktop client (macOS AppKit, Windows WPF) | Standalone app |
+| **[oviron/flint](https://github.com/oviron/flint)** | Native desktop client (macOS AppKit, Windows WPF, Linux GTK 4) | Standalone app |
 | **[oviron/flint-android](https://github.com/oviron/flint-android)** | Android client (Flutter + Kotlin Material 3) | Standalone app |
 | **[oviron/libmihomo-android](https://github.com/oviron/libmihomo-android)** | Standalone Android JNI `.aar` library wrapping mihomo | Standalone library |
 | **[oviron/mihomo](https://github.com/oviron/mihomo)** | Layered patchset on `MetaCubeX/mihomo` (`utls` / `compat` / `full`) | Temporary upstream bridge |
