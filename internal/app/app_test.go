@@ -6,10 +6,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/oviron/flint/internal/helper"
+	"github.com/oviron/flint/internal/policy"
 	"github.com/oviron/flint/internal/store"
 )
 
@@ -95,9 +98,51 @@ func TestRefusedChangeIsNotKept(t *testing.T) {
 	}
 }
 
-// What is kept is what runs: a change another program applied after this one
-// is not saved over it, and one that cannot be saved does not run.
-func TestKeptIsWhatRuns(t *testing.T) {
+// supervisor stands in for what runs the core: it takes a config, or refuses
+// one, and turns off. pause, when set, holds an apply that it took before the
+// answer goes back.
+type supervisor struct {
+	mu       sync.Mutex
+	runs     helper.Request
+	on       bool
+	accepted []helper.Request
+	refuse   func(helper.Request) bool
+	pause    func(helper.Request)
+}
+
+func (s *supervisor) call(req helper.Request, _ time.Duration) (helper.Status, error) {
+	s.mu.Lock()
+	switch req.Op {
+	case helper.OpApply:
+		if s.refuse != nil && s.refuse(req) {
+			s.mu.Unlock()
+			return s.status(), errors.New("refused")
+		}
+		s.runs, s.on = req, true
+		s.accepted = append(s.accepted, req)
+	case helper.OpStop:
+		s.runs, s.on = helper.Request{}, false
+	}
+	status, pause := s.status(), s.pause
+	s.mu.Unlock()
+	if req.Op == helper.OpApply && pause != nil {
+		pause(req)
+	}
+	return status, nil
+}
+
+func (s *supervisor) status() helper.Status {
+	return helper.Status{Running: s.on, Port: s.runs.Port, Policy: s.runs.Policy, Revision: s.runs.Revision}
+}
+
+func (s *supervisor) last() helper.Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accepted[len(s.accepted)-1]
+}
+
+func connected(t *testing.T) (*store.Store, *supervisor) {
+	t.Helper()
 	st := open(t)
 	if _, err := Import(st, "default", "hy2://p@a.example:443#one\n"); err != nil {
 		t.Fatal(err)
@@ -109,57 +154,94 @@ func TestKeptIsWhatRuns(t *testing.T) {
 	if err := Select(st, view.Servers[0].ID, ""); err != nil {
 		t.Fatal(err)
 	}
-
-	var runs helper.Request
-	// What a status read after the apply says of the revision: the one
-	// applied, a later one, or none, as when the core fell over meanwhile.
-	later, none, applied := false, false, false
-	callHelper = func(req helper.Request, _ time.Duration) (helper.Status, error) {
-		if req.Op == helper.OpApply {
-			runs, applied = req, true
-		}
-		status := helper.Status{Running: true, Port: runs.Port, Revision: runs.Revision}
-		if req.Op == helper.OpStatus && applied {
-			applied = false
-			switch {
-			case later:
-				status.Revision++
-			case none:
-				status = helper.Status{}
-			}
-		}
-		return status, nil
-	}
+	sup := &supervisor{}
+	callHelper = sup.call
 	t.Cleanup(func() { callHelper = helper.Call })
-	port := func() int {
-		state, err := st.Load()
+	if _, err := On(st); err != nil {
+		t.Fatal(err)
+	}
+	return st, sup
+}
+
+// Two programs on one store: a change of one, the port, and meanwhile the
+// other changes the port too and turns the tunnel off. What is kept is what
+// was taken last, whatever the order.
+func TestTwoProgramsKeepWhatRanLast(t *testing.T) {
+	st, sup := connected(t)
+	other, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherDone := make(chan error, 1)
+	sup.pause = func(req helper.Request) {
+		if req.Port != 7891 {
+			return
+		}
+		// The other program goes while this one waits on its answer. Held
+		// out, it waits instead, and this one goes on in a while.
+		go func() {
+			err := SetPort(other, 7892)
+			if err == nil {
+				_, err = Off()
+			}
+			otherDone <- err
+		}()
+		select {
+		case <-otherDone:
+			otherDone <- nil
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	if err := SetPort(st, 7891); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-otherDone; err != nil {
+		t.Fatal(err)
+	}
+	state, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := sup.last(); state.LocalPort() != last.Port {
+		t.Fatalf("kept port %d, but the last taken was %d", state.LocalPort(), last.Port)
+	}
+}
+
+// Turning off does not wait for a program that holds the store.
+func TestOffDoesNotWait(t *testing.T) {
+	st, sup := connected(t)
+	release, err := st.Hold()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Off()
+		done <- err
+	}()
+	select {
+	case err := <-done:
 		if err != nil {
 			t.Fatal(err)
 		}
-		return state.LocalPort()
+	case <-time.After(5 * time.Second):
+		t.Fatal("turning off waited for the store")
 	}
+	sup.mu.Lock()
+	defer sup.mu.Unlock()
+	if sup.on {
+		t.Fatal("still on")
+	}
+}
 
-	later = true
-	if err := SetPort(st, 7891); err == nil {
-		t.Fatal("a change overtaken by another was reported as kept")
-	}
-	if port() != store.DefaultPort {
-		t.Fatalf("kept port %d of the overtaken change", port())
-	}
-
-	later, none = false, true
-	if err := SetPort(st, 7892); err != nil {
-		t.Fatal(err)
-	}
-	if port() != 7892 {
-		t.Fatalf("kept port %d, want 7892: no newer change ran", port())
-	}
-
+// A change that cannot be saved does not run.
+func TestUnsavedChangeDoesNotRun(t *testing.T) {
 	// A folder without the right to write is no such folder on Windows.
 	if runtime.GOOS == "windows" {
-		return
+		t.Skip("a folder cannot be made read-only on Windows")
 	}
-	none = false
+	st, sup := connected(t)
 	dir := filepath.Dir(st.CoreDir())
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
@@ -168,7 +250,73 @@ func TestKeptIsWhatRuns(t *testing.T) {
 	if err := SetPort(st, 7893); err == nil {
 		t.Fatal("a change that cannot be saved was reported as kept")
 	}
-	if port() != 7892 || runs.Port != 7892 {
-		t.Fatalf("kept port %d, runs port %d: a change that cannot be saved ran", port(), runs.Port)
+	if port := sup.last().Port; port != store.DefaultPort {
+		t.Fatalf("runs port %d: a change that cannot be saved ran", port)
+	}
+}
+
+// An edit of the policy in use that what runs refuses is not kept; an edit of
+// another policy is kept at once.
+func TestRefusedPolicyIsNotKept(t *testing.T) {
+	st, sup := connected(t)
+	const old, edited, broken = "MATCH,PROXY\n", "DOMAIN-SUFFIX,example.com,DIRECT\nMATCH,PROXY\n", "DOMAIN-SUFFIX,refused.example,DIRECT\nMATCH,PROXY\n"
+	if err := WritePolicy(st, "mine", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := Select(st, "", "mine"); err != nil {
+		t.Fatal(err)
+	}
+	sup.refuse = func(req helper.Request) bool { return strings.Contains(strings.Join(req.Rules, " "), "refused") }
+
+	for _, write := range []func() error{
+		func() error { return WritePolicy(st, "mine", broken) },
+		func() error {
+			return WritePolicyLists(st, "mine", policy.Lists{Direct: []string{"refused.example"}, Rest: "PROXY"})
+		},
+	} {
+		if err := write(); err == nil {
+			t.Fatal("refused rules were reported as kept")
+		}
+		if text, _ := st.PolicyText("mine"); text != old {
+			t.Fatalf("kept %q", text)
+		}
+	}
+	// The next change applies what is kept, not the refused rules.
+	if err := SetLAN(st, true); err != nil {
+		t.Fatal(err)
+	}
+	if rules := strings.Join(sup.last().Rules, " "); strings.Contains(rules, "refused") {
+		t.Fatalf("the next change applied the refused rules: %s", rules)
+	}
+
+	if err := WritePolicy(st, "mine", edited); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := st.PolicyText("mine"); text != edited {
+		t.Fatalf("kept %q", text)
+	}
+	if !strings.Contains(strings.Join(sup.last().Rules, " "), "example.com") {
+		t.Fatal("what runs did not take the new rules")
+	}
+
+	// A tunnel by another policy, as of another store on the same helper,
+	// does not take the rules: they are only kept.
+	sup.mu.Lock()
+	sup.runs.Policy = "theirs"
+	taken := len(sup.accepted)
+	sup.mu.Unlock()
+	if err := WritePolicy(st, "mine", old); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := st.PolicyText("mine"); text != old || len(sup.accepted) != taken {
+		t.Fatalf("kept %q, applied %d more", text, len(sup.accepted)-taken)
+	}
+
+	// A policy not in use is kept as it is: nothing runs by it.
+	if err := WritePolicy(st, "other", broken); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := st.PolicyText("other"); text != broken {
+		t.Fatalf("kept %q", text)
 	}
 }

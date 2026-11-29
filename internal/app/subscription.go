@@ -345,6 +345,11 @@ func EditSubscription(st *store.Store, name, address, agent string, every int, s
 
 // RemoveSubscription deletes a subscription and its servers.
 func RemoveSubscription(st *store.Store, name string) error {
+	release, err := st.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	return st.Update(func(state *store.State) error {
 		found := false
 		subs := state.Subscriptions[:0]

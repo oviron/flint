@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/oviron/flint/internal/policy"
+	"github.com/oviron/flint/internal/say"
 	"github.com/oviron/flint/internal/store"
 )
 
@@ -43,21 +44,43 @@ func ReadPolicy(st *store.Store, name string) (PolicyDoc, error) {
 }
 
 // WritePolicy saves a policy from its rules. A tunnel that runs by this
-// policy takes the new rules at once.
+// policy takes the new rules first: rules it refuses are not kept, or the next
+// change of anything would apply them unasked.
 func WritePolicy(st *store.Store, name, text string) error {
-	if err := st.ImportPolicy(name, text); err != nil {
+	if err := st.CheckPolicy(name, text); err != nil {
 		return err
 	}
+	release, err := st.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	state, err := st.Load()
 	if err != nil {
 		return err
 	}
+	// Only a tunnel of this store that runs by this policy takes the rules
+	// at once; another store may share the helper.
 	if state.Policy != name {
-		return nil
+		return st.ImportPolicy(name, text)
 	}
-	if status, err := Status(); err == nil && status.Running {
-		_, err = On(st)
+	if status, err := Status(); err != nil || !status.Running || status.Policy != name {
+		return st.ImportPolicy(name, text)
+	}
+	pol, err := policy.Parse(name, text)
+	if err != nil {
 		return err
+	}
+	keep, drop, err := st.PreparePolicy(name, text)
+	if err != nil {
+		return err
+	}
+	defer drop()
+	if _, err := run(state, pol); err != nil {
+		return err
+	}
+	if err := keep(); err != nil {
+		return say.Errorf("the change runs but was not saved: %w", err)
 	}
 	return nil
 }
