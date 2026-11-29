@@ -138,6 +138,25 @@ func TestCheckNothingNewer(t *testing.T) {
 	}
 }
 
+func TestReleaseWithoutThisSystemsFileIsNotOffered(t *testing.T) {
+	f, srv := newFake(t, "v0.4.0", "Flint-0.4.0.zip", []byte("x"))
+	u, _ := updater(t, srv, f, "0.3.0")
+	u.Fits = func(v, name string) bool { return name == "Flint-"+v+"-linux-x64.deb" }
+	if err := u.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s := u.State(); s.Latest != "" || s.Checked == 0 {
+		t.Fatalf("a release with no file for this system was offered: %+v", s)
+	}
+	u.Fits = func(v, name string) bool { return name == "Flint-"+v+".zip" }
+	if err := u.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s := u.State(); s.Latest != "0.4.0" {
+		t.Fatalf("a release with a file for this system was not offered: %+v", s)
+	}
+}
+
 func TestUnsignedReleaseIsNotOffered(t *testing.T) {
 	f, srv := newFake(t, "v0.4.0", "Flint-0.4.0.zip", []byte("x"))
 	f.sig = ""

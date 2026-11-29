@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/oviron/flint/internal/build"
@@ -149,6 +150,21 @@ func (h *host) startUpdater() {
 	u := &update.Updater{
 		Current: build.Version,
 		Release: build.Released(),
+		// Releases come for every system; one is offered here only with a
+		// package for this machine.
+		Fits: func(version, name string) bool {
+			// The names linux/build.sh gives.
+			arch := runtime.GOARCH
+			if arch == "amd64" {
+				arch = "x64"
+			}
+			for _, ext := range []string{".deb", ".rpm", ".pkg.tar.zst"} {
+				if name == "Flint-"+version+"-linux-"+arch+ext {
+					return true
+				}
+			}
+			return false
+		},
 		Dir:     dir,
 		Lang:    h.lang,
 		Proxy:   h.agent.LocalProxy,
