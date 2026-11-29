@@ -79,9 +79,9 @@ if [ "$package" = 1 ]; then
 		if [ "$format" = archlinux ]; then
 			ext=pkg.tar.zst
 			# nfpm leaves the pre-release out of an Arch version
-			# (goreleaser/nfpm#1199). pacman is given 0.5.0rc.1, which it
-			# puts before 0.5.0, and 0.5.0.r3.gabc1234 after a tag.
-			pkgversion=$(echo "$version" | sed -E 's/-([0-9]+)-g([0-9a-f]+)$/.r\1.g\2/; s/-//')
+			# (goreleaser/nfpm#1199). pacman is given 0.5.0rc.1 or 0.5.0pre1,
+			# which it puts before 0.5.0, and 0.5.0.r3.gabc1234 after a tag.
+			pkgversion=$(echo "$version" | sed -E 's/-([0-9]+)-g([0-9a-f]+)$/.r\1.g\2/; s/-([0-9])/pre\1/; s/-//')
 		fi
 		file="dist/linux/Flint-$version-linux-$name.$ext"
 		rm -f "$file"

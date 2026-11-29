@@ -77,9 +77,11 @@ overrides:
       - nftables
       - iproute2
       - polkit
+      # pacman leaves optional dependencies out, and links to a new release
+      # open with xdg-open.
+      - xdg-utils
     # Optional dependencies on Arch.
     recommends:
-      - xdg-utils
       - iso-codes
       - noto-fonts-emoji
 

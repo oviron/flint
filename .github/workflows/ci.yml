@@ -104,6 +104,7 @@ jobs:
       # Vala's warnings would be lost in the log: any of them fails the build.
       - name: Build the app and its packages
         run: |
+          set -o pipefail
           shellcheck -s sh linux/build.sh linux/scripts/*.sh
           linux/build.sh --package 2>&1 | tee build.log
           if grep -E '\.vala:[0-9.-]+: warning:' build.log; then exit 1; fi
