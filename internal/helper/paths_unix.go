@@ -12,10 +12,14 @@ import (
 )
 
 // SocketPath is where the supervisor listens. The socket file belongs to the
-// user the helper was installed for, with access for that user alone.
+// user the helper was installed for, with access for that user alone. On
+// Linux it sits in a directory of root's that systemd makes for the service.
 func SocketPath() string {
 	if path := os.Getenv("FLINT_HELPER_SOCK"); path != "" {
 		return path
+	}
+	if runtime.GOOS == "linux" {
+		return "/run/flint/helper.sock"
 	}
 	return "/var/run/flint-helper.sock"
 }

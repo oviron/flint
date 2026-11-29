@@ -70,6 +70,9 @@ type Supervisor struct {
 	// TunnelOnly: the helper runs the tunnel alone; the app runs the other
 	// modes itself, and a second core on the same port would only fight it.
 	TunnelOnly bool
+	// AfterTunnel, when set, removes what a core of the tunnel may leave
+	// behind; it is called whenever such a core has ended.
+	AfterTunnel func() error
 
 	mu      sync.Mutex
 	core    *exec.Cmd
@@ -126,6 +129,7 @@ func (s *Supervisor) init() {
 	if s.HomeDir == "" {
 		s.HomeDir = StateDir()
 	}
+	s.afterTunnel()
 	// What is found at start was left by a helper that died while something
 	// ran. What protection held stays held: the person turned it on and
 	// nothing took it off. The rest is put back.
@@ -503,6 +507,7 @@ func (s *Supervisor) coreExited(cmd *exec.Cmd) {
 		return
 	}
 	s.core, s.toCore, s.replies = nil, nil, nil
+	s.afterTunnel()
 	was := s.status
 	guarded := s.Guard != nil && was.Guard == GuardFull
 	proxied := s.SystemProxy != nil && was.Mode == ModeSystem && s.last.Protect
@@ -708,6 +713,50 @@ func (s *Supervisor) Stop() {
 	s.status = Status{}
 }
 
+// Leave ends the core for a helper that is going away while the system keeps
+// running, as when a package upgrade restarts the service. A full guard stays,
+// without the device: the helper started next finds it and holds the host
+// closed until the person says otherwise. Removing the helper takes it off.
+func (s *Supervisor) Leave() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.orders++
+	full := s.Guard != nil && s.status.Guard == GuardFull
+	s.halt()
+	if full {
+		// Rules that could not be renewed are the old ones, still full: they stay.
+		if err := s.Guard.Engage("", s.CoreGID, true); err != nil {
+			log.Printf("guard: %v", err)
+		}
+	} else {
+		s.release()
+	}
+	s.clearProxy()
+	s.status = Status{}
+}
+
+// Reassert puts the guard back when something else on the host removed its
+// rules, as a reload of a firewall that starts from an empty ruleset does.
+// Only a guard that can tell its rules are there takes part.
+func (s *Supervisor) Reassert() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	present, ok := s.Guard.(interface{ Present() bool })
+	if !ok || s.status.Guard == "" || present.Present() {
+		return
+	}
+	tun := ""
+	if s.status.Running {
+		tun = s.TunName()
+	}
+	if err := s.Guard.Engage(tun, s.CoreGID, s.status.Guard == GuardFull); err != nil {
+		log.Printf("guard: the rules were removed and could not be put back: %v", err)
+		s.status.guardErr = err
+		return
+	}
+	log.Printf("guard: the rules were removed by something else and are put back")
+}
+
 // halt ends the core process and nothing else. Caller holds mu.
 func (s *Supervisor) halt() {
 	cmd, toCore, exited := s.core, s.toCore, s.exited
@@ -723,6 +772,18 @@ func (s *Supervisor) halt() {
 	case <-time.After(5 * time.Second):
 		_ = cmd.Process.Kill()
 		<-exited
+	}
+	s.afterTunnel()
+}
+
+// afterTunnel cleans up after a core of the tunnel. It runs under mu, so a
+// core started next cannot have its own rules taken away. Caller holds mu.
+func (s *Supervisor) afterTunnel() {
+	if s.AfterTunnel == nil {
+		return
+	}
+	if err := s.AfterTunnel(); err != nil {
+		log.Printf("cleaning up after the tunnel: %v", err)
 	}
 }
 
@@ -746,20 +807,7 @@ func portFree(port int) bool {
 	return true
 }
 
-func tunPresent() bool {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return false
-	}
-	for _, a := range addrs {
-		if ipnet, ok := a.(*net.IPNet); ok {
-			if addr, ok := netip.AddrFromSlice(ipnet.IP); ok && tunPrefix.Contains(addr.Unmap()) {
-				return true
-			}
-		}
-	}
-	return false
-}
+func tunPresent() bool { return tunName() != "" }
 
 func parseResolvers(text string) []string {
 	fakeRange := netip.MustParsePrefix("198.18.0.0/15")

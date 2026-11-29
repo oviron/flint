@@ -659,3 +659,79 @@ func TestExit(t *testing.T) {
 		t.Fatal("a server outside the allow-list went to the core")
 	}
 }
+
+func TestAHelperThatLeavesKeepsAFullGuard(t *testing.T) {
+	s, g := guarded(t)
+	if err := s.do(protected("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	s.Leave()
+	if st := s.Status(); st.Running || !g.Holding() || g.view().tun != "" {
+		t.Fatalf("got %+v, %v", st, g.view().log)
+	}
+	// The helper started after it, as on an upgrade, finds the host closed.
+	next := supervisor(t, true)
+	next.Guard = g
+	next.init()
+	if st := next.Status(); !st.Blocked || st.Guard != GuardFull {
+		t.Fatalf("got %+v", st)
+	}
+
+	// Without protect nothing was promised, and nothing stays.
+	s, g = guarded(t)
+	if err := s.do(request("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	s.Leave()
+	if g.view().on {
+		t.Fatalf("got %v", g.view().log)
+	}
+}
+
+// presentGuard can tell whether its rules are loaded.
+type presentGuard struct{ *fakeGuard }
+
+func (g presentGuard) Present() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.on
+}
+
+func TestAGuardRemovedBySomethingElseIsPutBack(t *testing.T) {
+	s, g := guarded(t)
+	s.Guard = presentGuard{g}
+	s.RecoverAfter = []time.Duration{}
+	if err := s.do(protected("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	s.Reassert()
+	engaged := len(g.view().log)
+	s.Reassert()
+	if len(g.view().log) != engaged {
+		t.Fatalf("rules in place are left alone: %v", g.view().log)
+	}
+	// A reload of the firewall drops the table.
+	g.mu.Lock()
+	g.on, g.full = false, false
+	g.mu.Unlock()
+	s.Reassert()
+	if v := g.view(); !v.on || !v.full || v.tun != "utun9" {
+		t.Fatalf("got %v", v.log)
+	}
+	// Blocked after the core died, the rules come back without the device.
+	kill(s)
+	waitFor(t, "blocked", func() bool { return s.Status().Blocked })
+	g.mu.Lock()
+	g.on, g.full = false, false
+	g.mu.Unlock()
+	s.Reassert()
+	if v := g.view(); !v.on || !v.full || v.tun != "" {
+		t.Fatalf("got %v", v.log)
+	}
+	// Off means off: nothing is put back.
+	s.Stop()
+	s.Reassert()
+	if g.view().on {
+		t.Fatalf("got %v", g.view().log)
+	}
+}
