@@ -337,7 +337,7 @@ public class Flint.StatusHeader : Object {
                 : L.t ("Protection lets nothing out past the tunnel, so the internet is off until the tunnel is back. The local network works.");
             action = L.t ("Unblock");
             enabled = !s.busy;
-        } else if (s.problem != "" && !window.shows_settings) {
+        } else if (s.problem != "") {
             text = s.problem;
             action = L.t ("Dismiss");
         } else if (st.running && st.guard_problem != "") {

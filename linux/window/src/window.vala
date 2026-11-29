@@ -299,11 +299,6 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         prefs.save ();
     }
 
-    /// The settings are in front: they say what the engine refused themselves.
-    public bool shows_settings {
-        get { return page == "settings"; }
-    }
-
     public void show_page (string name) {
         var next = pages.lookup (name);
         if (next == null) {

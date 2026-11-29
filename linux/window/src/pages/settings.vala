@@ -9,20 +9,10 @@ namespace Flint.SettingsPage {
     }
 }
 
-/// The icons of the app, built into the window: the about box and the window
-/// find them even where the package has not put them in the icon theme.
+/// The icons of the app are built into the window, where GtkApplication
+/// adds them to the icon theme: the about box and the window find them even
+/// where the package has not put them there.
 namespace Flint.Icons {
-    bool added;
-
-    public void add () {
-        var display = Gdk.Display.get_default ();
-        if (added || display == null) {
-            return;
-        }
-        added = true;
-        Gtk.IconTheme.get_for_display (display).add_resource_path ("/io/github/oviron/flint/icons");
-    }
-
     /// The icon of the app, or Captain Flint's when the person chose it.
     public unowned string app (bool pirate) {
         return pirate ? "io.github.oviron.flint-pirate" : "io.github.oviron.flint";
@@ -42,24 +32,29 @@ public class Flint.SettingsView : Object, Flint.Page {
     Adw.SwitchRow auto_connect;
     Adw.SwitchRow pirate;
     Adw.SwitchRow auto_update;
-    Gtk.Entry port;
-    Gtk.Entry auth;
-    Gtk.Entry dns;
+    Field port;
+    Field auth;
+    Field dns;
     Adw.ActionRow auth_row;
-    // A field is not written over while it is being typed in.
-    Gtk.EventControllerFocus port_focus;
-    Gtk.EventControllerFocus auth_focus;
-    Gtk.EventControllerFocus dns_focus;
     Adw.ActionRow update_row;
     Gtk.Button update_button;
-    Gtk.Button helper_button;
+    Gtk.Button install_helper;
+    Gtk.Button remove_helper;
     bool filling;
-    bool saying;
     bool helper_working;
+
+    delegate void Take (string value);
+
+    /// A field and what is done with what is typed in it. What the person
+    /// changed is not written over until it is taken.
+    class Field : Object {
+        public Gtk.Entry entry;
+        public Take take;
+        public bool edited;
+    }
 
     public SettingsView (MainWindow window) {
         this.window = window;
-        Icons.add ();
         // The window's own icon, where the desktop takes it from the window
         // (X11); Wayland shows the one of the desktop entry.
         window.icon_name = Icons.app (window.prefs.pirate_icon);
@@ -82,58 +77,28 @@ public class Flint.SettingsView : Object, Flint.Page {
         // traffic, and the system proxy is set in GNOME and KDE Plasma only.
         protect = switch_row (L.t ("Let nothing go past Flint"),
             L.t ("In TUN mode nothing leaves this computer past the tunnel, IPv6 included; traffic it forwards for containers and virtual machines is not covered. If the connection breaks, the internet stays off until it is back or you turn it off; in System Proxy mode, which works in GNOME and KDE Plasma, that holds for the apps that follow the system proxy. The local network always works."),
-            (on) => {
-                var r = new Request ("protect");
-                r.text = on ? "on" : "off";
-                agent.change.begin (r);
-            });
+            (on) => apply.begin ("protect", on ? "on" : "off"));
         page.add (group ({ protect }));
 
         // The number is checked here, not clamped: a wrong one is said, not changed.
-        port = field (null, 6, Gtk.InputPurpose.DIGITS);
-        port_focus = commit (port, (value) => {
+        port = field (null, 6, Gtk.InputPurpose.DIGITS, (value) => {
             var number = port_number (value);
             if (number == 0) {
                 // The port in use stays, as on macOS.
-                filling = true;
-                port.text = agent.s.view.port.to_string ();
-                filling = false;
+                show_field (port, agent.s.view.port.to_string ());
                 Ui.say.begin (L.t ("The setting was not changed"), L.t ("The local port is a whole number from 1024 to 65535."));
                 return;
             }
-            if (number != agent.s.view.port) {
-                var r = new Request ("port");
-                r.text = number.to_string ();
-                agent.change.begin (r);
-            }
+            apply.begin ("port", number.to_string ());
         });
-        lan = switch_row (L.t ("Let the local network use it"), L.t ("Other devices at home can point at this computer's address and the port."), (on) => {
-            if (on != agent.s.view.lan) {
-                var r = new Request ("lan");
-                r.text = on ? "on" : "off";
-                agent.change.begin (r);
-            }
-        });
-        auth = field (L.t ("user:password"), 18, Gtk.InputPurpose.FREE_FORM);
-        auth_focus = commit (auth, (value) => {
-            if (value != agent.s.view.auth) {
-                var r = new Request ("auth");
-                r.text = value;
-                agent.change.begin (r);
-            }
-        });
-        auth_row = field_row (L.t ("Login for other devices"), L.t ("Empty asks for none. This computer is never asked."), auth);
-        page.add (group ({ field_row (L.t ("Local port"), L.t ("HTTP and SOCKS on 127.0.0.1"), port), lan, auth_row }));
+        lan = switch_row (L.t ("Let the local network use it"), L.t ("Other devices at home can point at this computer's address and the port."),
+            (on) => apply.begin ("lan", on ? "on" : "off"));
+        auth = field (L.t ("user:password"), 18, Gtk.InputPurpose.FREE_FORM, (value) => apply.begin ("auth", value));
+        auth_row = field_row (L.t ("Login for other devices"), L.t ("Empty asks for none. This computer is never asked."), auth.entry);
+        page.add (group ({ field_row (L.t ("Local port"), L.t ("HTTP and SOCKS on 127.0.0.1"), port.entry), lan, auth_row }));
 
-        dns = field (null, 24, Gtk.InputPurpose.URL);
-        dns_focus = commit (dns, (value) => {
-            if (value != agent.s.view.dns) {
-                var r = new Request ("dns");
-                r.text = value;
-                agent.change.begin (r);
-            }
-        });
-        page.add (group ({ field_row (L.t ("DNS in TUN mode"), L.t ("Resolves names for what goes through the tunnel."), dns) }));
+        dns = field (null, 24, Gtk.InputPurpose.URL, (value) => apply.begin ("dns", value));
+        page.add (group ({ field_row (L.t ("DNS in TUN mode"), L.t ("Resolves names for what goes through the tunnel."), dns.entry) }));
 
         login = switch_row (L.t ("Launch at Login"), null, (on) => {
             agent.set_login.begin (on, (obj, res) => {
@@ -145,12 +110,11 @@ public class Flint.SettingsView : Object, Flint.Page {
                 update (false);
             });
         });
-        auto_connect = switch_row (L.t ("Connect when Flint starts"), null, (on) => {
-            var r = new Request ("autoConnect");
-            r.text = on ? "on" : "off";
-            agent.@do.begin (r);
-        });
-        pirate = switch_row (L.t ("Captain Flint icon"), L.t ("Use the pirate icon for the app."), (on) => {
+        auto_connect = switch_row (L.t ("Connect when Flint starts"), null,
+            (on) => apply.begin ("autoConnect", on ? "on" : "off", true));
+        // The desktop shows the icon of the desktop entry on Wayland and in
+        // the dock, so the choice reaches the window on X11 and the about box.
+        pirate = switch_row (L.t ("Captain Flint icon"), L.t ("Use the pirate icon in About Flint and for the window on X11."), (on) => {
             window.prefs.pirate_icon = on;
             window.prefs.save ();
             window.icon_name = Icons.app (on);
@@ -174,14 +138,26 @@ public class Flint.SettingsView : Object, Flint.Page {
         backup.description = L.t ("The backup holds the keys of your servers and the addresses of your subscriptions. Keep it where others cannot read it.");
         page.add (backup);
 
-        helper_button = new Gtk.Button ();
-        helper_button.valign = Gtk.Align.CENTER;
-        helper_button.clicked.connect (helper_clicked);
+        install_helper = new Gtk.Button ();
+        install_helper.valign = Gtk.Align.CENTER;
+        install_helper.clicked.connect (() => {
+            helper_working = true;
+            show_helper ();
+            agent.install_helper.begin ((obj, res) => helper_done (agent.install_helper.end (res), L.t ("The helper was not installed")));
+        });
+        remove_helper = new Gtk.Button.with_label (L.t ("Remove"));
+        remove_helper.valign = Gtk.Align.CENTER;
+        remove_helper.clicked.connect (() => {
+            helper_working = true;
+            show_helper ();
+            agent.remove_helper.begin ((obj, res) => helper_done (agent.remove_helper.end (res), L.t ("The helper was not removed")));
+        });
         var helper = new Adw.ActionRow ();
         helper.use_markup = false;
         helper.title = L.t ("System helper");
         helper.subtitle = L.t ("Runs TUN with administrator rights and stays on the computer when Flint is gone. Remove it from a computer you leave: turning TUN on installs it again.");
-        helper.add_suffix (helper_button);
+        helper.add_suffix (install_helper);
+        helper.add_suffix (remove_helper);
         page.add (group ({ helper }));
 
         var license = action_row (L.t ("License"), "adw-external-link-symbolic", () => open_uri (LICENSE));
@@ -217,7 +193,10 @@ public class Flint.SettingsView : Object, Flint.Page {
         return row;
     }
 
-    static Gtk.Entry field (string? placeholder, int chars, Gtk.InputPurpose purpose) {
+    /// A field is taken when Enter is pressed, the focus leaves it or the
+    /// page is left: once for what was typed. What the engine then holds is
+    /// put in it again.
+    Field field (string? placeholder, int chars, Gtk.InputPurpose purpose, owned Take take) {
         var e = new Gtk.Entry ();
         e.valign = Gtk.Align.CENTER;
         e.width_chars = chars;
@@ -226,7 +205,56 @@ public class Flint.SettingsView : Object, Flint.Page {
         if (placeholder != null) {
             e.placeholder_text = placeholder;
         }
-        return e;
+        var f = new Field ();
+        f.entry = e;
+        f.take = (owned) take;
+        e.changed.connect (() => {
+            if (!filling) {
+                f.edited = true;
+            }
+        });
+        e.activate.connect (() => commit (f));
+        var focus = new Gtk.EventControllerFocus ();
+        focus.leave.connect (() => commit (f));
+        e.add_controller (focus);
+        return f;
+    }
+
+    void commit (Field f) {
+        if (f.edited) {
+            f.edited = false;
+            f.take (f.entry.text.strip ());
+        }
+    }
+
+    /// Puts what the engine holds in a field the person has not changed.
+    void show_field (Field f, string value) {
+        if (f.edited || f.entry.text == value) {
+            return;
+        }
+        var was = filling;
+        filling = true;
+        f.entry.text = value;
+        filling = was;
+    }
+
+    /// Sends a setting. What the engine refuses is said here, not in the
+    /// banner, and the page shows again what the engine holds.
+    async void apply (string op, string text, bool @do = false) {
+        var r = new Request (op);
+        r.text = text;
+        var reply = @do ? yield agent.@do (r, true) : yield agent.change (r, true);
+        if (!reply.ok) {
+            update (false);
+            yield Ui.say (L.t ("The setting was not changed"), reply.error);
+        }
+    }
+
+    /// Ctrl+W or another page: what was typed is not lost.
+    public void hidden () {
+        commit (port);
+        commit (auth);
+        commit (dns);
     }
 
     /// One row: what it is, a note under it, and its field; a click on the
@@ -255,33 +283,6 @@ public class Flint.SettingsView : Object, Flint.Page {
         return row;
     }
 
-    delegate void Take (string value);
-
-    /// A field is taken when Enter is pressed or the focus leaves it: once for
-    /// what was typed, whichever comes first. What the engine then says is put
-    /// in the field again, and the next value typed is taken anew.
-    Gtk.EventControllerFocus commit (Gtk.Entry entry, owned Take take) {
-        string? sent = null;
-        Act go = () => {
-            var value = entry.text.strip ();
-            if (value == sent) {
-                return;
-            }
-            sent = value;
-            take (value);
-        };
-        entry.activate.connect (() => go ());
-        var focus = new Gtk.EventControllerFocus ();
-        focus.leave.connect (() => go ());
-        entry.add_controller (focus);
-        entry.changed.connect (() => {
-            if (filling) {
-                sent = null;
-            }
-        });
-        return focus;
-    }
-
     /// The port in a field, or 0 when it is not a whole number from 1024 to 65535.
     static int port_number (string text) {
         if (text.length == 0 || text.length > 5) {
@@ -303,32 +304,15 @@ public class Flint.SettingsView : Object, Flint.Page {
         login.active = agent.app.login;
         auto_connect.active = s.view.auto_connect;
         pirate.active = window.prefs.pirate_icon;
-        if (!port_focus.contains_focus) {
-            port.text = s.view.port.to_string ();
-        }
+        show_field (port, s.view.port.to_string ());
         lan.active = s.view.lan;
-        if (!auth_focus.contains_focus) {
-            auth.text = s.view.auth;
-        }
+        show_field (auth, s.view.auth);
         // The login is asked only of devices on the network.
         auth_row.sensitive = s.view.lan;
-        if (!dns_focus.contains_focus) {
-            dns.text = s.view.dns;
-        }
+        show_field (dns, s.view.dns);
         show_update ();
         show_helper ();
         filling = false;
-        // A value the engine refused is said once, by the page; the banner
-        // leaves it to the page.
-        if (s.problem != "" && !saying) {
-            problem (s.problem);
-        }
-    }
-
-    void problem (string text) {
-        saying = true;
-        agent.dismiss ();
-        Ui.say.begin (L.t ("The setting was not changed"), text, () => saying = false);
     }
 
     /// The version, what the last check found, and the one button that does
@@ -395,27 +379,17 @@ public class Flint.SettingsView : Object, Flint.Page {
         }
     }
 
-    /// The button says what the helper needs: to be installed, to be
-    /// installed again for this version, or, once it is there, to be removed.
+    /// The helper is installed when it is missing, installed again when it is
+    /// from another version, and removed once it is there, an old one too.
     /// Removing waits until nothing runs and no guard holds.
     void show_helper () {
         var s = agent.s;
         var st = s.status;
-        var present = st.installed && !st.outdated;
-        helper_button.label = !st.installed ? L.t ("Install Helper…") : st.outdated ? L.t ("Update Helper…") : L.t ("Remove");
-        helper_button.sensitive = !helper_working && !s.busy && (!present || (!st.running && !st.blocked));
-    }
-
-    void helper_clicked () {
-        var st = agent.s.status;
-        var removing = st.installed && !st.outdated;
-        helper_working = true;
-        show_helper ();
-        if (removing) {
-            agent.remove_helper.begin ((obj, res) => helper_done (agent.remove_helper.end (res), L.t ("The helper was not removed")));
-        } else {
-            agent.install_helper.begin ((obj, res) => helper_done (agent.install_helper.end (res), L.t ("The helper was not installed")));
-        }
+        install_helper.visible = !st.installed || st.outdated;
+        install_helper.label = st.outdated ? L.t ("Update Helper…") : L.t ("Install Helper…");
+        install_helper.sensitive = !helper_working && !s.busy;
+        remove_helper.visible = st.installed;
+        remove_helper.sensitive = !helper_working && !s.busy && !st.running && !st.blocked;
     }
 
     void helper_done (Reply reply, string not_done) {
@@ -434,6 +408,20 @@ public class Flint.SettingsView : Object, Flint.Page {
         return json;
     }
 
+    /// The engine reads and writes the backup by its path, so a file
+    /// somewhere else (a phone, a share the desktop opens itself) is refused
+    /// with a word; null also when the dialog was dismissed.
+    static string? local_path (File? file) {
+        if (file == null) {
+            return null;
+        }
+        var path = file.get_path ();
+        if (path == null) {
+            Ui.say.begin (L.t ("Choose a file on this computer."));
+        }
+        return path;
+    }
+
     void save_backup () {
         var dialog = new Gtk.FileDialog ();
         dialog.title = L.t ("Save a Backup…");
@@ -446,8 +434,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         dialog.save.begin (window, null, (obj, res) => {
             string? path = null;
             try {
-                var file = dialog.save.end (res);
-                path = file != null ? file.get_path () : null;
+                path = local_path (dialog.save.end (res));
             } catch (Error e) {
                 // Dismissed: nothing to say.
             }
@@ -471,13 +458,17 @@ public class Flint.SettingsView : Object, Flint.Page {
         var filters = new ListStore (typeof (Gtk.FileFilter));
         var json = json_filter ();
         filters.append (json);
+        // A backup renamed without .json still opens.
+        var all = new Gtk.FileFilter ();
+        all.name = L.t ("All Files");
+        all.add_pattern ("*");
+        filters.append (all);
         dialog.filters = filters;
         dialog.default_filter = json;
         dialog.open.begin (window, null, (obj, res) => {
             string? path = null;
             try {
-                var file = dialog.open.end (res);
-                path = file != null ? file.get_path () : null;
+                path = local_path (dialog.open.end (res));
             } catch (Error e) {
             }
             if (path != null) {

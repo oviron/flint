@@ -248,3 +248,5 @@
 "Version %@ is out. Install it with your package manager." = "Вышла версия %@. Установите её менеджером пакетов.";
 "GNU GPL-3.0, without warranty. Powered by mihomo (GPL-3.0)." = "GNU GPL-3.0, без гарантий. Работает на ядре mihomo (GPL-3.0).";
 "Restore from the backup?" = "Восстановить из копии?";
+"Choose a file on this computer." = "Выберите файл на этом компьютере.";
+"Use the pirate icon in About Flint and for the window on X11." = "Пиратская иконка в окне «О Flint» и у окна в X11.";
