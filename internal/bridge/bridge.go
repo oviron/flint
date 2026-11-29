@@ -160,7 +160,7 @@ func Handle(req Request) (out Reply) {
 			return fail(err)
 		}
 	case "off":
-		s, err := app.Off()
+		s, err := app.Off(st)
 		out.Status = toStatus(s, helper.Probe())
 		if err != nil {
 			return fail(err)

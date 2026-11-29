@@ -251,6 +251,23 @@ func hold(st *store.Store) (release func()) {
 	return release
 }
 
+// offWait is how long turning off waits for a change under way.
+var offWait = 15 * time.Second
+
+// holdFor holds the store, waiting for it no longer than d; then it goes on
+// without. A hold that comes later is let go at once.
+func holdFor(st *store.Store, d time.Duration) (release func()) {
+	got := make(chan func(), 1)
+	go func() { got <- hold(st) }()
+	select {
+	case release := <-got:
+		return release
+	case <-time.After(d):
+		go func() { (<-got)() }()
+		return func() {}
+	}
+}
+
 // apply runs what state chooses.
 func apply(st *store.Store, state store.State) (helper.Status, error) {
 	pol, err := st.Policy(state.Policy)
@@ -424,9 +441,11 @@ func Protect(st *store.Store, on bool) error {
 	})
 }
 
-// Off turns the tunnel off. It does not wait for the store: turning off
-// changes nothing kept, and must work also while another program hangs.
-func Off() (helper.Status, error) {
+// Off turns the tunnel off. A change under way is let finish first, or one
+// that saw the tunnel up could start it again after; but only for a while:
+// turning off must work also while another program hangs holding the store.
+func Off(st *store.Store) (helper.Status, error) {
+	defer holdFor(st, offWait)()
 	return callHelper(helper.Request{Op: helper.OpStop}, 30*time.Second)
 }
 

@@ -28,8 +28,8 @@ func cmdOn(st *store.Store, _ []string) error {
 	return nil
 }
 
-func cmdOff(_ *store.Store, _ []string) error {
-	status, err := app.Off()
+func cmdOff(st *store.Store, _ []string) error {
+	status, err := app.Off(st)
 	if helper.IsNotInstalled(err) {
 		fmt.Println("the helper is not installed, so no tunnel runs; " + inApp)
 		return nil

@@ -182,7 +182,7 @@ func TestTwoProgramsKeepWhatRanLast(t *testing.T) {
 		go func() {
 			err := SetPort(other, 7892)
 			if err == nil {
-				_, err = Off()
+				_, err = Off(other)
 			}
 			otherDone <- err
 		}()
@@ -204,6 +204,62 @@ func TestTwoProgramsKeepWhatRanLast(t *testing.T) {
 	}
 	if last := sup.last(); state.LocalPort() != last.Port {
 		t.Fatalf("kept port %d, but the last taken was %d", state.LocalPort(), last.Port)
+	}
+}
+
+// Turning off waits for a change under way, but not for a program that hangs
+// holding the store.
+func TestOffWaitsAWhile(t *testing.T) {
+	st, sup := connected(t)
+	other, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	offWait = 300 * time.Millisecond
+	t.Cleanup(func() { offWait = 15 * time.Second })
+
+	release, err := other.Hold()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		Off(st)
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("turned off while a change was under way")
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	<-done
+
+	if _, err := On(st); err != nil {
+		t.Fatal(err)
+	}
+	hang, err := other.Hold()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		// The hold Off gave up on gets the store and lets it go; Windows
+		// removes no folder with a file open in it.
+		hang()
+		time.Sleep(200 * time.Millisecond)
+		if release, err := other.Hold(); err == nil {
+			release()
+		}
+	})
+	start := time.Now()
+	if _, err := Off(st); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(start); waited > 2*time.Second {
+		t.Fatalf("waited %s for a program that hangs", waited)
+	}
+	if sup.status().Running {
+		t.Fatal("still on")
 	}
 }
 

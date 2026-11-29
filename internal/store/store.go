@@ -322,7 +322,15 @@ func (s *Store) PreparePolicy(name, text string) (keep func() error, drop func()
 	if err := s.CheckPolicy(name, text); err != nil {
 		return nil, nil, err
 	}
-	return prepare(s.policyPath(name), []byte(text))
+	path := s.policyPath(name)
+	if old, err := os.ReadFile(path); err == nil {
+		// The file is replaced as it is first: one that cannot be replaced
+		// stops the rules before anything takes them.
+		if err := writeAtomic(path, old); err != nil {
+			return nil, nil, err
+		}
+	}
+	return prepare(path, []byte(text))
 }
 
 // RemovePolicy deletes an imported policy; the built-in ones stay.

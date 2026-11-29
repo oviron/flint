@@ -61,7 +61,10 @@ func WritePolicy(st *store.Store, name, text string) error {
 	}
 	// Only a tunnel of this store that runs by this policy takes the rules
 	// at once; another store may share the helper.
-	if status, err := Status(); err != nil || !status.Running || state.Policy != name || status.Policy != name {
+	if state.Policy != name {
+		return st.ImportPolicy(name, text)
+	}
+	if status, err := Status(); err != nil || !status.Running || status.Policy != name {
 		return st.ImportPolicy(name, text)
 	}
 	pol, err := policy.Parse(name, text)
