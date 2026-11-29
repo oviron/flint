@@ -10,3 +10,5 @@ func (s *Supervisor) takeResume() (Request, bool) { return Request{}, false }
 func (s *Supervisor) dropResume() {}
 
 func restoring() bool { return false }
+
+func retryDuringRestore(error) bool { return false }

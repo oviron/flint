@@ -187,9 +187,9 @@ func TestTwoProgramsKeepWhatRanLast(t *testing.T) {
 			otherDone <- err
 		}()
 		select {
-		case <-otherDone:
-			otherDone <- nil
-		case <-time.After(300 * time.Millisecond):
+		case err := <-otherDone:
+			otherDone <- err
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 	if err := SetPort(st, 7891); err != nil {

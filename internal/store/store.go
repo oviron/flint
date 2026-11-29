@@ -194,11 +194,22 @@ func (s *Store) Update(edit func(*State) error) error {
 }
 
 func (s *Store) Save(state State) error {
-	raw, err := json.MarshalIndent(state, "", "  ")
+	keep, drop, err := s.PrepareSave(state)
 	if err != nil {
 		return err
 	}
-	return writeAtomic(s.statePath(), raw)
+	defer drop()
+	return keep()
+}
+
+// PrepareSave marshals state and writes it beside state.json so room and
+// permissions are checked before anything takes the change.
+func (s *Store) PrepareSave(state State) (keep func() error, drop func(), err error) {
+	raw, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return prepare(s.statePath(), raw)
 }
 
 func writeAtomic(path string, data []byte) error {
@@ -295,33 +306,29 @@ func (s *Store) policyPath(name string) string {
 // Builtin says whether a name is that of a built-in policy.
 func (s *Store) Builtin(name string) (policy.Policy, bool) { return policy.Builtin(name) }
 
-// CheckPolicy says whether a document could be stored under a name.
-func (s *Store) CheckPolicy(name, text string) error {
+// CheckPolicy validates and parses a policy document under a name.
+func (s *Store) CheckPolicy(name, text string) (policy.Policy, error) {
 	if !policyName.MatchString(name) {
-		return say.Errorf("policy name %q: use lower-case letters, digits, - and _", name)
+		return policy.Policy{}, say.Errorf("policy name %q: use lower-case letters, digits, - and _", name)
 	}
 	if _, isBuiltin := policy.Builtin(name); isBuiltin {
-		return say.Errorf("%q is a built-in policy and cannot be replaced", name)
+		return policy.Policy{}, say.Errorf("%q is a built-in policy and cannot be replaced", name)
 	}
-	_, err := policy.Parse(name, text)
-	return err
+	return policy.Parse(name, text)
 }
 
 // ImportPolicy checks a policy document and stores it under a name.
 func (s *Store) ImportPolicy(name, text string) error {
-	if err := s.CheckPolicy(name, text); err != nil {
+	if _, err := s.CheckPolicy(name, text); err != nil {
 		return err
 	}
 	return writeAtomic(s.policyPath(name), []byte(text))
 }
 
-// PreparePolicy checks a policy document and writes it beside the one it
-// replaces: keep puts it in place, and drop throws it away. A disk without
-// room fails here, before anything takes the rules.
+// PreparePolicy writes a validated policy document beside the one it replaces:
+// keep puts it in place, and drop throws it away. A disk without room fails
+// here, before anything takes the rules.
 func (s *Store) PreparePolicy(name, text string) (keep func() error, drop func(), err error) {
-	if err := s.CheckPolicy(name, text); err != nil {
-		return nil, nil, err
-	}
 	return prepare(s.policyPath(name), []byte(text))
 }
 

@@ -25,7 +25,7 @@ func TestATunnelLeftForTheNextHelperComesBack(t *testing.T) {
 	// the file away.
 	next := supervisor(t, true)
 	next.Guard, next.TunName, next.ResumePath = g, s.TunName, s.ResumePath
-	next.init()
+	next.Init()
 	waitFor(t, "the tunnel back", func() bool { return next.Status().Running })
 	if st := next.Status(); st.Server != "first" || st.Guard != GuardFull {
 		t.Fatalf("got %+v", st)

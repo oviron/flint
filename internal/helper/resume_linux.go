@@ -98,6 +98,19 @@ func (s *Supervisor) dropResume() {
 // there and young enough to be taken, a helper that does not answer is coming
 // back.
 func restoring() bool {
+	if os.Getenv("FLINT_HELPER_SOCK") != "" {
+		return false
+	}
 	info, err := os.Lstat(ResumeFile)
-	return err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) <= resumeWithin
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	age := time.Since(info.ModTime())
+	return age >= -time.Minute && age <= resumeWithin
+}
+
+// retryDuringRestore reports dial errors expected while the helper restarts:
+// socket absent, closed before unlink, or created before chown.
+func retryDuringRestore(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ECONNREFUSED)
 }

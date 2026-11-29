@@ -80,7 +80,7 @@ func main() {
 		if *background {
 			action = agent.Message{Action: "refresh"}
 		}
-		agent.Send(conn, action)
+		_ = agent.Ask(conn, action, 3*time.Second)
 		return
 	}
 	listener, err := winio.ListenPipe(pipe, &winio.PipeConfig{
@@ -111,7 +111,7 @@ func main() {
 	h.agent = &agent.Agent{
 		Model:         h.model,
 		App:           h.app,
-		Open:          h.open,
+		Open:          func(page, _ string) error { h.open(page); return nil },
 		InstallHelper: h.installHelper,
 		RemoveHelper:  h.removeHelper,
 		SetHotKey:     h.setHotKey,
@@ -156,7 +156,7 @@ func (h *host) open(page string) {
 	if h.window != nil {
 		procAllowSetForegroundWindow.Call(uintptr(h.window.Pid))
 	}
-	if h.agent.Activate(page) {
+	if h.agent.Activate(page, "") {
 		return
 	}
 	// Started and not yet connected: it shows itself when it is.
@@ -189,6 +189,7 @@ func (h *host) open(page string) {
 }
 
 func (h *host) quit() {
+	h.agent.Close()
 	h.mu.Lock()
 	if h.window != nil {
 		h.window.Kill()

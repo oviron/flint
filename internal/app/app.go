@@ -202,6 +202,13 @@ func Remove(st *store.Store, id string) error {
 		return err
 	}
 	defer release()
+	state, err := st.Load()
+	if err != nil {
+		return err
+	}
+	if state.Selected == id && running() {
+		return say.New("the tunnel runs through this server: turn it off or pick another first")
+	}
 	return st.Update(func(state *store.State) error { return remove(state, id) })
 }
 
@@ -219,9 +226,6 @@ func remove(state *store.State, id string) error {
 		return say.New("no such server")
 	}
 	if state.Selected == id {
-		if status, err := Status(); err == nil && status.Running {
-			return say.New("the tunnel runs through this server: turn it off or pick another first")
-		}
 		state.Selected = ""
 	}
 	state.Servers = kept
@@ -314,11 +318,13 @@ func change(st *store.Store, edit func(*store.State) error) error {
 	if err := edit(&state); err != nil {
 		return err
 	}
-	// What runs must not take an edit that cannot be kept: the settings are
-	// written once as they are before.
-	if err := st.Update(func(*store.State) error { return nil }); err != nil {
+	// Stage the edited state beside state.json first so disk space and
+	// permissions are checked without touching state.json if apply refuses.
+	_, drop, err := st.PrepareSave(state)
+	if err != nil {
 		return err
 	}
+	defer drop()
 	if _, err := apply(st, state); err != nil {
 		return err
 	}

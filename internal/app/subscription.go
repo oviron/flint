@@ -350,6 +350,18 @@ func RemoveSubscription(st *store.Store, name string) error {
 		return err
 	}
 	defer release()
+	state, err := st.Load()
+	if err != nil {
+		return err
+	}
+	for _, e := range state.Servers {
+		if e.Group == name && e.ID == state.Selected {
+			if running() {
+				return say.New("the tunnel runs through a server of this subscription: turn it off or pick another first")
+			}
+			break
+		}
+	}
 	return st.Update(func(state *store.State) error {
 		found := false
 		subs := state.Subscriptions[:0]
@@ -370,9 +382,6 @@ func RemoveSubscription(st *store.Store, name string) error {
 				continue
 			}
 			if e.ID == state.Selected {
-				if status, err := Status(); err == nil && status.Running {
-					return say.New("the tunnel runs through a server of this subscription: turn it off or pick another first")
-				}
 				state.Selected = ""
 			}
 		}

@@ -266,7 +266,12 @@ func remote(req Request, timeout time.Duration) (Response, error) {
 	// A helper restarting, as after an upgrade, brings back the tunnel it
 	// left: a request waits for it, or an order to stop, or a setting the
 	// tunnel takes, would be undone by the tunnel coming back.
-	for errors.Is(err, os.ErrNotExist) && restoring() {
+	wait := resumeWithin
+	if timeout > 0 && timeout < wait {
+		wait = timeout
+	}
+	deadline := time.Now().Add(wait)
+	for retryDuringRestore(err) && restoring() && time.Now().Before(deadline) {
 		time.Sleep(250 * time.Millisecond)
 		conn, err = dial(3 * time.Second)
 	}

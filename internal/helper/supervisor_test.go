@@ -239,11 +239,12 @@ func TestDelay(t *testing.T) {
 
 // fakeGuard remembers what was asked of it.
 type fakeGuard struct {
-	mu   sync.Mutex
-	on   bool
-	full bool
-	tun  string
-	log  []string
+	mu        sync.Mutex
+	on        bool
+	full      bool
+	tun       string
+	engageErr error
+	log       []string
 }
 
 // guardView is what the fake guard was asked, read at one moment.
@@ -264,6 +265,9 @@ func (g *fakeGuard) view() guardView {
 func (g *fakeGuard) Engage(tun string, _ int, full bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.engageErr != nil {
+		return g.engageErr
+	}
 	g.on, g.full, g.tun = true, full, tun
 	g.log = append(g.log, fmt.Sprintf("engage tun=%q full=%v", tun, full))
 	return nil
@@ -410,7 +414,7 @@ func TestADeadServerIsNotBlamedOnTheGuard(t *testing.T) {
 func TestAGuardLeftByADeadHelperKeepsTheHostBlocked(t *testing.T) {
 	s, g := guarded(t)
 	g.on, g.full = true, true
-	s.init()
+	s.Init()
 	if st := s.Status(); !st.Blocked || st.Running {
 		t.Fatalf("got %+v", st)
 	}
@@ -544,7 +548,7 @@ func TestACoreThatDiesInTheSystemModeUnderProtectKeepsTheSystemProxy(t *testing.
 
 	// A helper that starts anew finds the mark and stays blocked.
 	again := &Supervisor{CorePath: s.CorePath, Captured: s.Captured, SystemProxy: p, HomeDir: s.HomeDir}
-	again.init()
+	again.Init()
 	if st := again.Status(); !st.Blocked || st.Mode != ModeSystem || p.current() != 7890 {
 		t.Fatalf("got %+v, %v", st, p.log)
 	}
@@ -554,7 +558,7 @@ func TestACoreThatDiesInTheSystemModeUnderProtectKeepsTheSystemProxy(t *testing.
 		t.Fatalf("turning it off frees the system: %+v, %v", st, p.log)
 	}
 	fresh := &Supervisor{CorePath: s.CorePath, Captured: s.Captured, SystemProxy: p, HomeDir: s.HomeDir}
-	fresh.init()
+	fresh.Init()
 	if st := fresh.Status(); st.Blocked {
 		t.Fatalf("nothing is kept after it was turned off: %+v", st)
 	}
@@ -672,7 +676,7 @@ func TestAHelperThatLeavesKeepsAFullGuard(t *testing.T) {
 	// The helper started after it, as on an upgrade, finds the host closed.
 	next := supervisor(t, true)
 	next.Guard = g
-	next.init()
+	next.Init()
 	if st := next.Status(); !st.Blocked || st.Guard != GuardFull {
 		t.Fatalf("got %+v", st)
 	}
@@ -700,7 +704,7 @@ func TestLeavingKeepsAProtectedSystemProxy(t *testing.T) {
 		t.Fatalf("got %+v, %v", st, p.log)
 	}
 	next := &Supervisor{SystemProxy: p, HomeDir: s.HomeDir}
-	next.init()
+	next.Init()
 	if st := next.Status(); !st.Blocked || st.Mode != ModeSystem || p.current() != 7890 {
 		t.Fatalf("got %+v, %v", st, p.log)
 	}
@@ -763,8 +767,26 @@ func TestAGuardRemovedBySomethingElseIsPutBack(t *testing.T) {
 	if v := g.view(); !v.on || !v.full || v.tun != "" {
 		t.Fatalf("got %v", v.log)
 	}
-	// Off means off: nothing is put back.
-	s.Stop()
+	// A transient Reassert failure sets GuardProblem; a subsequent success clears it.
+	g.mu.Lock()
+	g.on, g.full, g.engageErr = false, false, fmt.Errorf("busy")
+	g.mu.Unlock()
+	s.Reassert()
+	if s.Status().GuardProblem == "" {
+		t.Fatal("expected GuardProblem after failed Reassert")
+	}
+	g.mu.Lock()
+	g.engageErr = nil
+	g.mu.Unlock()
+	s.Reassert()
+	if p := s.Status().GuardProblem; p != "" {
+		t.Fatalf("GuardProblem stayed %q after Reassert recovered", p)
+	}
+	// Shutdown refuses further applies.
+	s.Shutdown(false)
+	if err := s.do(protected("second", 2)); err == nil {
+		t.Fatal("expected apply after Shutdown to fail")
+	}
 	s.Reassert()
 	if g.view().on {
 		t.Fatalf("got %v", g.view().log)

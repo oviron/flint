@@ -150,7 +150,7 @@ public sealed class RoutingPage : IPage
 
     async void Import(string text, string suggested)
     {
-        var reply = await A.Do(new Request { Op = "policyImport", Name = Slug(suggested), Text = text }, quiet: true);
+        var reply = await A.Change(new Request { Op = "policyImport", Name = Slug(suggested), Text = text }, quiet: true);
         if (!string.IsNullOrEmpty(reply.Error)) await Ui.Say(L.T("The policy was not imported"), reply.Error!);
     }
 }

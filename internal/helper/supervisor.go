@@ -95,13 +95,15 @@ type Supervisor struct {
 	orders int
 	// guardProven: the full guard was seen to let the core through.
 	guardProven bool
+	// inited: Init has run. stopping: the process is shutting down.
+	inited, stopping bool
 	// closeAfterStart releases what only the start of a core needed.
 	closeAfterStart func()
 }
 
 // Serve answers requests until the listener is closed.
 func (s *Supervisor) Serve(l net.Listener) error {
-	s.init()
+	s.Init()
 	for {
 		conn, err := l.Accept()
 		if err != nil {
@@ -111,9 +113,15 @@ func (s *Supervisor) Serve(l net.Listener) error {
 	}
 }
 
-func (s *Supervisor) init() {
+// Init prepares the supervisor and recovers any state left by a previous run.
+// Safe to call before Serve so signal handlers never race against startup.
+func (s *Supervisor) Init() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.inited {
+		return
+	}
+	s.inited = true
 	if s.Captured == nil {
 		s.Captured = tunPresent
 	}
@@ -153,7 +161,16 @@ func (s *Supervisor) init() {
 		}
 	}
 	if req, ok := s.takeResume(); ok {
-		go s.bringBack(req, s.orders)
+		if err := s.check(req); err != nil {
+			log.Printf("the tunnel left from before is not brought back: %v", err)
+		} else {
+			s.last = req
+			s.lang = req.Lang
+			if s.status.Blocked {
+				s.status.Server, s.status.Policy = req.Server.Name, req.Policy
+			}
+			go s.bringBack(req, s.orders)
+		}
 	}
 }
 
@@ -236,6 +253,9 @@ func (s *Supervisor) apply(req Request) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopping {
+		return say.New("the helper is stopping")
+	}
 	s.orders++
 	// A core started for this request answers in its language.
 	s.lang = req.Lang
@@ -521,7 +541,9 @@ func (s *Supervisor) coreExited(cmd *exec.Cmd) {
 		return
 	}
 	s.core, s.toCore, s.replies = nil, nil, nil
-	s.afterTunnel()
+	if s.status.Mode == ModeTUN || s.last.Mode == ModeTUN {
+		s.afterTunnel()
+	}
 	was := s.status
 	guarded := s.Guard != nil && was.Guard == GuardFull
 	proxied := s.SystemProxy != nil && was.Mode == ModeSystem && s.last.Protect
@@ -720,12 +742,30 @@ func (s *Supervisor) send(kind byte, body []byte) (CoreReply, error) {
 func (s *Supervisor) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopLocked()
+}
+
+func (s *Supervisor) stopLocked() {
 	s.orders++
 	s.dropResume()
 	s.halt()
 	s.release()
 	s.clearProxy()
 	s.status = Status{}
+}
+
+// Shutdown ends the supervisor as its process exits, refusing any in-flight
+// apply that arrived before the listener closed. When leave is true, a full
+// guard and resume state stay for the helper started next.
+func (s *Supervisor) Shutdown(leave bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopping = true
+	if leave {
+		s.leaveLocked()
+	} else {
+		s.stopLocked()
+	}
 }
 
 // Leave ends the core for a supervisor that is going away while the system
@@ -739,6 +779,10 @@ func (s *Supervisor) Stop() {
 func (s *Supervisor) Leave() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.leaveLocked()
+}
+
+func (s *Supervisor) leaveLocked() {
 	s.orders++
 	full := s.Guard != nil && s.status.Guard == GuardFull
 	// Blocked in the system mode is a promise kept from before, by this
@@ -779,6 +823,7 @@ func (s *Supervisor) Reassert() {
 		s.status.guardErr = err
 		return
 	}
+	s.status.guardErr = nil
 	log.Printf("guard: the rules were removed by something else and are put back")
 }
 
@@ -798,7 +843,9 @@ func (s *Supervisor) halt() {
 		_ = cmd.Process.Kill()
 		<-exited
 	}
-	s.afterTunnel()
+	if s.status.Mode == ModeTUN || s.last.Mode == ModeTUN {
+		s.afterTunnel()
+	}
 }
 
 // afterTunnel cleans up after a core of the tunnel. It runs under mu, so a

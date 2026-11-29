@@ -366,6 +366,21 @@ func (m *Model) Toggle() {
 	})
 }
 
+// TurnOn turns the connection on unless it is already running or busy.
+func (m *Model) TurnOn() {
+	m.mu.Lock()
+	if m.busy || m.status.Running {
+		m.mu.Unlock()
+		return
+	}
+	m.busy = true
+	m.mu.Unlock()
+	m.changed()
+	m.call(m.engine, bridge.Request{Op: "on"}, func(r bridge.Reply) {
+		m.finish(r, false, true)
+	})
+}
+
 // TurnOff turns everything off, also a blocked state.
 func (m *Model) TurnOff() {
 	m.mu.Lock()

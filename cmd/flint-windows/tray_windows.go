@@ -191,7 +191,7 @@ func (t *tray) currentIcon() (windows.Handle, [128]uint16) {
 // items is the menu for the state, as on macOS.
 func (t *tray) items() []traymenu.Item {
 	h := t.host
-	return traymenu.Items(traymenu.Host{Model: h.model, Agent: h.agent, Lang: h.lang, Open: h.open, Update: h.updateNow, Quit: h.quit})
+	return traymenu.Items(traymenu.Host{Agent: h.agent, Lang: h.lang, Open: h.open, Update: h.updateNow, Quit: h.quit})
 }
 
 func (t *tray) build(items []traymenu.Item) uintptr {

@@ -47,7 +47,7 @@ func RunLocal(corePath, home string) error {
 		return err
 	}
 	s := &Supervisor{CorePath: corePath, HomeDir: home, Log: file, SystemProxy: userSystemProxy(home)}
-	s.init()
+	s.Init()
 	local.mu.Lock()
 	local.s, local.log = s, logPath
 	local.mu.Unlock()

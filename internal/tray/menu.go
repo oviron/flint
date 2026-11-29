@@ -85,7 +85,6 @@ var Separator = Item{}
 
 // Host is what the menu acts on.
 type Host struct {
-	Model *model.Model
 	Agent *agent.Agent
 	Lang  string
 	// Open shows the window, at a page if not empty.
@@ -97,7 +96,7 @@ type Host struct {
 
 // Items is the menu for the state now, as on macOS.
 func Items(h Host) []Item {
-	m := h.Model
+	m := h.Agent.Model
 	s := m.Snapshot()
 	lang := h.Lang
 	T := func(key string) string { return l10n.T(lang, key) }
@@ -111,16 +110,16 @@ func Items(h Host) []Item {
 	if st.Running && st.Server != "" {
 		state += ": " + st.Server
 	}
-	items := []Item{{Title: state, Disabled: true}}
+	items := []Item{{Key: "state", Title: state, Disabled: true}}
 	toggle := T("Connect")
 	if st.Running {
 		toggle = T("Disconnect")
 	} else if st.Blocked {
 		toggle = T("Connect Again")
 	}
-	items = append(items, Item{Title: toggle, Action: m.Toggle, Disabled: !s.HelperReady || s.Busy || !(st.Running || selected)})
+	items = append(items, Item{Key: "toggle", Title: toggle, Action: m.Toggle, Disabled: !s.HelperReady || s.Busy || !(st.Running || selected)})
 	if s.HelperReady && st.Blocked {
-		items = append(items, Item{Title: T("Unblock"), Action: m.TurnOff, Disabled: s.Busy})
+		items = append(items, Item{Key: "unblock", Title: T("Unblock"), Action: m.TurnOff, Disabled: s.Busy})
 	}
 	items = append(items, Separator)
 
@@ -146,16 +145,16 @@ func Items(h Host) []Item {
 		servers = append(servers, Item{Key: "server:" + id, Title: server.Name, Choice: true, Checked: id == s.View.Selected, Action: func() { m.Change(selectServer(id), false, nil) }})
 	}
 	if len(servers) == 0 {
-		servers = append(servers, Item{Title: T("No servers yet"), Disabled: true})
+		servers = append(servers, Item{Key: "servers:empty", Title: T("No servers yet"), Disabled: true})
 	}
-	items = append(items, Item{Title: T("Server"), Sub: servers})
+	items = append(items, Item{Key: "servers", Title: T("Server"), Sub: servers})
 
-	var policies []Item
+	policies := []Item{}
 	for _, p := range s.View.Policies {
 		name := p.Name
 		policies = append(policies, Item{Key: "policy:" + name, Title: PolicyTitle(lang, name), Choice: true, Checked: name == s.View.Policy, Action: func() { m.Change(selectPolicy(name), false, nil) }})
 	}
-	items = append(items, Item{Title: T("Routing"), Sub: policies})
+	items = append(items, Item{Key: "routing", Title: T("Routing"), Sub: policies})
 
 	var modes []Item
 	for _, mode := range [][2]string{{"proxy", "Port Only"}, {"system", "System Proxy"}, {"tun", "TUN"}} {
@@ -167,18 +166,18 @@ func Items(h Host) []Item {
 			}
 		}})
 	}
-	items = append(items, Item{Title: T("Mode"), Sub: modes, Disabled: s.Busy}, Separator)
+	items = append(items, Item{Key: "mode", Title: T("Mode"), Sub: modes, Disabled: s.Busy}, Separator)
 	items = append(items,
-		Item{Title: T("Open Flint"), Action: func() { h.Open("") }, Bold: true},
-		Item{Title: T("Settings…"), Action: func() { h.Open("settings") }},
+		Item{Key: "open", Title: T("Open Flint"), Action: func() { h.Open("") }, Bold: true},
+		Item{Key: "settings", Title: T("Settings…"), Action: func() { h.Open("settings") }},
 		Separator,
 	)
 	if u := h.Agent.Updater; u != nil {
 		if up := u.State(); up.Latest != "" {
-			items = append(items, Item{Title: l10n.F(lang, "Update to %@…", up.Latest), Action: h.Update, Disabled: up.Installing}, Separator)
+			items = append(items, Item{Key: "update", Title: l10n.F(lang, "Update to %@…", up.Latest), Action: h.Update, Disabled: up.Installing}, Separator)
 		}
 	}
-	items = append(items, Item{Title: T("Quit Flint"), Action: h.Quit})
+	items = append(items, Item{Key: "quit", Title: T("Quit Flint"), Action: h.Quit})
 	return items
 }
 

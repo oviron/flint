@@ -31,24 +31,18 @@ type resume struct {
 
 // bringBack runs the tunnel a stopped helper left, unless the person orders
 // something first. It fails as a recovery does: a full guard that holds,
-// holds on.
+// holds on, and recovery keeps trying.
 func (s *Supervisor) bringBack(req Request, orders int) {
-	if err := s.check(req); err != nil {
-		log.Printf("the tunnel left from before is not brought back: %v", err)
-		return
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.orders != orders || s.core != nil {
+	if s.orders != orders || s.core != nil || s.stopping {
 		return
-	}
-	s.lang = req.Lang
-	if s.status.Blocked {
-		// Named while it comes back, and if it does not.
-		s.status.Server, s.status.Policy = req.Server.Name, req.Policy
 	}
 	if err := s.run(req); err != nil {
 		log.Printf("the tunnel left from before did not come back: %v", err)
+		if s.status.Blocked {
+			go s.recover(orders)
+		}
 		return
 	}
 	log.Printf("the tunnel left from before is back")

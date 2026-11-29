@@ -233,7 +233,11 @@ func (r release) find(name string) *asset {
 // fits says the release has a file for this system.
 func (u *Updater) fits(r release, version string) bool {
 	if u.Fits == nil {
-		return true
+		if u.Asset == nil {
+			return true
+		}
+		name := u.Asset(version)
+		return name == "" || r.find(name) != nil
 	}
 	for _, a := range r.Assets {
 		if u.Fits(version, a.Name) {

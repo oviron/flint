@@ -27,7 +27,7 @@ func TestWindow(t *testing.T) {
 		return bridge.Reply{}
 	}
 	opened := make(chan string, 1)
-	a := &Agent{Model: m, App: func() App { return App{Lang: "en"} }, Open: func(p string) { opened <- p }}
+	a := &Agent{Model: m, App: func() App { return App{Lang: "en"} }, Open: func(p, _ string) error { opened <- p; return nil }}
 	ours, theirs := net.Pipe()
 	go a.serve(theirs)
 	defer ours.Close()
@@ -177,7 +177,7 @@ func TestOpenToken(t *testing.T) {
 	m.Call = func(r bridge.Request) bridge.Reply { return bridge.Reply{} }
 	type open struct{ page, token string }
 	opened := make(chan open, 1)
-	a := &Agent{Model: m, App: func() App { return App{} }, OpenToken: func(p, tok string) error { opened <- open{p, tok}; return nil }}
+	a := &Agent{Model: m, App: func() App { return App{} }, Open: func(p, tok string) error { opened <- open{p, tok}; return nil }}
 	ours, theirs := net.Pipe()
 	go a.serve(theirs)
 	defer ours.Close()
@@ -191,7 +191,7 @@ func TestOpenToken(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("not opened")
 	}
-	go a.ActivateToken("settings", "t-2")
+	go a.Activate("settings", "t-2")
 	in := bufio.NewScanner(ours)
 	for in.Scan() {
 		var e Event
@@ -214,8 +214,8 @@ func TestAClosedAgentRefuses(t *testing.T) {
 	opened := make(chan string, 2)
 	hellos := make(chan struct{}, 1)
 	a := &Agent{Model: m, App: func() App { return App{} },
-		OpenToken: func(p, tok string) error { opened <- p; return nil },
-		Hello:     func() { hellos <- struct{}{} }}
+		Open:  func(p, tok string) error { opened <- p; return nil },
+		Hello: func() { hellos <- struct{}{} }}
 	ask := func(m Message) error {
 		ours, theirs := net.Pipe()
 		go a.serve(theirs)
@@ -227,26 +227,28 @@ func TestAClosedAgentRefuses(t *testing.T) {
 	if err := ask(Message{Action: "refresh"}); err != nil {
 		t.Fatalf("refresh: %v", err)
 	}
-	// An agent from before these replies says nothing: taken.
+	// A window that says hello while the agent is open is told to the host.
 	ours, theirs := net.Pipe()
-	go bufio.NewReader(theirs).ReadBytes('\n')
-	if err := Ask(ours, Message{Action: "refresh"}, 100*time.Millisecond); err != nil {
-		t.Fatalf("no answer: %v", err)
-	}
-	theirs.Close()
-	a.Close()
-	if err := ask(Message{Action: "open", Page: "log"}); err == nil || len(opened) != 0 {
-		t.Fatalf("a closed agent took open: %v", err)
-	}
-
-	// A window that says hello is told to the host.
-	ours, theirs = net.Pipe()
-	defer ours.Close()
 	go a.serve(theirs)
 	go ours.Write([]byte(`{"action":"hello"}` + "\n"))
 	select {
 	case <-hellos:
 	case <-time.After(3 * time.Second):
 		t.Fatal("no hello")
+	}
+	ours.Close()
+	// A hung peer that never answers fails Ask on timeout instead of succeeding.
+	ours, theirs = net.Pipe()
+	go bufio.NewReader(theirs).ReadBytes('\n')
+	if err := Ask(ours, Message{Action: "refresh"}, 100*time.Millisecond); err == nil {
+		t.Fatal("Ask succeeded despite timeout")
+	}
+	theirs.Close()
+	a.Close()
+	if err := ask(Message{Action: "open", Page: "log"}); err == nil || len(opened) != 0 {
+		t.Fatalf("a closed agent took open: %v", err)
+	}
+	if err := ask(Message{Action: "hello"}); err == nil || len(hellos) != 0 {
+		t.Fatalf("a closed agent took hello: %v", err)
 	}
 }

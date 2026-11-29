@@ -106,13 +106,10 @@ type Agent struct {
 	Model *model.Model
 	// App returns the agent's own settings.
 	App func() App
-	// Open shows the window, at page if not empty. It is called when no
-	// window is connected, or always, to let the host start one.
-	Open func(page string)
-	// OpenToken, when set, is called in place of Open with the startup
-	// token of the start that asked, if any. An error, as from a host that
-	// is quitting, is the reply.
-	OpenToken func(page, token string) error
+	// Open shows the window, at page if not empty, with the startup token of
+	// the start that asked, if any. An error, as from a host that is quitting,
+	// is the reply.
+	Open func(page, token string) error
 	// Hello, when set, is called each time a window connects and says
 	// hello, once it is told what changes.
 	Hello func()
@@ -194,13 +191,9 @@ func (a *Agent) Serve(l net.Listener) error {
 	}
 }
 
-// Activate tells the windows to come to the front; it reports whether there
-// was one to tell.
-func (a *Agent) Activate(page string) bool { return a.ActivateToken(page, "") }
-
-// ActivateToken is Activate with a startup token for the windows to come to
-// the front with.
-func (a *Agent) ActivateToken(page, token string) bool {
+// Activate tells the windows to come to the front, passing an optional
+// startup token; it reports whether there was a window to tell.
+func (a *Agent) Activate(page, token string) bool {
 	a.mu.Lock()
 	var windows []*client
 	for c := range a.windows {
@@ -270,7 +263,7 @@ func (a *Agent) serve(conn net.Conn) {
 	for lines.Scan() {
 		var m Message
 		if json.Unmarshal(lines.Bytes(), &m) == nil {
-			if m.Action == "hello" && !c.window {
+			if m.Action == "hello" && !c.window && !a.isClosed() {
 				stop = c.hello()
 				if a.Hello != nil {
 					a.Hello()
@@ -495,16 +488,19 @@ func (a *Agent) Close() {
 	a.mu.Unlock()
 }
 
+func (a *Agent) isClosed() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.closed
+}
+
 func (a *Agent) handle(c *client, m Message) {
 	reply := func(r bridge.Reply) {
 		if m.ID != 0 {
 			c.reply(Event{ID: m.ID, Event: "reply", Reply: &r})
 		}
 	}
-	a.mu.Lock()
-	closed := a.closed
-	a.mu.Unlock()
-	if closed {
+	if a.isClosed() {
 		reply(bridge.Reply{Error: "Flint is quitting"})
 		return
 	}
@@ -526,12 +522,8 @@ func (a *Agent) handle(c *client, m Message) {
 	case "hello":
 		reply(bridge.Reply{})
 	case "open":
-		switch {
-		case a.OpenToken != nil:
-			errReply(a.OpenToken(m.Page, m.Token))
-		case !refused(a.Open != nil):
-			a.Open(m.Page)
-			reply(bridge.Reply{})
+		if !refused(a.Open != nil) {
+			errReply(a.Open(m.Page, m.Token))
 		}
 	case "toggle":
 		model.Toggle()
@@ -631,17 +623,9 @@ func (a *Agent) handle(c *client, m Message) {
 	}
 }
 
-// Send connects to an agent through dial and sends one action, as a second
-// start of the app does to bring up the first.
-func Send(conn io.ReadWriteCloser, m Message) error {
-	defer conn.Close()
-	return json.NewEncoder(conn).Encode(m)
-}
-
 // Ask sends one action with an ID and waits for its reply: the agent took it
-// when the reply has no error. A connection that ends first, as when the
-// agent's app quits, is an error too. No word within wait is taken as yes:
-// an agent from before replies were sent to these actions says nothing.
+// when the reply has no error. A connection that ends first or times out is
+// an error too.
 func Ask(conn net.Conn, m Message, wait time.Duration) error {
 	defer conn.Close()
 	m.ID = 1
@@ -650,7 +634,7 @@ func Ask(conn net.Conn, m Message, wait time.Duration) error {
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(wait))
 	lines := bufio.NewScanner(conn)
-	lines.Buffer(make([]byte, 64*1024), maxLine)
+	lines.Buffer(make([]byte, min(64*1024, maxLine)), maxLine)
 	for lines.Scan() {
 		var e Event
 		if json.Unmarshal(lines.Bytes(), &e) != nil || e.Event != "reply" || e.ID != m.ID {
@@ -661,10 +645,7 @@ func Ask(conn net.Conn, m Message, wait time.Duration) error {
 		}
 		return nil
 	}
-	var timeout net.Error
-	if err := lines.Err(); errors.As(err, &timeout) && timeout.Timeout() {
-		return nil
-	} else if err != nil {
+	if err := lines.Err(); err != nil {
 		return err
 	}
 	return io.ErrUnexpectedEOF

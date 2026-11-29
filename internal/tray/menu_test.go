@@ -59,7 +59,7 @@ func TestItems(t *testing.T) {
 	}
 	m, asked := loaded(t, view, bridge.Status{Installed: true})
 	opened := ""
-	items := Items(Host{Model: m, Agent: &agent.Agent{Model: m}, Lang: "en", Open: func(p string) { opened = p }})
+	items := Items(Host{Agent: &agent.Agent{Model: m}, Lang: "en", Open: func(p string) { opened = p }})
 
 	if items[0].Title != "Off" || !items[0].Disabled {
 		t.Fatalf("headline %+v", items[0])
@@ -118,7 +118,7 @@ func TestItems(t *testing.T) {
 // with no server, there is nothing to connect to.
 func TestItemsState(t *testing.T) {
 	m, _ := loaded(t, app.View{Mode: "proxy"}, bridge.Status{Installed: true, Running: true, Captured: true, Server: "Athens", Mode: "proxy"})
-	items := Items(Host{Model: m, Agent: &agent.Agent{Model: m}, Lang: "ru"})
+	items := Items(Host{Agent: &agent.Agent{Model: m}, Lang: "ru"})
 	if items[0].Title != "Подключено: Athens" || items[1].Title != "Отключить" || items[1].Disabled {
 		t.Fatalf("running: %q, %q", items[0].Title, items[1].Title)
 	}
@@ -126,11 +126,31 @@ func TestItemsState(t *testing.T) {
 		t.Fatal(State(m.Snapshot()))
 	}
 	m, _ = loaded(t, app.View{Mode: "proxy"}, bridge.Status{Installed: true})
-	items = Items(Host{Model: m, Agent: &agent.Agent{Model: m}, Lang: "en"})
+	items = Items(Host{Agent: &agent.Agent{Model: m}, Lang: "en"})
 	if !items[1].Disabled || find(items, "No servers yet") == nil {
 		t.Fatal("connect offered with no server")
 	}
+	if routing := find(items, "Routing"); routing == nil || routing.Sub == nil {
+		t.Fatal("Routing must remain a submenu even before policies load")
+	}
 	if State(m.Snapshot()) != "off" {
 		t.Fatal(State(m.Snapshot()))
+	}
+	// Blocked TUN shows Unblock and Connect Again.
+	m, _ = loaded(t, app.View{Mode: "tun", Servers: []app.Server{{ID: "s1", Name: "One", Group: "default"}}, Selected: "s1"},
+		bridge.Status{Installed: true, Blocked: true, Mode: "tun"})
+	items = Items(Host{Agent: &agent.Agent{Model: m}, Lang: "en"})
+	if items[0].Title != "Internet is blocked" || items[1].Title != "Connect Again" || find(items, "Unblock") == nil {
+		t.Fatalf("blocked tun: %q / %q", items[0].Title, items[1].Title)
+	}
+	if State(m.Snapshot()) != "blocked" {
+		t.Fatal(State(m.Snapshot()))
+	}
+	// Missing helper in TUN mode shows warning and disables Connect.
+	m, _ = loaded(t, app.View{Mode: "tun", Servers: []app.Server{{ID: "s1", Name: "One", Group: "default"}}, Selected: "s1"},
+		bridge.Status{Installed: false})
+	items = Items(Host{Agent: &agent.Agent{Model: m}, Lang: "en"})
+	if items[0].Title != "Helper is not installed" || !items[1].Disabled || State(m.Snapshot()) != "warning" {
+		t.Fatalf("missing helper: %q disabled=%v state=%s", items[0].Title, items[1].Disabled, State(m.Snapshot()))
 	}
 }

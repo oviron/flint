@@ -92,7 +92,7 @@ func ReadBackup(st *store.Store, path string) error {
 		}
 	}
 	for name, text := range doc.Policies {
-		if err := st.CheckPolicy(name, text); err != nil {
+		if _, err := st.CheckPolicy(name, text); err != nil {
 			return say.Errorf("the backup holds a policy that cannot be used: %w", err)
 		}
 	}

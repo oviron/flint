@@ -47,7 +47,8 @@ func ReadPolicy(st *store.Store, name string) (PolicyDoc, error) {
 // policy takes the new rules first: rules it refuses are not kept, or the next
 // change of anything would apply them unasked.
 func WritePolicy(st *store.Store, name, text string) error {
-	if err := st.CheckPolicy(name, text); err != nil {
+	pol, err := st.CheckPolicy(name, text)
+	if err != nil {
 		return err
 	}
 	release, err := st.Hold()
@@ -66,10 +67,6 @@ func WritePolicy(st *store.Store, name, text string) error {
 	}
 	if status, err := Status(); err != nil || !status.Running || status.Policy != name {
 		return st.ImportPolicy(name, text)
-	}
-	pol, err := policy.Parse(name, text)
-	if err != nil {
-		return err
 	}
 	keep, drop, err := st.PreparePolicy(name, text)
 	if err != nil {

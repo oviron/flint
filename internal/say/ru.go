@@ -186,6 +186,7 @@ var ru = map[string]string{
 	"the new version of Flint did not start: %w":                                                     "новая версия Flint не запустилась: %w",
 	"nothing here can ask for the administrator's password; run %s in a terminal":                    "запросить пароль администратора здесь нечем; выполните %s в терминале",
 	"another program holds the address Flint listens on":                                             "адрес, на котором работает Flint, занят другой программой",
+	"the helper is stopping":                                                                         "помощник останавливается",
 	"Flint did not connect at start: the helper did not answer":                                      "Flint не подключился при запуске: помощник не ответил",
 
 	// The core: its own answers.
