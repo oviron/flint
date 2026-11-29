@@ -1,9 +1,9 @@
 name: release
 
-# A v* tag builds the app for macOS and Windows and publishes it as a GitHub
-# release: archives, installers, their SHA-256 sums, a build provenance
-# attestation for each file and, when the key is set up, a GPG signature of the
-# sums.
+# A v* tag builds the app for macOS, Windows and Linux and publishes it as a
+# GitHub release: archives, installers, packages, their SHA-256 sums, a build
+# provenance attestation for each file and, when the key is set up, a GPG
+# signature of the sums.
 on:
   push:
     tags: ['v*']
@@ -143,8 +143,67 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  # Linux on a runner of each architecture: the window is built for the
+  # machine that builds it, on the oldest Ubuntu the packages support.
+  linux:
+    needs: tag
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-rel-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-rel-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-
+            go-ci-linux-${{ env.GO_VERSION }}-
+      - name: Install the build tools
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            valac meson ninja-build pkg-config libgtk-4-dev libadwaita-1-dev \
+            libjson-glib-dev libqrencode-dev libzbar-dev
+      - name: nfpm
+        env:
+          VERSION: 2.49.0
+          SHA256_X86_64: 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
+          SHA256_ARM64: d4eee71839e92c68cbd3b101640bad32d2856fc551acae0635be9118e48c9d9c
+        run: |
+          case $(uname -m) in
+            x86_64) arch=x86_64 sum=$SHA256_X86_64 ;;
+            aarch64) arch=arm64 sum=$SHA256_ARM64 ;;
+          esac
+          curl -fsSLo nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v$VERSION/nfpm_${VERSION}_Linux_${arch}.tar.gz"
+          echo "$sum  nfpm.tar.gz" | sha256sum -c -
+          sudo tar -xzf nfpm.tar.gz -C /usr/local/bin nfpm
+          rm nfpm.tar.gz
+      - name: Build and package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          linux/build.sh --version "$version" --channel release --package
+          test "$(dist/linux/flint/flintctl version)" = "$version"
+          mkdir -p out
+          mv dist/linux/Flint-* out/
+          ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ runner.arch }}
+          path: out/*
+          if-no-files-found: error
+
   publish:
-    needs: [macos, windows]
+    needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -190,7 +249,7 @@ jobs:
           if ! grep -q '[^[:space:]]' notes.md; then echo "CHANGELOG.md has no notes for $version"; exit 1; fi
           cat >> notes.md <<'NOTES'
 
-          The builds are not signed by Apple or Microsoft yet. See [Installing](https://github.com/oviron/flint#installing) for the first start and how to check that a file is the one built here.
+          The macOS and Windows builds are not signed by Apple or Microsoft yet, and the Linux packages carry no package signature. See [Install](https://github.com/oviron/flint#install) for the first start and how to check that a file is the one built here.
           NOTES
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:

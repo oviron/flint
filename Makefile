@@ -17,7 +17,7 @@ CORE_TAGS := no_easytier,no_zerotier
 CHANNEL ?=
 RELEASE := -trimpath -ldflags "-s -w -X github.com/oviron/flint/internal/build.Version=$(VERSION) -X github.com/oviron/flint/internal/build.Channel=$(CHANNEL)"
 
-.PHONY: tools bridge swift app check version sign-release flintctl flint-core flint-helper
+.PHONY: tools bridge swift app linux check version sign-release flintctl flint-core flint-helper
 
 # The command line, the privileged supervisor and the core it runs.
 # Separate phony targets let `make -j4 app` compile them alongside the bridge
@@ -54,6 +54,11 @@ app: tools swift
 	plutil -replace CFBundleVersion -string $(BUILD) dist/Flint.app/Contents/Info.plist
 	cp -R macos/Resources/AppIcon.icns macos/Resources/PirateIcon.png l10n/en.lproj l10n/ru.lproj dist/Flint.app/Contents/Resources/
 	codesign --force --deep --sign - dist/Flint.app
+
+# Flint for Linux, built on Linux: dist/linux/flint/. The packages come from
+# linux/build.sh --package.
+linux:
+	sh linux/build.sh --version '$(VERSION)' --channel '$(CHANNEL)'
 
 check:
 	test -z "$$(gofmt -l .)"

@@ -250,3 +250,6 @@
 "Restore from the backup?" = "Восстановить из копии?";
 "Choose a file on this computer." = "Выберите файл на этом компьютере.";
 "Use the pirate icon in About Flint and for the window on X11." = "Пиратская иконка в окне «О Flint» и у окна в X11.";
+"No policies" = "Нет политик";
+"There is already a policy named “%@”." = "Политика «%@» уже есть.";
+"The policy is too large to save." = "Политика слишком велика, чтобы её сохранить.";

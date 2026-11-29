@@ -7,5 +7,6 @@
     <file alias="l10n/en.stringsdict">en.lproj/Localizable.stringsdict</file>
     <file alias="icons/128x128/apps/io.github.oviron.flint.png">icons/flint-128.png</file>
     <file alias="icons/128x128/apps/io.github.oviron.flint-pirate.png">icons/flint-pirate-128.png</file>
+    <file alias="icons/scalable/actions/flint-globe-symbolic.svg">icons/flint-globe-symbolic.svg</file>
   </gresource>
 </gresources>
