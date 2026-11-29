@@ -183,8 +183,8 @@ func Handle(req Request) (out Reply) {
 		if err := app.Remove(st, req.Server); err != nil {
 			return fail(err)
 		}
-	case "policyImport":
-		if err := st.ImportPolicy(req.Name, req.Text); err != nil {
+	case "policyImport", "policyWrite":
+		if err := app.WritePolicy(st, req.Name, req.Text); err != nil {
 			return fail(err)
 		}
 	case "policyRead":
@@ -194,10 +194,6 @@ func Handle(req Request) (out Reply) {
 		}
 		out.Document = &doc
 		return out
-	case "policyWrite":
-		if err := app.WritePolicy(st, req.Name, req.Text); err != nil {
-			return fail(err)
-		}
 	case "policyWriteLists":
 		lines := func(text string) []string { return strings.Split(text, "\n") }
 		lists := policy.Lists{Direct: lines(req.Direct), Proxy: lines(req.Proxy), Block: lines(req.Block), Rest: req.Rest}

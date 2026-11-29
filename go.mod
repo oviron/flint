@@ -7,6 +7,7 @@ go 1.26.0
 godebug default=go1.20
 
 require (
+	github.com/godbus/dbus/v5 v5.2.2
 	github.com/metacubex/mihomo v1.19.34
 	github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55
 	golang.org/x/sys v0.49.0

@@ -1,19 +1,14 @@
 package main
 
 import (
-	"cmp"
 	"runtime"
-	"slices"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 
 	"github.com/oviron/flint/internal/agent"
-	"github.com/oviron/flint/internal/app"
-	"github.com/oviron/flint/internal/bridge"
-	"github.com/oviron/flint/internal/model"
 	"github.com/oviron/flint/internal/say"
-	"github.com/oviron/flint/l10n"
+	traymenu "github.com/oviron/flint/internal/tray"
 )
 
 // tray is the icon in the notification area and its menu, as the macOS menu
@@ -177,14 +172,14 @@ func (t *tray) update() {
 func (t *tray) currentIcon() (windows.Handle, [128]uint16) {
 	s := t.host.model.Snapshot()
 	lang := t.host.lang
-	state := iconState(s)
+	state := traymenu.State(s)
 	var tip [128]uint16
-	copyTo(tip[:], "Flint: "+headline(lang, s))
+	copyTo(tip[:], "Flint: "+traymenu.Headline(lang, s))
 	light := lightTaskbar()
 	key := state + map[bool]string{true: "/light", false: "/dark"}[light]
 	if key != t.iconKey {
 		size := smallIconSize()
-		icon := newIcon(drawIcon(size, state, inkFor(light)))
+		icon := newIcon(traymenu.Draw(size, state, traymenu.Ink(light)))
 		if t.icon != 0 {
 			procDestroyIcon.Call(uintptr(t.icon))
 		}
@@ -193,174 +188,38 @@ func (t *tray) currentIcon() (windows.Handle, [128]uint16) {
 	return t.icon, tip
 }
 
-func iconState(s model.Snapshot) string {
-	switch {
-	case s.Busy:
-		return "busy"
-	case s.HelperReady && s.Status.Blocked:
-		return "blocked"
-	case !s.HelperReady || (s.Status.Running && !s.Status.Captured):
-		return "warning"
-	case s.Status.Running:
-		return "on"
-	}
-	return "off"
-}
-
-// headline is the state in a few words, as the macOS app says it.
-func headline(lang string, s model.Snapshot) string {
-	st := s.Status
-	switch {
-	// Only the tunnel needs the helper.
-	case !s.HelperReady && !st.Installed:
-		return l10n.T(lang, "Helper is not installed")
-	case !s.HelperReady:
-		return l10n.T(lang, "Helper needs an update")
-	case st.Blocked && st.Mode == "system":
-		return l10n.T(lang, "The proxy is down")
-	case st.Blocked:
-		return l10n.T(lang, "Internet is blocked")
-	case !st.Running:
-		return l10n.T(lang, "Off")
-	case !st.Captured:
-		return l10n.T(lang, "Not working")
-	}
-	return l10n.T(lang, "Connected")
-}
-
-// policyTitle names the built-in policies for people.
-func policyTitle(lang, name string) string {
-	switch name {
-	case "all":
-		return l10n.T(lang, "Everything through the server")
-	case "lan-direct":
-		return l10n.T(lang, "Local addresses direct")
-	case "ru-direct":
-		return l10n.T(lang, "Russia direct")
-	}
-	return name
-}
-
-type menuItem struct {
-	title    string
-	action   func()
-	disabled bool
-	checked  bool
-	bold     bool
-	sub      []menuItem
-}
-
-var separator = menuItem{}
-
 // items is the menu for the state, as on macOS.
-func (t *tray) items() []menuItem {
+func (t *tray) items() []traymenu.Item {
 	h := t.host
-	m := h.model
-	s := m.Snapshot()
-	lang := h.lang
-	T := func(key string) string { return l10n.T(lang, key) }
-	st := s.Status
-	var selected bool
-	for _, server := range s.View.Servers {
-		selected = selected || server.ID == s.View.Selected
-	}
-
-	state := headline(lang, s)
-	if st.Running && st.Server != "" {
-		state += ": " + st.Server
-	}
-	items := []menuItem{{title: state, disabled: true}}
-	toggle := T("Connect")
-	if st.Running {
-		toggle = T("Disconnect")
-	} else if st.Blocked {
-		toggle = T("Connect Again")
-	}
-	items = append(items, menuItem{title: toggle, action: m.Toggle, disabled: !s.HelperReady || s.Busy || !(st.Running || selected)})
-	if s.HelperReady && st.Blocked {
-		items = append(items, menuItem{title: T("Unblock"), action: m.TurnOff, disabled: s.Busy})
-	}
-	items = append(items, separator)
-
-	var servers []menuItem
-	groups := map[string]bool{}
-	for _, server := range s.View.Servers {
-		groups[server.Group] = true
-	}
-	ordered := slices.Clone(s.View.Servers)
-	slices.SortStableFunc(ordered, func(a, b app.Server) int { return cmp.Compare(a.Group, b.Group) })
-	last := "\x00"
-	for _, server := range ordered {
-		if len(groups) > 1 && server.Group != last {
-			servers = append(servers, menuItem{title: server.Group, disabled: true, bold: true})
-		}
-		last = server.Group
-		id := server.ID
-		servers = append(servers, menuItem{title: server.Name, checked: id == s.View.Selected, action: func() { m.Change(selectServer(id), false, nil) }})
-	}
-	if len(servers) == 0 {
-		servers = append(servers, menuItem{title: T("No servers yet"), disabled: true})
-	}
-	items = append(items, menuItem{title: T("Server"), sub: servers})
-
-	var policies []menuItem
-	for _, p := range s.View.Policies {
-		name := p.Name
-		policies = append(policies, menuItem{title: policyTitle(lang, name), checked: name == s.View.Policy, action: func() { m.Change(selectPolicy(name), false, nil) }})
-	}
-	items = append(items, menuItem{title: T("Routing"), sub: policies})
-
-	var modes []menuItem
-	for _, mode := range [][2]string{{"proxy", "Port Only"}, {"system", "System Proxy"}, {"tun", "TUN"}} {
-		name := mode[0]
-		modes = append(modes, menuItem{title: T(mode[1]), checked: name == s.View.Mode, action: func() {
-			if name != m.Snapshot().View.Mode {
-				// The tunnel installs the helper first, if it has to.
-				h.agent.SetMode(name, nil)
-			}
-		}})
-	}
-	items = append(items, menuItem{title: T("Mode"), sub: modes, disabled: s.Busy}, separator)
-	items = append(items,
-		menuItem{title: T("Open Flint"), action: func() { h.open("") }, bold: true},
-		menuItem{title: T("Settings…"), action: func() { h.open("settings") }},
-		separator,
-	)
-	if u := h.agent.Updater; u != nil {
-		if up := u.State(); up.Latest != "" {
-			items = append(items, menuItem{title: l10n.F(lang, "Update to %@…", up.Latest), action: h.updateNow, disabled: up.Installing}, separator)
-		}
-	}
-	items = append(items, menuItem{title: T("Quit Flint"), action: h.quit})
-	return items
+	return traymenu.Items(traymenu.Host{Agent: h.agent, Lang: h.lang, Open: h.open, Update: h.updateNow, Quit: h.quit})
 }
 
-func (t *tray) build(items []menuItem) uintptr {
+func (t *tray) build(items []traymenu.Item) uintptr {
 	menu, _, _ := procCreatePopupMenu.Call()
 	for _, item := range items {
 		flags := uintptr(mfString)
-		if item.title == "" {
+		if item.Title == "" {
 			procAppendMenuW.Call(menu, mfSeparator, 0, 0)
 			continue
 		}
-		if item.disabled {
+		if item.Disabled {
 			flags |= mfGrayed
 		}
-		if item.checked {
+		if item.Checked {
 			flags |= mfChecked
 		}
-		if item.bold {
+		if item.Bold {
 			flags |= mfDefault
 		}
 		id := uintptr(0)
-		if item.sub != nil {
+		if item.Sub != nil {
 			flags |= mfPopup
-			id = t.build(item.sub)
-		} else if item.action != nil {
-			t.actions = append(t.actions, item.action)
+			id = t.build(item.Sub)
+		} else if item.Action != nil {
+			t.actions = append(t.actions, item.Action)
 			id = uintptr(len(t.actions))
 		}
-		procAppendMenuW.Call(menu, flags, id, uintptr(unsafe.Pointer(utf16(item.title))))
+		procAppendMenuW.Call(menu, flags, id, uintptr(unsafe.Pointer(utf16(item.Title))))
 	}
 	return menu
 }
@@ -407,6 +266,3 @@ func (t *tray) registerHotKey(k agent.HotKey) error {
 	t.hotKey = k
 	return nil
 }
-
-func selectServer(id string) bridge.Request   { return bridge.Request{Op: "select", Server: id} }
-func selectPolicy(name string) bridge.Request { return bridge.Request{Op: "select", Policy: name} }

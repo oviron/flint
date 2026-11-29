@@ -35,7 +35,7 @@ type Message struct {
 	ID int `json:"id,omitempty"`
 	// Action is one of:
 	//   hello                 this client is a window; state follows
-	//   open {page}           show the window, at a page if given
+	//   open {page, token}    show the window, at a page if given
 	//   toggle, turnOff, refresh, updateAll, dismiss
 	//   connect {server}      choose a server and turn on through it
 	//   measure {servers}
@@ -58,6 +58,10 @@ type Message struct {
 	Quiet   bool            `json:"quiet,omitempty"`
 	Request *bridge.Request `json:"request,omitempty"`
 	HotKey  *HotKey         `json:"hotKey,omitempty"`
+	// Token, with open, is the startup token the desktop gave the start
+	// that asked, for the window to come forward with (XDG activation on
+	// Wayland, the startup ID on X11).
+	Token string `json:"token,omitempty"`
 }
 
 // Event is what a client is sent.
@@ -70,6 +74,8 @@ type Event struct {
 	App   *App            `json:"app,omitempty"`
 	Reply *bridge.Reply   `json:"reply,omitempty"`
 	Page  string          `json:"page,omitempty"`
+	// Token, with activate, is the startup token to come forward with.
+	Token string `json:"token,omitempty"`
 }
 
 // HotKey is a system-wide shortcut: the key and modifiers as the system
@@ -86,6 +92,9 @@ type App struct {
 	Lang   string `json:"lang"`
 	HotKey HotKey `json:"hotKey"`
 	Login  bool   `json:"login"`
+	// NoHotKey: the host offers no system-wide shortcut, and the window
+	// leaves the setting out.
+	NoHotKey bool `json:"noHotKey,omitempty"`
 	// Version is the version of the app, for the about box.
 	Version string `json:"version"`
 	// Update is where updating stands; nil where the host does not update.
@@ -97,9 +106,13 @@ type Agent struct {
 	Model *model.Model
 	// App returns the agent's own settings.
 	App func() App
-	// Open shows the window, at page if not empty. It is called when no
-	// window is connected, or always, to let the host start one.
-	Open func(page string)
+	// Open shows the window, at page if not empty, with the startup token of
+	// the start that asked, if any. An error, as from a host that is quitting,
+	// is the reply.
+	Open func(page, token string) error
+	// Hello, when set, is called each time a window connects and says
+	// hello, once it is told what changes.
+	Hello func()
 	// InstallHelper asks for the helper to be installed and waits for it.
 	InstallHelper func() error
 	// RemoveHelper asks for the helper to be removed, with what it keeps,
@@ -118,6 +131,7 @@ type Agent struct {
 
 	mu      sync.Mutex
 	windows map[*client]bool
+	closed  bool
 }
 
 type client struct {
@@ -161,6 +175,11 @@ func (c *client) reply(e Event) {
 	c.poke()
 }
 
+// maxLine is the longest message a client may send. The largest are imports,
+// of files the windows read only up to 1 MB, which JSON may spell a few
+// times longer.
+var maxLine = 16 << 20
+
 // Serve answers the clients that connect until the listener is closed.
 func (a *Agent) Serve(l net.Listener) error {
 	for {
@@ -172,9 +191,9 @@ func (a *Agent) Serve(l net.Listener) error {
 	}
 }
 
-// Activate tells the windows to come to the front; it reports whether there
-// was one to tell.
-func (a *Agent) Activate(page string) bool {
+// Activate tells the windows to come to the front, passing an optional
+// startup token; it reports whether there was a window to tell.
+func (a *Agent) Activate(page, token string) bool {
 	a.mu.Lock()
 	var windows []*client
 	for c := range a.windows {
@@ -182,7 +201,7 @@ func (a *Agent) Activate(page string) bool {
 	}
 	a.mu.Unlock()
 	for _, c := range windows {
-		c.send(Event{Event: "activate", Page: page})
+		c.send(Event{Event: "activate", Page: page, Token: token})
 	}
 	return len(windows) > 0
 }
@@ -237,21 +256,20 @@ func (a *Agent) serve(conn net.Conn) {
 	defer conn.Close()
 	done := make(chan struct{})
 	go c.push(done)
-	reader := bufio.NewReaderSize(conn, 64*1024)
+	lines := bufio.NewScanner(conn)
+	lines.Buffer(make([]byte, min(64*1024, maxLine)), maxLine)
 	var stop func()
-	for {
-		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			var m Message
-			if json.Unmarshal(line, &m) == nil {
-				if m.Action == "hello" && !c.window {
-					stop = c.hello()
+	// A line longer than maxLine ends the connection.
+	for lines.Scan() {
+		var m Message
+		if json.Unmarshal(lines.Bytes(), &m) == nil {
+			if m.Action == "hello" && !c.window && !a.isClosed() {
+				stop = c.hello()
+				if a.Hello != nil {
+					a.Hello()
 				}
-				a.handle(c, m)
 			}
-		}
-		if err != nil {
-			break
+			a.handle(c, m)
 		}
 	}
 	c.gone(stop)
@@ -460,11 +478,31 @@ func (a *Agent) removeHelper() error {
 	})
 }
 
+// Close is for a host that is quitting: from now on nothing is done, and a
+// message that wants a reply is told so. A second start of the app waits for
+// that reply, so that it takes the place of a host that leaves instead of
+// handing its action to one.
+func (a *Agent) Close() {
+	a.mu.Lock()
+	a.closed = true
+	a.mu.Unlock()
+}
+
+func (a *Agent) isClosed() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.closed
+}
+
 func (a *Agent) handle(c *client, m Message) {
 	reply := func(r bridge.Reply) {
 		if m.ID != 0 {
 			c.reply(Event{ID: m.ID, Event: "reply", Reply: &r})
 		}
+	}
+	if a.isClosed() {
+		reply(bridge.Reply{Error: "Flint is quitting"})
+		return
 	}
 	errReply := func(err error) {
 		r := bridge.Reply{}
@@ -485,7 +523,7 @@ func (a *Agent) handle(c *client, m Message) {
 		reply(bridge.Reply{})
 	case "open":
 		if !refused(a.Open != nil) {
-			a.Open(m.Page)
+			errReply(a.Open(m.Page, m.Token))
 		}
 	case "toggle":
 		model.Toggle()
@@ -493,6 +531,7 @@ func (a *Agent) handle(c *client, m Message) {
 		model.TurnOff()
 	case "refresh":
 		model.Refresh()
+		reply(bridge.Reply{})
 	case "updateAll":
 		model.UpdateAll()
 	case "dismiss":
@@ -584,9 +623,30 @@ func (a *Agent) handle(c *client, m Message) {
 	}
 }
 
-// Send connects to an agent through dial and sends one action, as a second
-// start of the app does to bring up the first.
-func Send(conn io.ReadWriteCloser, m Message) error {
+// Ask sends one action with an ID and waits for its reply: the agent took it
+// when the reply has no error. A connection that ends first or times out is
+// an error too.
+func Ask(conn net.Conn, m Message, wait time.Duration) error {
 	defer conn.Close()
-	return json.NewEncoder(conn).Encode(m)
+	m.ID = 1
+	if err := json.NewEncoder(conn).Encode(m); err != nil {
+		return err
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(wait))
+	lines := bufio.NewScanner(conn)
+	lines.Buffer(make([]byte, min(64*1024, maxLine)), maxLine)
+	for lines.Scan() {
+		var e Event
+		if json.Unmarshal(lines.Bytes(), &e) != nil || e.Event != "reply" || e.ID != m.ID {
+			continue
+		}
+		if e.Reply != nil && e.Reply.Error != "" {
+			return errors.New(e.Reply.Error)
+		}
+		return nil
+	}
+	if err := lines.Err(); err != nil {
+		return err
+	}
+	return io.ErrUnexpectedEOF
 }

@@ -7,7 +7,7 @@ package say
 var ru = map[string]string{
 	// Joining parts.
 	"%s: %w":            "%s: %w",
-	"%s, entry %d: %w":  "%s, строка %d: %w",
+	"%w, entry %d: %w":  "%w, строка %d: %w",
 	"line %d: %w":       "строка %d: %w",
 	"%s is damaged: %w": "файл %s повреждён: %w",
 
@@ -45,6 +45,9 @@ var ru = map[string]string{
 	"%q is neither a name like example.com nor a network like 10.0.0.0/8":          "«%s» — не имя вида example.com и не сеть вида 10.0.0.0/8",
 	"%q is not an address or a network like 10.0.0.0/8":                            "«%s» — не адрес и не сеть вида 10.0.0.0/8",
 	"the rest goes through the server or directly, not to %q":                      "остальное идёт через сервер или напрямую, а не «%s»",
+	"the list of what is refused":                                                  "список того, что отклоняется",
+	"the list of what goes directly":                                               "список того, что идёт напрямую",
+	"the list of what goes through the server":                                     "список того, что идёт через сервер",
 
 	// Settings.
 	"unknown mode %q":                                                                "неизвестный режим «%s»",
@@ -53,6 +56,7 @@ var ru = map[string]string{
 	"%q is not a resolver: use https://host/dns-query, tls://host or an address":     "«%s» — не DNS-сервер: укажите https://host/dns-query, tls://host или адрес",
 	"the login is user:password, in Latin letters, digits and signs, with no spaces": "логин записывается как user:password: латинские буквы, цифры и знаки, без пробелов",
 	"the config captures nothing: neither TUN nor a local port":                      "конфиг ничего не перехватывает: нет ни TUN, ни локального порта",
+	"the change runs but was not saved: %w":                                          "изменение работает, но не сохранено: %w",
 
 	// Subscriptions.
 	"the address does not read as one":                                      "это не похоже на адрес",
@@ -179,7 +183,11 @@ var ru = map[string]string{
 	"turn the connection off before removing the helper":                                             "выключите подключение, прежде чем удалять помощника",
 	"the helper was not installed; to see why, run %s as administrator":                              "помощник не установлен; чтобы узнать причину, запустите %s от имени администратора",
 	"the window did not open: %w":                                                                    "окно не открылось: %w",
+	"the new version of Flint did not start: %w":                                                     "новая версия Flint не запустилась: %w",
+	"nothing here can ask for the administrator's password; run %s in a terminal":                    "запросить пароль администратора здесь нечем; выполните %s в терминале",
 	"another program holds the address Flint listens on":                                             "адрес, на котором работает Flint, занят другой программой",
+	"the helper is stopping":                                                                         "помощник останавливается",
+	"Flint did not connect at start: the helper did not answer":                                      "Flint не подключился при запуске: помощник не ответил",
 
 	// The core: its own answers.
 	"the core refused the server: %w":                      "ядро не приняло сервер: %w",

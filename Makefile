@@ -1,9 +1,9 @@
-# Builds the engine tools and the macOS app.
+# Builds the engine tools and the desktop apps.
 
 # The version comes from the last v* tag: v0.2.0 builds 0.2.0, a commit after it
 # 0.2.0-3-gabc1234. The bundle takes the numbers only, and its build number is
 # the count of commits, so each build is newer than the one before.
-VERSION ?= $(shell git describe --tags --match 'v[0-9]*' 2>/dev/null | sed -E 's/^.*v([0-9])/\1/')
+VERSION ?= $(shell git describe --tags --match 'v[0-9]*' 2>/dev/null | sed -E 's/^[^0-9]*v([0-9])/\1/')
 ifeq ($(VERSION),)
 VERSION := 0.0.0-dev
 endif
@@ -17,7 +17,7 @@ CORE_TAGS := no_easytier,no_zerotier
 CHANNEL ?=
 RELEASE := -trimpath -ldflags "-s -w -X github.com/oviron/flint/internal/build.Version=$(VERSION) -X github.com/oviron/flint/internal/build.Channel=$(CHANNEL)"
 
-.PHONY: tools bridge swift app check version sign-release flintctl flint-core flint-helper
+.PHONY: tools bridge swift app linux check version sign-release flintctl flint-core flint-helper
 
 # The command line, the privileged supervisor and the core it runs.
 # Separate phony targets let `make -j4 app` compile them alongside the bridge
@@ -54,6 +54,11 @@ app: tools swift
 	plutil -replace CFBundleVersion -string $(BUILD) dist/Flint.app/Contents/Info.plist
 	cp -R macos/Resources/AppIcon.icns macos/Resources/PirateIcon.png l10n/en.lproj l10n/ru.lproj dist/Flint.app/Contents/Resources/
 	codesign --force --deep --sign - dist/Flint.app
+
+# Flint for Linux, built on Linux: dist/linux/flint/. The packages come from
+# linux/build.sh --package.
+linux:
+	sh linux/build.sh --version '$(VERSION)' --channel '$(CHANNEL)'
 
 check:
 	test -z "$$(gofmt -l .)"

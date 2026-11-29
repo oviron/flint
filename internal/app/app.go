@@ -176,7 +176,7 @@ func Import(st *store.Store, group, text string) (ImportResult, error) {
 // Select saves a new choice of server, policy or both; an empty one stays as
 // it is. A tunnel that is up moves to the choice.
 func Select(st *store.Store, serverRef, policyName string) error {
-	err := st.Update(func(state *store.State) error {
+	return change(st, func(state *store.State) error {
 		if serverRef != "" {
 			entry, err := state.Find(serverRef)
 			if err != nil {
@@ -192,19 +192,23 @@ func Select(st *store.Store, serverRef, policyName string) error {
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	if status, err := Status(); err == nil && status.Running {
-		_, err = On(st)
-		return err
-	}
-	return nil
 }
 
 // Remove deletes a server. The selected one cannot be removed while the
 // tunnel runs through it.
 func Remove(st *store.Store, id string) error {
+	release, err := st.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
+	state, err := st.Load()
+	if err != nil {
+		return err
+	}
+	if state.Selected == id && running() {
+		return say.New("the tunnel runs through this server: turn it off or pick another first")
+	}
 	return st.Update(func(state *store.State) error { return remove(state, id) })
 }
 
@@ -222,9 +226,6 @@ func remove(state *store.State, id string) error {
 		return say.New("no such server")
 	}
 	if state.Selected == id {
-		if status, err := Status(); err == nil && status.Running {
-			return say.New("the tunnel runs through this server: turn it off or pick another first")
-		}
 		state.Selected = ""
 	}
 	state.Servers = kept
@@ -235,10 +236,36 @@ func remove(state *store.State, id string) error {
 // to it. The status comes back also with an error: what is still true matters
 // most when a change did not go through.
 func On(st *store.Store) (helper.Status, error) {
+	defer hold(st)()
 	state, err := st.Load()
 	if err != nil {
 		return helper.Status{}, err
 	}
+	return apply(st, state)
+}
+
+// hold holds the store while the tunnel is turned on. Turning on reads the
+// settings only, so it goes on also when the lock cannot be had, as from a
+// folder that cannot be written.
+func hold(st *store.Store) (release func()) {
+	release, err := st.Hold()
+	if err != nil {
+		return func() {}
+	}
+	return release
+}
+
+// apply runs what state chooses.
+func apply(st *store.Store, state store.State) (helper.Status, error) {
+	pol, err := st.Policy(state.Policy)
+	if err != nil {
+		return helper.Status{}, err
+	}
+	return run(state, pol)
+}
+
+// run runs what state chooses, by the rules of pol.
+func run(state store.State, pol policy.Policy) (helper.Status, error) {
 	if state.Selected == "" {
 		return helper.Status{}, say.New("no server is selected")
 	}
@@ -246,11 +273,7 @@ func On(st *store.Store) (helper.Status, error) {
 	if err != nil {
 		return helper.Status{}, err
 	}
-	pol, err := st.Policy(state.Policy)
-	if err != nil {
-		return helper.Status{}, err
-	}
-	return helper.Call(helper.Request{
+	return callHelper(helper.Request{
 		Op:       helper.OpApply,
 		Revision: time.Now().UnixNano(),
 		Server:   entry.Server,
@@ -275,16 +298,48 @@ func mode(state store.State) string {
 	return state.Mode
 }
 
-// change saves an edit of the settings; what runs takes it at once.
+// change saves an edit of the settings; what runs takes it at once. What runs
+// takes it first: an edit it refuses, such as a port another program holds, is
+// not kept, or the next change of anything would apply it unasked. The store
+// is held throughout, so what is kept is what the last change made run.
 func change(st *store.Store, edit func(*store.State) error) error {
-	if err := st.Update(edit); err != nil {
+	release, err := st.Hold()
+	if err != nil {
 		return err
 	}
-	if status, err := Status(); err == nil && status.Running {
-		_, err = On(st)
+	defer release()
+	if !running() {
+		return st.Update(edit)
+	}
+	state, err := st.Load()
+	if err != nil {
 		return err
+	}
+	if err := edit(&state); err != nil {
+		return err
+	}
+	// Stage the edited state beside state.json first so disk space and
+	// permissions are checked without touching state.json if apply refuses.
+	_, drop, err := st.PrepareSave(state)
+	if err != nil {
+		return err
+	}
+	defer drop()
+	if _, err := apply(st, state); err != nil {
+		return err
+	}
+	if err := st.Update(edit); err != nil {
+		// Only if the disk failed in between: until the next change, what
+		// runs differs from what is kept.
+		return say.Errorf("the change runs but was not saved: %w", err)
 	}
 	return nil
+}
+
+// running says whether a tunnel, the local port or the system proxy runs.
+func running() bool {
+	status, err := Status()
+	return err == nil && status.Running
 }
 
 // SetMode chooses how the host is served.
@@ -375,19 +430,29 @@ func Protect(st *store.Store, on bool) error {
 	})
 }
 
-// Off turns the tunnel off.
+// Off turns the tunnel off. It does not wait for the store: turning off
+// changes nothing kept, and must work at once, also while another program
+// hangs holding the store or the session ends.
 func Off() (helper.Status, error) {
-	return helper.Call(helper.Request{Op: helper.OpStop}, 30*time.Second)
+	return callHelper(helper.Request{Op: helper.OpStop}, 30*time.Second)
 }
 
 // Status asks the helper what is true right now.
 func Status() (helper.Status, error) {
-	return helper.Call(helper.Request{Op: helper.OpStatus}, 10*time.Second)
+	return callHelper(helper.Request{Op: helper.OpStatus}, 10*time.Second)
 }
+
+// callHelper reaches whatever runs the core; tests put a fake in its place.
+var callHelper = helper.Call
 
 // RemovePolicy deletes an imported policy. The one in use stays until another
 // is chosen, so the choice never points at nothing.
 func RemovePolicy(st *store.Store, name string) error {
+	release, err := st.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
 	state, err := st.Load()
 	if err != nil {
 		return err

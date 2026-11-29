@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/oviron/flint">
+    <file>style.css</file>
+    <file alias="l10n/ru.strings">ru.lproj/Localizable.strings</file>
+    <file alias="l10n/ru.stringsdict">ru.lproj/Localizable.stringsdict</file>
+    <file alias="l10n/en.stringsdict">en.lproj/Localizable.stringsdict</file>
+    <file alias="icons/128x128/apps/io.github.oviron.flint.png">128.png</file>
+    <file alias="icons/128x128/apps/io.github.oviron.flint-pirate.png">icons/flint-pirate-128.png</file>
+    <file alias="icons/scalable/actions/flint-globe-symbolic.svg">icons/flint-globe-symbolic.svg</file>
+  </gresource>
+</gresources>

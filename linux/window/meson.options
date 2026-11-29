@@ -1,0 +1,2 @@
+option('qr', type: 'feature', value: 'enabled',
+  description: 'QR codes of servers and reading them from pictures (libqrencode, zbar)')

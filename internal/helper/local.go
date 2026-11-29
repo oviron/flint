@@ -47,7 +47,7 @@ func RunLocal(corePath, home string) error {
 		return err
 	}
 	s := &Supervisor{CorePath: corePath, HomeDir: home, Log: file, SystemProxy: userSystemProxy(home)}
-	s.init()
+	s.Init()
 	local.mu.Lock()
 	local.s, local.log = s, logPath
 	local.mu.Unlock()
@@ -60,6 +60,14 @@ func LocalLog() string {
 	local.mu.Lock()
 	defer local.mu.Unlock()
 	return local.log
+}
+
+// LeaveLocal ends the core the app runs, for an app that starts again in its
+// own place, as after an upgrade; see Supervisor.Leave.
+func LeaveLocal() {
+	if l := localSupervisor(); l != nil {
+		l.Leave()
+	}
 }
 
 func localSupervisor() *Supervisor {

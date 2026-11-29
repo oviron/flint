@@ -40,6 +40,15 @@ type Input struct {
 	RemoteDNS string
 }
 
+// The tunnel on Linux: the device, the routing table its routes go to and the
+// first priority of its routing rules. The core uses the priorities from
+// LinuxRuleIndex to LinuxRuleIndex+10 and removes all of them when it stops.
+const (
+	LinuxDevice     = "flint"
+	LinuxRouteTable = 49251
+	LinuxRuleIndex  = 9251
+)
+
 // DefaultDNS resolves names under the tunnel unless another is set.
 const DefaultDNS = "https://9.9.9.9/dns-query"
 
@@ -181,6 +190,16 @@ func tun(cfg map[string]any, os string, directDNS []string, remote string) {
 		// a query to a resolver on the LAN then never enters the device.
 		// `native` registers a temporary resolver that goes away with the process.
 		device["dns-mode"] = "native"
+	}
+	if os == "linux" {
+		// On Linux the device and its routing rules get names of their own, so
+		// that another mihomo or VPN on the host is neither taken for the
+		// tunnel nor has its rules removed when this core cleans up. The
+		// resolver is left to the core: with systemd-resolved it points the
+		// device at itself for every name and takes it back on exit.
+		device["device"] = LinuxDevice
+		device["iproute2-table-index"] = LinuxRouteTable
+		device["iproute2-rule-index"] = LinuxRuleIndex
 	}
 	cfg["tun"] = device
 	// IPv6 stays off in the core until it is also blocked outside the tunnel.

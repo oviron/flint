@@ -82,6 +82,10 @@ type Updater struct {
 	// Apply starts installing the verified file and quits the app; it
 	// returns only on failure.
 	Apply func(path, version string) error
+	// Fits, when set, says a file of a release, by its name, is one for
+	// this system: a release with none is not offered. Unset, every release
+	// is.
+	Fits func(version, name string) bool
 	// Proxy, when set, gives the local port to go through while the app is
 	// connected: GitHub may be reachable only through the server.
 	Proxy func() string
@@ -226,6 +230,23 @@ func (r release) find(name string) *asset {
 	return nil
 }
 
+// fits says the release has a file for this system.
+func (u *Updater) fits(r release, version string) bool {
+	if u.Fits == nil {
+		if u.Asset == nil {
+			return true
+		}
+		name := u.Asset(version)
+		return name == "" || r.find(name) != nil
+	}
+	for _, a := range r.Assets {
+		if u.Fits(version, a.Name) {
+			return true
+		}
+	}
+	return false
+}
+
 // errUnsigned: the release has no sums signed with the project's key.
 var errUnsigned = say.New("the release is not signed with the project's key")
 
@@ -324,7 +345,7 @@ func (u *Updater) Check(ctx context.Context) error {
 	}
 	version := r.Tag[1:]
 	offer := false
-	if Newer(version, u.Current) {
+	if Newer(version, u.Current) && u.fits(r, version) {
 		// The sums are signed after the release is published, on the
 		// maintainer's computer; until then there is nothing to offer.
 		switch _, err := u.sums(ctx, r); {

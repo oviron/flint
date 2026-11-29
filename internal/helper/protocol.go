@@ -263,6 +263,18 @@ func remote(req Request, timeout time.Duration) (Response, error) {
 	var resp Response
 	req.Lang = say.Language()
 	conn, err := dial(3 * time.Second)
+	// A helper restarting, as after an upgrade, brings back the tunnel it
+	// left: a request waits for it, or an order to stop, or a setting the
+	// tunnel takes, would be undone by the tunnel coming back.
+	wait := resumeWithin
+	if timeout > 0 && timeout < wait {
+		wait = timeout
+	}
+	deadline := time.Now().Add(wait)
+	for retryDuringRestore(err) && restoring() && time.Now().Before(deadline) {
+		time.Sleep(250 * time.Millisecond)
+		conn, err = dial(3 * time.Second)
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return resp, errNotInstalled

@@ -70,6 +70,12 @@ type Supervisor struct {
 	// TunnelOnly: the helper runs the tunnel alone; the app runs the other
 	// modes itself, and a second core on the same port would only fight it.
 	TunnelOnly bool
+	// AfterTunnel, when set, removes what a core of the tunnel may leave
+	// behind; it is called whenever such a core has ended.
+	AfterTunnel func() error
+	// ResumePath, when set, is where Leave puts the tunnel that runs for the
+	// supervisor started next to bring back (ResumeFile).
+	ResumePath string
 
 	mu      sync.Mutex
 	core    *exec.Cmd
@@ -89,13 +95,15 @@ type Supervisor struct {
 	orders int
 	// guardProven: the full guard was seen to let the core through.
 	guardProven bool
+	// inited: Init has run. stopping: the process is shutting down.
+	inited, stopping bool
 	// closeAfterStart releases what only the start of a core needed.
 	closeAfterStart func()
 }
 
 // Serve answers requests until the listener is closed.
 func (s *Supervisor) Serve(l net.Listener) error {
-	s.init()
+	s.Init()
 	for {
 		conn, err := l.Accept()
 		if err != nil {
@@ -105,9 +113,15 @@ func (s *Supervisor) Serve(l net.Listener) error {
 	}
 }
 
-func (s *Supervisor) init() {
+// Init prepares the supervisor and recovers any state left by a previous run.
+// Safe to call before Serve so signal handlers never race against startup.
+func (s *Supervisor) Init() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.inited {
+		return
+	}
+	s.inited = true
 	if s.Captured == nil {
 		s.Captured = tunPresent
 	}
@@ -126,6 +140,7 @@ func (s *Supervisor) init() {
 	if s.HomeDir == "" {
 		s.HomeDir = StateDir()
 	}
+	s.afterTunnel()
 	// What is found at start was left by a helper that died while something
 	// ran. What protection held stays held: the person turned it on and
 	// nothing took it off. The rest is put back.
@@ -143,6 +158,18 @@ func (s *Supervisor) init() {
 			s.status = Status{Blocked: true, Mode: ModeSystem}
 		} else {
 			s.clearProxy()
+		}
+	}
+	if req, ok := s.takeResume(); ok {
+		if err := s.check(req); err != nil {
+			log.Printf("the tunnel left from before is not brought back: %v", err)
+		} else {
+			s.last = req
+			s.lang = req.Lang
+			if s.status.Blocked {
+				s.status.Server, s.status.Policy = req.Server.Name, req.Policy
+			}
+			go s.bringBack(req, s.orders)
 		}
 	}
 }
@@ -221,6 +248,22 @@ func (s *Supervisor) Status() Status {
 }
 
 func (s *Supervisor) apply(req Request) error {
+	if err := s.check(req); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping {
+		return say.New("the helper is stopping")
+	}
+	s.orders++
+	// A core started for this request answers in its language.
+	s.lang = req.Lang
+	return s.run(req)
+}
+
+// check refuses a request to run that is not whole or not valid.
+func (s *Supervisor) check(req Request) error {
 	if err := ingest.Check(req.Server); err != nil {
 		return err
 	}
@@ -256,12 +299,7 @@ func (s *Supervisor) apply(req Request) error {
 			return err
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.orders++
-	// A core started for this request answers in its language.
-	s.lang = req.Lang
-	return s.run(req)
+	return nil
 }
 
 // run starts the core with the request, or moves a running core to it.
@@ -503,6 +541,9 @@ func (s *Supervisor) coreExited(cmd *exec.Cmd) {
 		return
 	}
 	s.core, s.toCore, s.replies = nil, nil, nil
+	if s.status.Mode == ModeTUN || s.last.Mode == ModeTUN {
+		s.afterTunnel()
+	}
 	was := s.status
 	guarded := s.Guard != nil && was.Guard == GuardFull
 	proxied := s.SystemProxy != nil && was.Mode == ModeSystem && s.last.Protect
@@ -701,11 +742,89 @@ func (s *Supervisor) send(kind byte, body []byte) (CoreReply, error) {
 func (s *Supervisor) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopLocked()
+}
+
+func (s *Supervisor) stopLocked() {
 	s.orders++
+	s.dropResume()
 	s.halt()
 	s.release()
 	s.clearProxy()
 	s.status = Status{}
+}
+
+// Shutdown ends the supervisor as its process exits, refusing any in-flight
+// apply that arrived before the listener closed. When leave is true, a full
+// guard and resume state stay for the helper started next.
+func (s *Supervisor) Shutdown(leave bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopping = true
+	if leave {
+		s.leaveLocked()
+	} else {
+		s.stopLocked()
+	}
+}
+
+// Leave ends the core for a supervisor that is going away while the system
+// keeps running, as when a package upgrade restarts the helper or the app.
+// With ResumePath, a tunnel that runs is left for the helper started next to
+// bring back. A full guard stays, without the device: the helper started
+// next finds it and holds the host closed until the tunnel is back or the
+// person says otherwise. Removing the helper
+// takes it off. So does a system proxy the person protected: it stays pointed
+// at the port, and the app started next finds it blocked.
+func (s *Supervisor) Leave() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.leaveLocked()
+}
+
+func (s *Supervisor) leaveLocked() {
+	s.orders++
+	full := s.Guard != nil && s.status.Guard == GuardFull
+	// Blocked in the system mode is a promise kept from before, by this
+	// supervisor or, through the mark, the one before it.
+	proxied := s.SystemProxy != nil && s.status.Mode == ModeSystem && (s.status.Blocked || s.status.Running && s.last.Protect)
+	s.leaveResume()
+	s.halt()
+	if full {
+		// Rules that could not be renewed are the old ones, still full: they stay.
+		if err := s.Guard.Engage("", s.CoreGID, true); err != nil {
+			log.Printf("guard: %v", err)
+		}
+	} else {
+		s.release()
+	}
+	if !proxied {
+		s.clearProxy()
+	}
+	s.status = Status{}
+}
+
+// Reassert puts the guard back when something else on the host removed its
+// rules, as a reload of a firewall that starts from an empty ruleset does.
+// Only a guard that can tell its rules are there takes part.
+func (s *Supervisor) Reassert() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	present, ok := s.Guard.(interface{ Present() bool })
+	if !ok || s.status.Guard == "" || present.Present() {
+		return
+	}
+	tun := ""
+	if s.status.Running {
+		tun = s.TunName()
+	}
+	if err := s.Guard.Engage(tun, s.CoreGID, s.status.Guard == GuardFull); err != nil {
+		log.Printf("guard: the rules were removed and could not be put back: %v", err)
+		s.status.guardErr = err
+		return
+	}
+	s.status.guardErr = nil
+	log.Printf("guard: the rules were removed by something else and are put back")
 }
 
 // halt ends the core process and nothing else. Caller holds mu.
@@ -723,6 +842,20 @@ func (s *Supervisor) halt() {
 	case <-time.After(5 * time.Second):
 		_ = cmd.Process.Kill()
 		<-exited
+	}
+	if s.status.Mode == ModeTUN || s.last.Mode == ModeTUN {
+		s.afterTunnel()
+	}
+}
+
+// afterTunnel cleans up after a core of the tunnel. It runs under mu, so a
+// core started next cannot have its own rules taken away. Caller holds mu.
+func (s *Supervisor) afterTunnel() {
+	if s.AfterTunnel == nil {
+		return
+	}
+	if err := s.AfterTunnel(); err != nil {
+		log.Printf("cleaning up after the tunnel: %v", err)
 	}
 }
 
@@ -746,20 +879,7 @@ func portFree(port int) bool {
 	return true
 }
 
-func tunPresent() bool {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return false
-	}
-	for _, a := range addrs {
-		if ipnet, ok := a.(*net.IPNet); ok {
-			if addr, ok := netip.AddrFromSlice(ipnet.IP); ok && tunPrefix.Contains(addr.Unmap()) {
-				return true
-			}
-		}
-	}
-	return false
-}
+func tunPresent() bool { return tunName() != "" }
 
 func parseResolvers(text string) []string {
 	fakeRange := netip.MustParsePrefix("198.18.0.0/15")

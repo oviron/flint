@@ -1,0 +1,180 @@
+# The packages of Flint for Linux: deb and rpm for amd64 and arm64, and one
+# for Arch Linux on x86_64. linux/build.sh --package runs nfpm with this from
+# the root of the repository, after it has built dist/linux/flint/:
+#
+#   VERSION=0.4.0 ARCH=amd64 nfpm package -f linux/nfpm.yaml -p deb|rpm|archlinux -t FILE
+#
+# The name is flint-desktop: in Fedora and Arch "flint" is the number theory
+# library FLINT.
+name: flint-desktop
+arch: ${ARCH}
+version: ${VERSION}
+maintainer: oviron <oviron@users.noreply.github.com>
+vendor: oviron
+homepage: https://github.com/oviron/flint
+license: GPL-3.0-only
+section: net
+description: |-
+  Desktop proxy client built on the mihomo core
+  Flint imports share links and subscriptions, routes by policy and runs in
+  three modes: a local HTTP and SOCKS port, the system proxy of GNOME or KDE
+  Plasma, or a tunnel for the whole computer with a guard against leaks. It
+  lives in the tray and opens a GTK 4 window when asked.
+
+# The window links GTK 4, libadwaita, json-glib, GLib, cairo, graphene, and
+# libqrencode and zbar for QR codes (what dpkg-shlibdeps finds in it); the
+# helper runs nft for the guard and ip for the routes of the tunnel; the app
+# asks for the administrator through pkexec and opens links with xdg-open.
+# The window names countries from iso-codes and draws flags with a color emoji
+# font; without them it shows codes and letters. The baseline is GTK 4.14 and
+# libadwaita 1.5, as in Ubuntu 24.04 and Debian 13.
+overrides:
+  deb:
+    depends:
+      - libc6
+      - libglib2.0-0t64 (>= 2.80)
+      - libgtk-4-1 (>= 4.14)
+      - libadwaita-1-0 (>= 1.5)
+      - libjson-glib-1.0-0 (>= 1.8)
+      - libcairo2
+      - libgraphene-1.0-0
+      - libqrencode4
+      - libzbar0t64
+      - nftables
+      - iproute2
+      - pkexec
+    recommends:
+      - xdg-utils
+      - iso-codes
+      - fonts-noto-color-emoji
+  rpm:
+    depends:
+      - glib2 >= 2.80
+      - gtk4 >= 4.14
+      - libadwaita >= 1.5
+      - json-glib >= 1.8
+      - cairo
+      - graphene
+      - qrencode-libs
+      - zbar-libs
+      - nftables
+      - iproute
+      - polkit
+    recommends:
+      - xdg-utils
+      - iso-codes
+      - google-noto-color-emoji-fonts
+  archlinux:
+    depends:
+      - glib2
+      - gtk4
+      - libadwaita
+      - json-glib
+      - cairo
+      - graphene
+      - qrencode
+      - zbar
+      - nftables
+      - iproute2
+      - polkit
+      # pacman leaves optional dependencies out, and links to a new release
+      # open with xdg-open.
+      - xdg-utils
+    # Optional dependencies on Arch.
+    recommends:
+      - "iso-codes: localized country names"
+      - "noto-fonts-emoji: country flag icons"
+
+contents:
+  - dst: /usr/lib/flint
+    type: dir
+    file_info:
+      mode: 0755
+  - src: dist/linux/flint/flint
+    dst: /usr/lib/flint/flint
+    file_info: {mode: 0755}
+  - src: dist/linux/flint/flintctl
+    dst: /usr/lib/flint/flintctl
+    file_info: {mode: 0755}
+  - src: dist/linux/flint/flint-core
+    dst: /usr/lib/flint/flint-core
+    file_info: {mode: 0755}
+  - src: dist/linux/flint/flint-helper
+    dst: /usr/lib/flint/flint-helper
+    file_info: {mode: 0755}
+  - src: dist/linux/flint/flint-window
+    dst: /usr/lib/flint/flint-window
+    file_info: {mode: 0755}
+  - src: ../lib/flint/flint
+    dst: /usr/bin/flint
+    type: symlink
+  - src: ../lib/flint/flintctl
+    dst: /usr/bin/flintctl
+    type: symlink
+
+  - src: linux/data/io.github.oviron.flint.desktop
+    dst: /usr/share/applications/io.github.oviron.flint.desktop
+    file_info: {mode: 0644}
+  - src: linux/data/io.github.oviron.flint.metainfo.xml
+    dst: /usr/share/metainfo/io.github.oviron.flint.metainfo.xml
+    file_info: {mode: 0644}
+  # pkexec reads it for /usr/lib/flint/flintctl helper ... (see the file).
+  - src: linux/data/io.github.oviron.flint.policy
+    dst: /usr/share/polkit-1/actions/io.github.oviron.flint.policy
+    file_info: {mode: 0644}
+
+  # Made from assets/icon-1024.png: for s in 16 24 32 48 64 128 256 512; do
+  # sips -Z $s assets/icon-1024.png --out linux/data/icons/$s.png; done
+  - src: linux/data/icons/16.png
+    dst: /usr/share/icons/hicolor/16x16/apps/io.github.oviron.flint.png
+    file_info: {mode: 0644}
+  - src: linux/data/icons/24.png
+    dst: /usr/share/icons/hicolor/24x24/apps/io.github.oviron.flint.png
+    file_info: {mode: 0644}
+  - src: linux/data/icons/32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/io.github.oviron.flint.png
+    file_info: {mode: 0644}
+  - src: linux/data/icons/48.png
+    dst: /usr/share/icons/hicolor/48x48/apps/io.github.oviron.flint.png
+    file_info: {mode: 0644}
+  - src: linux/data/icons/64.png
+    dst: /usr/share/icons/hicolor/64x64/apps/io.github.oviron.flint.png
+    file_info: {mode: 0644}
+  - src: linux/data/icons/128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/io.github.oviron.flint.png
+    file_info: {mode: 0644}
+  - src: linux/data/icons/256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/io.github.oviron.flint.png
+    file_info: {mode: 0644}
+  - src: linux/data/icons/512.png
+    dst: /usr/share/icons/hicolor/512x512/apps/io.github.oviron.flint.png
+    file_info: {mode: 0644}
+
+  - src: linux/data/copyright
+    dst: /usr/share/doc/flint-desktop/copyright
+    packager: deb
+    file_info: {mode: 0644}
+  # The directory too: one the package does not own stays after removal.
+  - dst: /usr/share/licenses/flint-desktop
+    type: dir
+    packager: rpm
+    file_info: {mode: 0755}
+  - src: LICENSE
+    dst: /usr/share/licenses/flint-desktop/LICENSE
+    type: license
+    packager: rpm
+    file_info: {mode: 0644}
+
+# The unit of the helper is not here: flintctl helper install writes it.
+scripts:
+  postinstall: linux/scripts/postinstall.sh
+  preremove: linux/scripts/preremove.sh
+archlinux:
+  packager: oviron <oviron@users.noreply.github.com>
+  scripts:
+    postupgrade: linux/scripts/postinstall.sh
+rpm:
+  compression: zstd:19
+deb:
+  # xz: every dpkg reads it.
+  compression: xz

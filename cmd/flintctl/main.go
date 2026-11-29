@@ -311,7 +311,7 @@ func cmdPolicy(st *store.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	return st.ImportPolicy(args[1], string(text))
+	return app.WritePolicy(st, args[1], string(text))
 }
 
 // current compiles the config for the selected server and policy.

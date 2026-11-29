@@ -194,35 +194,57 @@ func (s *Store) Update(edit func(*State) error) error {
 }
 
 func (s *Store) Save(state State) error {
-	raw, err := json.MarshalIndent(state, "", "  ")
+	keep, drop, err := s.PrepareSave(state)
 	if err != nil {
 		return err
 	}
-	return writeAtomic(s.statePath(), raw)
+	defer drop()
+	return keep()
+}
+
+// PrepareSave marshals state and writes it beside state.json so room and
+// permissions are checked before anything takes the change.
+func (s *Store) PrepareSave(state State) (keep func() error, drop func(), err error) {
+	raw, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return prepare(s.statePath(), raw)
 }
 
 func writeAtomic(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	keep, drop, err := prepare(path, data)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
+	defer drop()
+	return keep()
+}
+
+// prepare writes data beside path: keep puts it in place of path in one step,
+// and drop throws away what keep did not use.
+func prepare(path string, data []byte) (keep func() error, drop func(), err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return nil, nil, err
 	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
+	name := tmp.Name()
+	drop = func() { os.Remove(name) }
+	err = tmp.Chmod(0o600)
+	if err == nil {
+		_, err = tmp.Write(data)
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
+	if err == nil {
+		err = tmp.Sync()
 	}
-	if err := tmp.Close(); err != nil {
-		return err
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
 	}
-	return os.Rename(tmp.Name(), path)
+	if err != nil {
+		drop()
+		return nil, nil, err
+	}
+	return func() error { return os.Rename(name, path) }, drop, nil
 }
 
 // Put adds a server to a group, or replaces the one with the same name there
@@ -284,24 +306,30 @@ func (s *Store) policyPath(name string) string {
 // Builtin says whether a name is that of a built-in policy.
 func (s *Store) Builtin(name string) (policy.Policy, bool) { return policy.Builtin(name) }
 
-// CheckPolicy says whether a document could be stored under a name.
-func (s *Store) CheckPolicy(name, text string) error {
+// CheckPolicy validates and parses a policy document under a name.
+func (s *Store) CheckPolicy(name, text string) (policy.Policy, error) {
 	if !policyName.MatchString(name) {
-		return say.Errorf("policy name %q: use lower-case letters, digits, - and _", name)
+		return policy.Policy{}, say.Errorf("policy name %q: use lower-case letters, digits, - and _", name)
 	}
 	if _, isBuiltin := policy.Builtin(name); isBuiltin {
-		return say.Errorf("%q is a built-in policy and cannot be replaced", name)
+		return policy.Policy{}, say.Errorf("%q is a built-in policy and cannot be replaced", name)
 	}
-	_, err := policy.Parse(name, text)
-	return err
+	return policy.Parse(name, text)
 }
 
 // ImportPolicy checks a policy document and stores it under a name.
 func (s *Store) ImportPolicy(name, text string) error {
-	if err := s.CheckPolicy(name, text); err != nil {
+	if _, err := s.CheckPolicy(name, text); err != nil {
 		return err
 	}
 	return writeAtomic(s.policyPath(name), []byte(text))
+}
+
+// PreparePolicy writes a validated policy document beside the one it replaces:
+// keep puts it in place, and drop throws it away. A disk without room fails
+// here, before anything takes the rules.
+func (s *Store) PreparePolicy(name, text string) (keep func() error, drop func(), err error) {
+	return prepare(s.policyPath(name), []byte(text))
 }
 
 // RemovePolicy deletes an imported policy; the built-in ones stay.

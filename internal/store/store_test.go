@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oviron/flint/internal/ingest"
 )
@@ -121,5 +122,40 @@ func TestPortableDir(t *testing.T) {
 	}
 	if dir, ok := portableDir(other); !ok || dir != filepath.Join(other, PortableData) {
 		t.Fatalf("portable data at %q, %v", dir, ok)
+	}
+}
+
+// A hold keeps out the next one, also from another opening of the store, until
+// it is let go.
+func TestHoldKeepsOthersOut(t *testing.T) {
+	s := open(t)
+	other, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := s.Hold()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan func(), 1)
+	go func() {
+		r, err := other.Hold()
+		if err != nil {
+			t.Error(err)
+			r = func() {}
+		}
+		got <- r
+	}()
+	select {
+	case <-got:
+		t.Fatal("a second hold got in while the first was held")
+	case <-time.After(200 * time.Millisecond):
+	}
+	release()
+	select {
+	case r := <-got:
+		r()
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second hold did not get in once the first was let go")
 	}
 }

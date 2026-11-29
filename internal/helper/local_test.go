@@ -15,7 +15,7 @@ func TestLocalRunsTheProxyModes(t *testing.T) {
 	s.HomeDir = t.TempDir()
 	s.Listening = func(int) bool { return true }
 	s.PortFree = func(int) bool { return true }
-	s.init()
+	s.Init()
 	local.mu.Lock()
 	local.s = s
 	local.mu.Unlock()

@@ -1,0 +1,170 @@
+/* The few looks libadwaita has no class for. Colours are the named colours of
+   the theme, so the light and the dark style follow by themselves. */
+
+/* As much room under the card as over it: a list that runs under the card
+   shows its line there, not a row cut at the card's edge. */
+.status-header {
+  padding: 12px 18px 12px 18px;
+}
+
+.status-card {
+  padding: 16px 18px 14px 16px;
+}
+
+/* A narrow header: the switches over the choices, and closer to the edges. */
+.status-header.narrow {
+  padding: 10px 12px 10px 12px;
+}
+
+.status-header.narrow .status-card {
+  padding: 12px 12px 12px 12px;
+}
+
+.status-header.narrow .linked > button {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* A state that asks for attention colours the card from its left edge. */
+.status-card.on {
+  background-image: linear-gradient(to right, alpha(@success_color, 0.16), alpha(@success_color, 0.04) 45%, alpha(@success_color, 0) 90%);
+}
+
+.status-card.warn {
+  background-image: linear-gradient(to right, alpha(@warning_color, 0.16), alpha(@warning_color, 0.04) 45%, alpha(@warning_color, 0) 90%);
+}
+
+.status-card.blocked {
+  background-image: linear-gradient(to right, alpha(@error_color, 0.20), alpha(@error_color, 0.05) 45%, alpha(@error_color, 0) 90%);
+}
+
+/* A round badge that says the state with a symbol and a colour. */
+.badge {
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 999px;
+  background-color: alpha(currentColor, 0.15);
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.3);
+}
+
+.badge.on,
+.traffic-graph.on {
+  color: @success_color;
+}
+
+.badge.warn,
+.traffic-graph.warn {
+  color: @warning_color;
+}
+
+.badge.blocked,
+.traffic-graph.blocked {
+  color: @error_color;
+}
+
+.badge.off,
+.traffic-graph.off {
+  color: alpha(@window_fg_color, 0.55);
+}
+
+.server-tabs {
+  margin: 0 18px 2px 18px;
+}
+
+/* The list of servers spans the page, its rows inset like the sidebar's. */
+listview.server-list {
+  background: none;
+  padding: 4px 12px 12px 12px;
+}
+
+listview.server-list > row {
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+listview.server-list > row.group-heading {
+  margin-top: 10px;
+  min-height: 30px;
+}
+
+listview.server-list > row.group-heading:hover {
+  background: none;
+}
+
+.delay-dot {
+  font-size: 12px;
+}
+
+.delay-dot.quick {
+  color: @success_color;
+}
+
+.delay-dot.bearable {
+  color: @yellow_4;
+}
+
+.delay-dot.slow {
+  color: @orange_3;
+}
+
+.delay-dot.failed {
+  color: @error_color;
+}
+
+/* Something dragged over the page: it takes links, files and pictures. */
+.servers-page:drop(active) {
+  box-shadow: inset 0 0 0 2px @accent_color;
+  background-color: alpha(@accent_bg_color, 0.08);
+}
+
+/* A code is read against white, whatever the theme. */
+.qr-plate {
+  background-color: white;
+  border-radius: 12px;
+  padding: 14px;
+}
+
+/* Routing: the policies, inset like the servers, each with a tile. */
+list.policy-list {
+  background: none;
+  padding: 4px 12px 12px 12px;
+}
+
+.policy-tile {
+  border-radius: 8px;
+  color: white;
+}
+
+.policy-tile.blue { background-color: #3584e4; }
+.policy-tile.teal { background-color: #2190a4; }
+.policy-tile.indigo { background-color: #6a5acd; }
+.policy-tile.red { background-color: #e01b24; }
+.policy-tile.gray { background-color: #77767b; }
+
+/* The fields of lines in the policy editor. */
+.policy-field > textview,
+.policy-field > textview > text {
+  background-color: transparent;
+}
+
+.policy-field:focus-within {
+  box-shadow: inset 0 0 0 2px alpha(@accent_color, 0.5);
+}
+
+.routing-page:drop(active) {
+  box-shadow: inset 0 0 0 2px @accent_color;
+  background-color: alpha(@accent_bg_color, 0.08);
+}
+
+/* The connections: a table across the page, inset as the list of servers. */
+columnview.connection-table {
+  background: none;
+  margin: 0 12px 12px 12px;
+}
+
+/* The log: lines in a face of fixed width, close together. */
+textview.log-view,
+textview.log-view > text {
+  background-color: transparent;
+  font-size: 0.9em;
+}

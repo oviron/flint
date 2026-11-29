@@ -84,6 +84,10 @@ func TestCoreAcceptsTheTUNConfig(t *testing.T) {
 		if native := tun.DNSMode == "native"; native != (os == "darwin") {
 			t.Fatalf("%s: dns-mode is %q", os, tun.DNSMode)
 		}
+		linux := os == "linux"
+		if (tun.Device == LinuxDevice) != linux || (tun.IPRoute2TableIndex == LinuxRouteTable) != linux || (tun.IPRoute2RuleIndex == LinuxRuleIndex) != linux {
+			t.Fatalf("%s: the device and its routing rules are named for Linux only: %+v", os, tun)
+		}
 		if parsed.General.MixedPort != 0 || parsed.General.IPv6 || !parsed.DNS.Enable {
 			t.Fatalf("%s: a TUN config opens no local port, keeps IPv6 off and runs DNS", os)
 		}

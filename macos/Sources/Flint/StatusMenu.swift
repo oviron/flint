@@ -114,7 +114,8 @@ final class StatusMenu: NSObject, NSMenuDelegate, NSPopoverDelegate {
         let groups = Dictionary(grouping: model.view.servers, by: \.group)
         for group in groups.keys.sorted() {
             if groups.count > 1 {
-                serverMenu.addItem(.sectionHeader(title: group))
+                // The servers added by hand, as the window names them.
+                serverMenu.addItem(.sectionHeader(title: group == "default" ? L("Added by Hand") : group))
             }
             for server in groups[group] ?? [] {
                 let entry = NSMenuItem(title: server.name, action: #selector(pickServer(_:)), keyEquivalent: "")

@@ -257,7 +257,7 @@ final class Model {
     }
 
     func importPolicy(name: String, text: String, then done: @escaping (String?) -> Void) {
-        request("do", ["op": "policyImport", "name": name, "text": text], quiet: true) { done($0.error) }
+        request("change", ["op": "policyImport", "name": name, "text": text], quiet: true) { done($0.error) }
     }
 
     func remove(policy: String) { request("do", ["op": "policyRemove", "name": policy]) }

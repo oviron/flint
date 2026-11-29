@@ -1,7 +1,7 @@
 // Package model is what a front end knows, kept in one place: the state of
 // the engine and of the helper, what is in progress, the measurements, the
 // traffic. Every window and menu reads it and hears when it changes. The
-// macOS and Windows apps both run on it, through internal/agent, so the
+// macOS, Windows and Linux apps all run on it, through internal/agent, so the
 // rules are written once.
 package model
 
@@ -59,6 +59,10 @@ type Model struct {
 	Call func(bridge.Request) bridge.Reply
 	// Lang is the language messages are written in.
 	Lang string
+	// NoAutoConnect keeps the connection as it is at start even when the
+	// person asked to connect then: a host that starts again after an
+	// upgrade puts back what was on itself.
+	NoAutoConnect bool
 
 	mu         sync.Mutex
 	view       app.View
@@ -301,7 +305,7 @@ func (m *Model) finish(reply bridge.Reply, quiet, done bool) {
 	if !m.started && m.haveView && m.haveStatus {
 		m.started = true
 		// Once, at start: connect if that is what the person set.
-		autoConnect = m.view.AutoConnect && m.helperReady() && !m.status.Running && !m.status.Blocked && m.selected() != nil && !m.busy
+		autoConnect = !m.NoAutoConnect && m.view.AutoConnect && m.helperReady() && !m.status.Running && !m.status.Blocked && m.selected() != nil && !m.busy
 	}
 	m.mu.Unlock()
 	m.askExit()
@@ -358,6 +362,21 @@ func (m *Model) Toggle() {
 	m.mu.Unlock()
 	m.changed()
 	m.call(m.engine, bridge.Request{Op: op}, func(r bridge.Reply) {
+		m.finish(r, false, true)
+	})
+}
+
+// TurnOn turns the connection on unless it is already running or busy.
+func (m *Model) TurnOn() {
+	m.mu.Lock()
+	if m.busy || m.status.Running {
+		m.mu.Unlock()
+		return
+	}
+	m.busy = true
+	m.mu.Unlock()
+	m.changed()
+	m.call(m.engine, bridge.Request{Op: "on"}, func(r bridge.Reply) {
 		m.finish(r, false, true)
 	})
 }
