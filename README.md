@@ -134,11 +134,11 @@ Your servers and settings stay in `~/.config/flint`, and if you turned on **Laun
 rm -rf ~/.config/flint ~/.config/autostart/io.github.oviron.flint.desktop
 ```
 
-- **Tray icon:** Flint shows its icon through StatusNotifierItem, which KDE Plasma, Xfce and Cinnamon display, and GNOME only with the AppIndicator extension. Without the icon Flint still runs: opening Flint from the applications menu brings up its window, and the window's main menu has **Disconnect** and **Quit Flint**. On Wayland, only the applications menu brings a window that is already open to the front: running `flint` in a terminal cannot, and the desktop shows a notice instead.
+- **Tray icon:** Flint shows its icon through StatusNotifierItem, which KDE Plasma, Xfce and Cinnamon display, and GNOME only with the AppIndicator extension. Without the icon Flint still runs: opening Flint from the applications menu brings up its window, and the window's main menu has **Disconnect** and **Quit Flint**. On Wayland, the applications menu and the tray icon or its menu bring a window that is already open to the front; running `flint` in a terminal cannot, and the desktop shows a notice instead.
 - **TUN:** the first time you pick TUN, Flint asks for an administrator password to install its helper: a systemd service that runs the tunnel.
 - **System Proxy:** works in GNOME and KDE Plasma, and in desktops that use GNOME's proxy settings (Cinnamon, Budgie). Elsewhere, use Port Only and point programs at `127.0.0.1:7890`.
 - **Leak protection:** the TUN guard covers the computer's own traffic, not what the computer forwards for containers and virtual machines. As on the other systems, the local network stays reachable outside the tunnel.
-- **Upgrades:** after the package manager installs a new version, a running Flint restarts as that version by itself and tries to turn the connection back on if it was on; if it is still off a minute later, connect again. Under TUN with full protection, traffic past the tunnel stays blocked while the helper restarts.
+- **Upgrades:** after the package manager installs a new version, a running Flint restarts as that version by itself and tries to turn the connection back on if it was on; if it is still off a minute later, connect again. A tunnel turned on with `flintctl on`, with no app running, comes back by itself once the helper has restarted. Under TUN with full protection, traffic past the tunnel stays blocked while the helper restarts.
 - **Not on Linux:** the global connect shortcut.
 
 </details>
@@ -201,7 +201,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 
 - **Least privilege by default:** *Port Only* and *System Proxy* run the mihomo core as an unprivileged child process owned by your user. Quitting Flint stops the core immediately.
 - **On-demand TUN helper:** Only *TUN* mode requires administrator rights. The first time you select TUN, Flint prompts to install a minimal privileged helper (`launchd` daemon on macOS, Windows Service on Windows, systemd service on Linux). The helper never accepts raw mihomo YAML from the unprivileged UI — it validates typed server and rule structures and compiles the core config itself.
-- **Leak protection after a restart:** the rules of the TUN guard do not survive a restart of the computer. From boot until Flint is connected again in TUN, traffic goes out directly. With **Launch at Login** and **Connect when Flint starts** on, Flint connects right after you sign in; if that fails, traffic stays direct until you connect.
+- **Leak protection after a restart:** the rules of the TUN guard do not survive a restart of the computer. From boot until Flint is connected again in TUN, traffic goes out directly. With **Launch at Login** and **Connect when Flint starts** on, Flint connects right after you sign in; on Linux, where Flint may start before its helper answers, it keeps trying for up to two minutes. If that fails, traffic stays direct until you connect.
 - **Window on demand:** on Windows and Linux the window is a separate process that starts when you open it and exits when you close it; the engine and the tray icon stay in `Flint.exe` or `flint`.
 - **CLI included:** `flintctl` drives server import, listing, selection, policies, latency checks, and TUN control from the terminal. Run `flintctl` with no arguments for usage.
 

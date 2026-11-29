@@ -139,15 +139,18 @@ func main() {
 		}
 	}()
 	h.model.OnChange(h.keepOn)
-	// Started again after an upgrade, what was on before decides, not the
-	// setting to connect at start. In the environment, not a flag: a
-	// version that does not know it still starts.
+	// The host connects by itself, not the model, which tries once: started
+	// again after an upgrade, what was on before decides; otherwise the
+	// setting to connect at start. The resume is in the environment, not a
+	// flag: a version that does not know it still starts.
+	h.model.NoAutoConnect = true
 	if resume := os.Getenv(resumeEnv); resume != "" {
 		os.Unsetenv(resumeEnv)
-		h.model.NoAutoConnect = true
 		if resume == "on" {
 			h.reconnect()
 		}
+	} else {
+		h.connectAtStart()
 	}
 	h.startUpdater()
 	h.keepLogin()

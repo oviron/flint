@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-	"sync"
 	"syscall"
 	"time"
 
@@ -109,38 +108,12 @@ func (h *host) keepOn() {
 
 // reconnect turns the connection on again, as it was before the upgrade that
 // started this Flint, once its mode can run: the tunnel needs the helper of
-// this version. Blocked counts as off: the guard held the host closed for the
-// connection to come back. A helper that is still starting may refuse; it is
-// tried three times, a few seconds apart. A minute on, it gives up, and the
-// person decides.
+// this version, and what runs counts once it says so (the old one may still
+// hold the tunnel it is about to lose). Blocked counts as off: the guard held
+// the host closed for the connection to come back. A helper that is still
+// starting may refuse; it is tried three times, a few seconds apart. A minute
+// on, or once the person changes the connection, it stops, and the person
+// decides.
 func (h *host) reconnect() {
-	var mu sync.Mutex
-	var stop func()
-	until := time.Now().Add(time.Minute)
-	var next time.Time
-	tries := 0
-	check := func() {
-		s := h.model.Snapshot()
-		mu.Lock()
-		defer mu.Unlock()
-		if stop == nil {
-			return
-		}
-		now := time.Now()
-		// What runs counts once the helper of this version says so: the old
-		// one may still hold the tunnel it is about to lose.
-		ready := s.Loaded && !s.Busy && s.HelperReady
-		switch {
-		case now.After(until) || tries == 3 || ready && s.Status.Running:
-			stop()
-			stop = nil
-		case ready && !now.Before(next):
-			tries++
-			next = now.Add(4 * time.Second)
-			go h.model.Toggle()
-		}
-	}
-	mu.Lock()
-	stop = h.model.OnChange(check)
-	mu.Unlock()
+	h.keepConnecting(tries{count: 3, pause: 4 * time.Second, within: time.Minute}, nil, nil)
 }
