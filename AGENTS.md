@@ -53,6 +53,10 @@ menu of Windows and Linux (`internal/tray`).
   helper accepts only the server shape `ingest` produces and rules `policy`
   produces. A new server field or rule type has to be added to those checks.
 - "On" means the tunnel device exists, not that the core accepted a config.
+- While connected, a change of the settings is kept only after what runs has
+  taken it (`app.change`): an edit the core refuses, such as a port another
+  program holds, is not written, or the next change of anything would apply
+  it unasked.
 - Public files are in English and carry no private context.
 
 ## Layout
@@ -98,7 +102,9 @@ menu of Windows and Linux (`internal/tray`).
 - `linux/window` — the GTK window, Vala with meson. Each page keeps to its own
   files (`src/pages/<name>.vala`, `src/servers/`) with its own `sources +=`
   line in `meson.build`; what pages share is in `src/` (`types.vala` is the
-  model, `agent.vala` the connection). QR codes are the meson option `qr`,
+  model, `agent.vala` the connection). A window action with keys is added
+  with `MainWindow.add_keyed`, which turns it off while a dialog is open so
+  the keys stay with the dialog. QR codes are the meson option `qr`,
   on by default (`-Dqr=disabled` builds without them).
 - `linux/data` — the `.desktop` file, the AppStream metainfo, the polkit
   action for `flintctl helper`, the icons and the Debian copyright. The app ID
@@ -106,8 +112,12 @@ menu of Windows and Linux (`internal/tray`).
 - `linux/build.sh` — builds the five programs into `dist/linux/flint/` and,
   with `--package`, the packages; `linux/nfpm.yaml` describes the packages
   (`flint-desktop`: `/usr/lib/flint`, links in `/usr/bin`) and
-  `linux/scripts` holds their scripts, which restart the helper on upgrade
-  and remove it with the package.
+  `linux/scripts` holds their scripts. After an upgrade they restart the
+  helper and send SIGUSR1 to every `flint` whose program was replaced; it
+  starts again as the new version (same process, `syscall.Exec`) and turns
+  back on what was on. Before removal they send SIGTERM to every `flint`
+  running from `/usr/lib/flint`, which turns its connection off and quits,
+  then remove the helper the package installed.
 - `macos` — the AppKit app, a Swift package that links the bridge.
 - `l10n` — the strings of every app, keyed by their English text, in the
   macOS formats; `ru.lproj` holds the Russian. The Windows parts read the same

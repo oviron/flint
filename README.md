@@ -50,7 +50,7 @@ Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.
   - **TUN** — whole-host tunnel with an optional kill-switch guard (`pf` on macOS, WFP on Windows, nftables on Linux) that blocks leaks including IPv6, even if the core crashes.
 - **Routing policies & visual editor:** switch between built-in policies (*Russia direct*, *Local addresses direct*, *Everything through the server*) or write your own using domain lists, GeoSite/GeoIP rule sets, and raw mihomo rules.
 - **Real latency & exit inspection:** measures warm-connection response times, detects each server's actual exit country and IP, tracks live upload/download throughput, and lets you inspect or close individual connections.
-- **Subscriptions & backups:** scheduled subscription updates with traffic quota display (`Subscription-Userinfo`), plus encrypted-permission (`0600`) full JSON backups.
+- **Subscriptions & backups:** scheduled subscription updates with traffic quota display (`Subscription-Userinfo`), plus full JSON backups that only your user can read (`0600`).
 - **Built for daily desktop use:** quick controls in the menu bar or tray, global connect shortcut (macOS and Windows), launch at login, optional LAN sharing with Basic/SOCKS5 authentication, English & Russian UI, and an optional **Captain Flint** pirate icon in Settings.
 
 ## Screenshots
@@ -118,7 +118,7 @@ sudo dnf install ./Flint-X.Y.Z-linux-x64.rpm          # Fedora
 sudo pacman -U ./Flint-X.Y.Z-linux-x64.pkg.tar.zst    # Arch
 ```
 
-Start Flint from the applications menu or with `flint`; `flintctl` is installed too. To remove it, first quit Flint (**Quit Flint** in the tray menu or the window's main menu), so that it disconnects and puts the system proxy back, then:
+Start Flint from the applications menu or with `flint`; `flintctl` is installed too. To remove it:
 
 ```sh
 sudo apt remove flint-desktop     # Debian, Ubuntu
@@ -126,12 +126,13 @@ sudo dnf remove flint-desktop     # Fedora
 sudo pacman -R flint-desktop      # Arch
 ```
 
-Removing the package also removes the TUN helper it installed. A helper installed from a build of your own stays; remove it with `sudo flintctl helper uninstall` from that build.
+Removing the package quits a running Flint, which turns its connection off and puts the system proxy back, and removes the TUN helper the package installed. A helper installed from a build of your own stays; remove it with `sudo flintctl helper uninstall` from that build.
 
 - **Tray icon:** Flint shows its icon through StatusNotifierItem, which KDE Plasma, Xfce and Cinnamon display, and GNOME only with the AppIndicator extension. Without the icon Flint still runs: opening Flint from the applications menu brings up its window, and the window's main menu has **Disconnect** and **Quit Flint**.
 - **TUN:** the first time you pick TUN, Flint asks for an administrator password to install its helper: a systemd service that runs the tunnel.
 - **System Proxy:** works in GNOME and KDE Plasma, and in desktops that use GNOME's proxy settings (Cinnamon, Budgie). Elsewhere, use Port Only and point programs at `127.0.0.1:7890`.
 - **Leak protection:** the TUN guard covers the computer's own traffic, not what the computer forwards for containers and virtual machines. As on the other systems, the local network stays reachable outside the tunnel.
+- **Upgrades:** after the package manager installs a new version, a running Flint restarts as that version by itself and turns the connection back on if it was on. Under TUN with full protection the guard stays in place the whole time and the connection comes back on its own.
 - **Not on Linux:** the global connect shortcut.
 
 </details>
@@ -171,7 +172,7 @@ Removing the package also removes the TUN helper it installed. A helper installe
 
 ## Updates & Verification
 
-Flint checks GitHub Releases once a day (configurable in Settings). Installed macOS and Windows copies download, verify, and apply updates automatically; portable copies open the release page. On Linux, Flint offers the new version in the tray menu and in Settings and opens its release page when you choose it; install the new package with your package manager.
+Flint checks GitHub Releases once a day (configurable in Settings). Installed macOS and Windows copies download, verify, and apply updates automatically; portable copies open the release page. On Linux, Flint offers the new version in the tray menu and in Settings and opens its release page when you choose it; install the new package with your package manager, and a running Flint restarts as the new version by itself.
 
 An update is only offered and installed if:
 1. `SHA256SUMS.sig` verifies against the project's **Ed25519** public key compiled into Flint.
