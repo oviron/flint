@@ -277,6 +277,9 @@ namespace Flint {
             scroller = new Gtk.ScrolledWindow ();
             scroller.vexpand = true;
             scroller.child = table;
+            // A bar that shows itself on every move would redraw the table
+            // many times a second while the rows move under the pointer.
+            scroller.overlay_scrolling = false;
             // A new order is read from its top. The list keeps the row it
             // shows first in view, wherever the order takes it.
             table.sorter.changed.connect (() => {
@@ -461,9 +464,7 @@ namespace Flint {
         }
 
         /// Brings the items to the connections given, in their order: a
-        /// connection still open keeps its item and its row. The core keeps
-        /// its order, so the closed ones go and the new ones come in where
-        /// they stand, a run at a time.
+        /// connection still open keeps its item and its row.
         void take (GenericArray<Connection> all) {
             var old = items;
             var next = new Object[all.length];
@@ -485,59 +486,37 @@ namespace Flint {
                 next[k] = item;
             }
             items = kept;
+            // The table keeps the row it shows first in view, wherever it
+            // goes; a reader at the top stays at the top, as in the other
+            // windows, and sees the new connections come.
             var top = scroller.vadjustment.value < 1;
+            var first = sorted.get_n_items () > 0 ? sorted.get_item (0) : null;
 
-            uint i = 0;
-            int j = 0;
-            while (i < store.get_n_items () || j < next.length) {
-                var n = store.get_n_items ();
-                var at = i < n ? (ConnItem) store.get_item (i) : null;
-                if (at != null && kept.lookup (at.id) != at) {
-                    uint run = 1;
-                    while (i + run < n && gone (kept, store.get_item (i + run))) {
-                        run++;
-                    }
-                    store.splice (i, run, {});
-                    continue;
-                }
-                if (j < next.length && at == next[j]) {
-                    i++;
-                    j++;
-                    continue;
-                }
-                if (j < next.length && gone (old, next[j])) {
-                    int run = 1;
-                    while (j + run < next.length && gone (old, next[j + run])) {
-                        run++;
-                    }
-                    store.splice (i, 0, next[j:j + run]);
-                    i += run;
-                    j += run;
-                    continue;
-                }
-                // The order changed some other way: the rest is put as it is.
-                store.splice (i, n - i, next[j:next.length]);
-                break;
+            // One change from the first item that differs to the last: GTK 4.14
+            // binds a row again whenever its position moves, so a change at a
+            // time would bind the rows after it again for each.
+            uint n = store.get_n_items ();
+            uint m = next.length;
+            uint head = 0;
+            while (head < n && head < m && store.get_item (head) == next[head]) {
+                head++;
             }
-            // An order by a number follows the numbers; a reader at the top
-            // stays at the top.
-            // The list keeps its first row in view, so it is brought back only
-            // when another row comes first.
+            uint tail = 0;
+            while (tail < n - head && tail < m - head && store.get_item (n - 1 - tail) == next[m - 1 - tail]) {
+                tail++;
+            }
+            if (head < n || head < m) {
+                store.splice (head, n - head - tail, next[head:m - tail]);
+            }
+            // An order by a number follows the numbers.
             if (moved && ((Gtk.ColumnViewSorter) table.sorter).primary_sort_column != null) {
-                var first = sorted.get_n_items () > 0 ? sorted.get_item (0) : null;
                 resorting = true;
                 table.sorter.changed (Gtk.SorterChange.DIFFERENT);
                 resorting = false;
-                if (top && sorted.get_n_items () > 0 && sorted.get_item (0) != first) {
-                    table.scroll_to (0, null, Gtk.ListScrollFlags.NONE, null);
-                }
             }
-        }
-
-        /// The item is not the one the table holds for its connection.
-        static bool gone (HashTable<string, ConnItem> table, Object o) {
-            var item = (ConnItem) o;
-            return table.lookup (item.id) != item;
+            if (top && sorted.get_n_items () > 0 && sorted.get_item (0) != first) {
+                table.scroll_to (0, null, Gtk.ListScrollFlags.NONE, null);
+            }
         }
 
         /// The menu of the row under a right click.
