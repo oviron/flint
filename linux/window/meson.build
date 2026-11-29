@@ -28,7 +28,8 @@ vala_args = [
 ]
 
 # QR codes: drawing a server as a code and reading codes from pictures.
-# They take two more system libraries, so they are off unless asked for.
+# They take two more system libraries, libqrencode and zbar;
+# -Dqr=disabled builds without them.
 qrencode = dependency('libqrencode', required: get_option('qr'))
 zbar = dependency('zbar', required: get_option('qr'))
 if qrencode.found() and zbar.found()
