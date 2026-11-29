@@ -90,12 +90,16 @@ namespace Flint {
 
             var click = new Gtk.GestureClick ();
             click.button = Gdk.BUTTON_SECONDARY;
-            click.pressed.connect ((n, x, y) => {
-                if (list_item != null) {
-                    page.open_menu (this, list_item.position, x, y);
-                }
-            });
+            // A method, not a closure: a closure would hold the row and the
+            // page, and the row holds it.
+            click.pressed.connect (pressed);
             add_controller (click);
+        }
+
+        void pressed (int n, double x, double y) {
+            if (list_item != null) {
+                page.open_menu (this, list_item.position, x, y);
+            }
         }
 
         public void bind (LogItem item, Gtk.ListItem li) {
@@ -190,6 +194,11 @@ namespace Flint {
                     menu.unparent ();
                 }
             });
+            root.notify["parent"].connect (() => {
+                if (root != null && root.parent == null) {
+                    release ();
+                }
+            });
 
             row_actions = new SimpleActionGroup ();
             var copy_action = new SimpleAction ("copy", null);
@@ -212,7 +221,11 @@ namespace Flint {
             read ();
             if (timer == 0) {
                 timer = Timeout.add_seconds (2, () => {
-                    read ();
+                    // The sidebar of a narrow window covers the page
+                    // without leaving it.
+                    if (list.get_mapped ()) {
+                        read ();
+                    }
                     return Source.CONTINUE;
                 });
             }
@@ -230,6 +243,27 @@ namespace Flint {
                 Source.remove (timer);
                 timer = 0;
             }
+        }
+
+        /// A page the window let go of lets go of its widgets: they hold the
+        /// page in their handlers, and the page holds them.
+        void release () {
+            stop ();
+            if (menu != null) {
+                menu.unparent ();
+            }
+            menu = null;
+            root = null;
+            stack = null;
+            scroller = null;
+            list = null;
+            selection = null;
+            filtered = null;
+            filter = null;
+            store = null;
+            empty = null;
+            row_actions = null;
+            raw = "";
         }
 
         public void search (string text) {
@@ -257,7 +291,8 @@ namespace Flint {
             window.agent.aside.begin (new Request ("log"), (o, res) => {
                 var reply = window.agent.aside.end (res);
                 reading = false;
-                if (read_once && reply.log == raw) {
+                // A failed read is not an empty log.
+                if (root == null || reply.error != "" || (read_once && reply.log == raw)) {
                     return;
                 }
                 read_once = true;

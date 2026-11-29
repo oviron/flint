@@ -56,7 +56,7 @@ namespace Flint {
             }
             rule = rule_title (c.rule);
             // The search finds what the core says and what the row says.
-            haystack = string.join (" ", c.host, c.via, c.rule, through, rule).casefold ();
+            haystack = string.join (" ", host, c.via, c.rule, through, rule).casefold ();
             bool moved;
             take (c, out moved);
         }
@@ -303,6 +303,12 @@ namespace Flint {
                     menu.unparent ();
                 }
             });
+            root.map.connect (() => update (false));
+            root.notify["parent"].connect (() => {
+                if (root != null && root.parent == null) {
+                    release ();
+                }
+            });
 
             pause = new Gtk.Button ();
             pause.clicked.connect (() => paused = !paused);
@@ -424,8 +430,9 @@ namespace Flint {
         }
 
         public void update (bool force) {
-            // The list changes every second; nothing to do while nobody looks.
-            if (!visible) {
+            // The list changes every second; nothing to do while nobody looks,
+            // the sidebar of a narrow window covering the page included.
+            if (!visible || !root.get_mapped ()) {
                 return;
             }
             var s = agent.s;
@@ -571,17 +578,52 @@ namespace Flint {
         void close_connection (ConnItem item) {
             var r = new Request ("close");
             r.name = item.id;
-            agent.aside.begin (r);
-            // A paused list does not hear of it: the row goes now.
-            if (frozen != null) {
-                for (int i = 0; i < frozen.length; i++) {
-                    if (frozen[i].id == item.id) {
-                        frozen.remove_index (i);
-                        break;
-                    }
+            var id = item.id;
+            agent.aside.begin (r, (o, res) => {
+                var reply = agent.aside.end (res);
+                if (root == null) {
+                    return;
                 }
-                update (false);
+                if (reply.error != "") {
+                    Ui.toast (reply.error);
+                    return;
+                }
+                // A paused list does not hear of it: the row goes now.
+                if (frozen != null) {
+                    for (int i = 0; i < frozen.length; i++) {
+                        if (frozen[i].id == id) {
+                            frozen.remove_index (i);
+                            break;
+                        }
+                    }
+                    update (false);
+                }
+            });
+        }
+
+        /// A page the window let go of lets go of its widgets: they hold the
+        /// page in their handlers, and the page holds them.
+        void release () {
+            visible = false;
+            if (menu != null) {
+                menu.unparent ();
             }
+            menu = null;
+            menu_item = null;
+            root = null;
+            stack = null;
+            table = null;
+            scroller = null;
+            selection = null;
+            sorted = null;
+            filtered = null;
+            filter = null;
+            store = null;
+            empty = null;
+            pause = null;
+            row_actions = null;
+            items.remove_all ();
+            frozen = null;
         }
     }
 }
