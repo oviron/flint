@@ -67,8 +67,12 @@ func main() {
 	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	// Closed once a stop is under way: the listener closing then is the end
+	// asked for, not a failure.
+	stopping := make(chan struct{})
 	go func() {
 		<-stop
+		close(stopping)
 		if runtime.GOOS == "linux" {
 			// systemd stops the helper to restart it, as an upgrade of the
 			// package does; a full guard outlives it. Uninstalling removes it.
@@ -89,5 +93,12 @@ func main() {
 		}()
 	}
 	log.Printf("listening on %s for uid %d", path, *uid)
-	log.Fatal(sup.Serve(helper.OnlyFor(listener, *uid)))
+	err = sup.Serve(helper.OnlyFor(listener, *uid))
+	select {
+	case <-stopping:
+		// The stop exits with success once it has cleaned up.
+		select {}
+	default:
+		log.Fatal(err)
+	}
 }
