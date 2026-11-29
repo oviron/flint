@@ -233,7 +233,11 @@ namespace Flint.Qr {
                 // next; what is said then is the size.
                 Error? broke = null;
                 try {
-                    for (var n = input.read (chunk); n > 0 && !large; n = input.read (chunk)) {
+                    while (!large) {
+                        var n = input.read (chunk);
+                        if (n <= 0) {
+                            break;
+                        }
                         loader.write (chunk[0:(int) n]);
                     }
                 } catch (Error e) {
