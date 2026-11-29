@@ -182,7 +182,7 @@ func TestTwoProgramsKeepWhatRanLast(t *testing.T) {
 		go func() {
 			err := SetPort(other, 7892)
 			if err == nil {
-				_, err = Off(other)
+				_, err = Off()
 			}
 			otherDone <- err
 		}()
@@ -207,58 +207,30 @@ func TestTwoProgramsKeepWhatRanLast(t *testing.T) {
 	}
 }
 
-// Turning off waits for a change under way, but not for a program that hangs
-// holding the store.
-func TestOffWaitsAWhile(t *testing.T) {
+// Turning off does not wait for a program that holds the store.
+func TestOffDoesNotWait(t *testing.T) {
 	st, sup := connected(t)
-	other, err := store.Open()
+	release, err := st.Hold()
 	if err != nil {
 		t.Fatal(err)
 	}
-	offWait = 300 * time.Millisecond
-	t.Cleanup(func() { offWait = 15 * time.Second })
-
-	release, err := other.Hold()
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
+	defer release()
+	done := make(chan error, 1)
 	go func() {
-		Off(st)
-		close(done)
+		_, err := Off()
+		done <- err
 	}()
 	select {
-	case <-done:
-		t.Fatal("turned off while a change was under way")
-	case <-time.After(100 * time.Millisecond):
-	}
-	release()
-	<-done
-
-	if _, err := On(st); err != nil {
-		t.Fatal(err)
-	}
-	hang, err := other.Hold()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		// The hold Off gave up on gets the store and lets it go; Windows
-		// removes no folder with a file open in it.
-		hang()
-		time.Sleep(200 * time.Millisecond)
-		if release, err := other.Hold(); err == nil {
-			release()
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
-	start := time.Now()
-	if _, err := Off(st); err != nil {
-		t.Fatal(err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("turning off waited for the store")
 	}
-	if waited := time.Since(start); waited > 2*time.Second {
-		t.Fatalf("waited %s for a program that hangs", waited)
-	}
-	if sup.status().Running {
+	sup.mu.Lock()
+	defer sup.mu.Unlock()
+	if sup.on {
 		t.Fatal("still on")
 	}
 }
