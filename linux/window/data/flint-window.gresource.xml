@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/oviron/flint">
+    <file>style.css</file>
+    <file alias="l10n/ru.strings">ru.lproj/Localizable.strings</file>
+    <file alias="l10n/ru.stringsdict">ru.lproj/Localizable.stringsdict</file>
+    <file alias="l10n/en.stringsdict">en.lproj/Localizable.stringsdict</file>
+  </gresource>
+</gresources>
