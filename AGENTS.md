@@ -103,7 +103,10 @@ menu of Windows and Linux (`internal/tray`).
   model; it runs the proxy modes, starts `flint-window` from beside it and
   installs the helper with `pkexec flintctl helper install`. One per user:
   the lock and the agent's socket are in `$XDG_RUNTIME_DIR/flint`, and a
-  second start brings up the first one's window.
+  second start brings up the first one's window. It connects at start
+  itself (`connectAtStart`, `model.NoAutoConnect`): it waits for the helper
+  and tries a few times within two minutes, as it does after an upgrade,
+  where the model tries once.
 - `windows` — the WPF window, a C# project; it builds with the .NET SDK on any
   system (`dotnet build windows/Flint.Window -c Release`).
 - `linux/window` — the GTK window, Vala with meson. Each page keeps to its own
