@@ -92,13 +92,16 @@ func (l Lists) Text() (string, error) {
 		return "", say.Errorf("the rest goes through the server or directly, not to %q", l.Rest)
 	}
 	var b strings.Builder
+	// The names of the lists are messages too: an entry's problem names its
+	// list in the language of the app.
 	for _, part := range []struct {
-		name, destination string
-		entries           []string
+		name        error
+		destination string
+		entries     []string
 	}{
-		{"the list of what is refused", Reject, l.Block},
-		{"the list of what goes directly", Direct, l.Direct},
-		{"the list of what goes through the server", Proxy, l.Proxy},
+		{say.New("the list of what is refused"), Reject, l.Block},
+		{say.New("the list of what goes directly"), Direct, l.Direct},
+		{say.New("the list of what goes through the server"), Proxy, l.Proxy},
 	} {
 		n := 0
 		for _, entry := range part.entries {
@@ -111,7 +114,7 @@ func (l Lists) Text() (string, error) {
 			n++
 			rule, err := entryRule(entry, part.destination)
 			if err != nil {
-				return "", say.Errorf("%s, entry %d: %w", part.name, n, err)
+				return "", say.Errorf("%w, entry %d: %w", part.name, n, err)
 			}
 			b.WriteString(rule + "\n")
 		}

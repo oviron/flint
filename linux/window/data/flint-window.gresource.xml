@@ -5,5 +5,6 @@
     <file alias="l10n/ru.strings">ru.lproj/Localizable.strings</file>
     <file alias="l10n/ru.stringsdict">ru.lproj/Localizable.stringsdict</file>
     <file alias="l10n/en.stringsdict">en.lproj/Localizable.stringsdict</file>
+    <file alias="icons/scalable/actions/flint-globe-symbolic.svg">icons/flint-globe-symbolic.svg</file>
   </gresource>
 </gresources>
