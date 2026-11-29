@@ -240,9 +240,9 @@ func On(st *store.Store) (helper.Status, error) {
 	return apply(st, state)
 }
 
-// hold holds the store while the tunnel is turned on or off. Turning on or
-// off reads the settings only, so it goes on also when the lock cannot be
-// had, as from a folder that cannot be written.
+// hold holds the store while the tunnel is turned on. Turning on reads the
+// settings only, so it goes on also when the lock cannot be had, as from a
+// folder that cannot be written.
 func hold(st *store.Store) (release func()) {
 	release, err := st.Hold()
 	if err != nil {
@@ -314,22 +314,15 @@ func change(st *store.Store, edit func(*store.State) error) error {
 	if err := edit(&state); err != nil {
 		return err
 	}
-	return runThenKeep(
-		func() error { return st.Update(func(*store.State) error { return nil }) },
-		func() error { _, err := apply(st, state); return err },
-		func() error { return st.Update(edit) })
-}
-
-// runThenKeep makes what runs take a change, then keeps it. What cannot be
-// kept must not run: keepAsIs writes what is kept, unchanged, first.
-func runThenKeep(keepAsIs, run, keep func() error) error {
-	if err := keepAsIs(); err != nil {
+	// What runs must not take an edit that cannot be kept: the settings are
+	// written once as they are before.
+	if err := st.Update(func(*store.State) error { return nil }); err != nil {
 		return err
 	}
-	if err := run(); err != nil {
+	if _, err := apply(st, state); err != nil {
 		return err
 	}
-	if err := keep(); err != nil {
+	if err := st.Update(edit); err != nil {
 		// Only if the disk failed in between: until the next change, what
 		// runs differs from what is kept.
 		return say.Errorf("the change runs but was not saved: %w", err)
@@ -431,10 +424,9 @@ func Protect(st *store.Store, on bool) error {
 	})
 }
 
-// Off turns the tunnel off. A change under way finishes first, so what is
-// kept is what ran last.
-func Off(st *store.Store) (helper.Status, error) {
-	defer hold(st)()
+// Off turns the tunnel off. It does not wait for the store: turning off
+// changes nothing kept, and must work also while another program hangs.
+func Off() (helper.Status, error) {
 	return callHelper(helper.Request{Op: helper.OpStop}, 30*time.Second)
 }
 

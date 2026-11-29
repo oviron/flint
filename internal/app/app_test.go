@@ -132,7 +132,7 @@ func (s *supervisor) call(req helper.Request, _ time.Duration) (helper.Status, e
 }
 
 func (s *supervisor) status() helper.Status {
-	return helper.Status{Running: s.on, Port: s.runs.Port, Revision: s.runs.Revision}
+	return helper.Status{Running: s.on, Port: s.runs.Port, Policy: s.runs.Policy, Revision: s.runs.Revision}
 }
 
 func (s *supervisor) last() helper.Request {
@@ -182,7 +182,7 @@ func TestTwoProgramsKeepWhatRanLast(t *testing.T) {
 		go func() {
 			err := SetPort(other, 7892)
 			if err == nil {
-				_, err = Off(other)
+				_, err = Off()
 			}
 			otherDone <- err
 		}()
@@ -269,6 +269,19 @@ func TestRefusedPolicyIsNotKept(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(sup.last().Rules, " "), "example.com") {
 		t.Fatal("what runs did not take the new rules")
+	}
+
+	// A tunnel by another policy, as of another store on the same helper,
+	// does not take the rules: they are only kept.
+	sup.mu.Lock()
+	sup.runs.Policy = "theirs"
+	taken := len(sup.accepted)
+	sup.mu.Unlock()
+	if err := WritePolicy(st, "mine", old); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := st.PolicyText("mine"); text != old || len(sup.accepted) != taken {
+		t.Fatalf("kept %q, applied %d more", text, len(sup.accepted)-taken)
 	}
 
 	// A policy not in use is kept as it is: nothing runs by it.

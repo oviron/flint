@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/oviron/flint/internal/policy"
+	"github.com/oviron/flint/internal/say"
 	"github.com/oviron/flint/internal/store"
 )
 
@@ -58,21 +59,27 @@ func WritePolicy(st *store.Store, name, text string) error {
 	if err != nil {
 		return err
 	}
-	if state.Policy != name || !running() {
+	// Only a tunnel of this store that runs by this policy takes the rules
+	// at once; another store may share the helper.
+	if status, err := Status(); err != nil || !status.Running || state.Policy != name || status.Policy != name {
 		return st.ImportPolicy(name, text)
 	}
 	pol, err := policy.Parse(name, text)
 	if err != nil {
 		return err
 	}
-	keepAsIs := func() error { return nil }
-	if old, err := st.PolicyText(name); err == nil {
-		keepAsIs = func() error { return st.ImportPolicy(name, old) }
+	keep, drop, err := st.PreparePolicy(name, text)
+	if err != nil {
+		return err
 	}
-	return runThenKeep(
-		keepAsIs,
-		func() error { _, err := run(state, pol); return err },
-		func() error { return st.ImportPolicy(name, text) })
+	defer drop()
+	if _, err := run(state, pol); err != nil {
+		return err
+	}
+	if err := keep(); err != nil {
+		return say.Errorf("the change runs but was not saved: %w", err)
+	}
+	return nil
 }
 
 // WritePolicyLists saves a policy from its lists.

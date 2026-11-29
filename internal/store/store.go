@@ -202,27 +202,38 @@ func (s *Store) Save(state State) error {
 }
 
 func writeAtomic(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	keep, drop, err := prepare(path, data)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
+	defer drop()
+	return keep()
+}
+
+// prepare writes data beside path: keep puts it in place of path in one step,
+// and drop throws away what keep did not use.
+func prepare(path string, data []byte) (keep func() error, drop func(), err error) {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return nil, nil, err
 	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
+	name := tmp.Name()
+	drop = func() { os.Remove(name) }
+	err = tmp.Chmod(0o600)
+	if err == nil {
+		_, err = tmp.Write(data)
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
+	if err == nil {
+		err = tmp.Sync()
 	}
-	if err := tmp.Close(); err != nil {
-		return err
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
 	}
-	return os.Rename(tmp.Name(), path)
+	if err != nil {
+		drop()
+		return nil, nil, err
+	}
+	return func() error { return os.Rename(name, path) }, drop, nil
 }
 
 // Put adds a server to a group, or replaces the one with the same name there
@@ -302,6 +313,16 @@ func (s *Store) ImportPolicy(name, text string) error {
 		return err
 	}
 	return writeAtomic(s.policyPath(name), []byte(text))
+}
+
+// PreparePolicy checks a policy document and writes it beside the one it
+// replaces: keep puts it in place, and drop throws it away. A disk without
+// room fails here, before anything takes the rules.
+func (s *Store) PreparePolicy(name, text string) (keep func() error, drop func(), err error) {
+	if err := s.CheckPolicy(name, text); err != nil {
+		return nil, nil, err
+	}
+	return prepare(s.policyPath(name), []byte(text))
 }
 
 // RemovePolicy deletes an imported policy; the built-in ones stay.
