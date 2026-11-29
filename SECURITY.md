@@ -42,7 +42,10 @@ the computer's own traffic from leaving outside the tunnel. The local network
 stays reachable outside it: loopback, private and link-local addresses and
 the networks the computer is connected to. On Linux it does not cover traffic
 the computer forwards for containers or virtual machines, and it does not
-override another firewall that drops what the tunnel needs.
+override another firewall that drops what the tunnel needs. Its rules do not
+survive a restart of the computer: from boot until Flint connects again
+(shortly after sign-in, with Launch at Login and Connect when Flint starts
+on), traffic goes out directly.
 
 ## Builds
 

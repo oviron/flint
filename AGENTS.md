@@ -53,10 +53,11 @@ menu of Windows and Linux (`internal/tray`).
   helper accepts only the server shape `ingest` produces and rules `policy`
   produces. A new server field or rule type has to be added to those checks.
 - "On" means the tunnel device exists, not that the core accepted a config.
-- While connected, a change of the settings is kept only after what runs has
-  taken it (`app.change`): an edit the core refuses, such as a port another
-  program holds, is not written, or the next change of anything would apply
-  it unasked.
+- While connected, a change of a setting the connection runs with goes
+  through `app.change` and is kept only after what runs has taken it: an edit
+  the core refuses, such as a port another program holds, is not written, or
+  the next change of anything would apply it unasked. Settings of the app
+  alone, such as connecting at launch, are written directly.
 - Public files are in English and carry no private context.
 
 ## Layout
@@ -104,7 +105,8 @@ menu of Windows and Linux (`internal/tray`).
   line in `meson.build`; what pages share is in `src/` (`types.vala` is the
   model, `agent.vala` the connection). A window action with keys is added
   with `MainWindow.add_keyed`, which turns it off while a dialog is open so
-  the keys stay with the dialog. QR codes are the meson option `qr`,
+  the keys stay with the dialog; `win.quit` is added apart, so Ctrl+Q quits
+  under a dialog too. QR codes are the meson option `qr`,
   on by default (`-Dqr=disabled` builds without them).
 - `linux/data` — the `.desktop` file, the AppStream metainfo, the polkit
   action for `flintctl helper`, the icons and the Debian copyright. The app ID
@@ -114,8 +116,8 @@ menu of Windows and Linux (`internal/tray`).
   (`flint-desktop`: `/usr/lib/flint`, links in `/usr/bin`) and
   `linux/scripts` holds their scripts. After an upgrade they restart the
   helper and send SIGUSR1 to every `flint` whose program was replaced; it
-  starts again as the new version (same process, `syscall.Exec`) and turns
-  back on what was on. Before removal they send SIGTERM to every `flint`
+  starts again as the new version (same process, `syscall.Exec`) and tries
+  for a minute to turn back on what was on. Before removal they send SIGTERM to every `flint`
   running from `/usr/lib/flint`, which turns its connection off and quits,
   then remove the helper the package installed.
 - `macos` — the AppKit app, a Swift package that links the bridge.
