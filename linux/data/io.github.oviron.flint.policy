@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  The one thing Flint asks root for: installing or removing its helper, the
+  service that runs the core for the tunnel. pkexec picks this action for
+  `pkexec /usr/lib/flint/flintctl helper ...` only; any other program or
+  argument gets the generic action of pkexec. Every call asks for an
+  administrator's password, never kept for later: the same as sudo, and no
+  more than pkexec gives an administrator anyway.
+-->
+<policyconfig>
+  <vendor>Flint</vendor>
+  <vendor_url>https://github.com/oviron/flint</vendor_url>
+  <icon_name>io.github.oviron.flint</icon_name>
+  <action id="io.github.oviron.flint.helper">
+    <description>Install or remove the Flint helper</description>
+    <description xml:lang="ru">Установка и удаление помощника Flint</description>
+    <message>Flint needs an administrator to install or remove its helper. The helper runs the tunnel, which sends all traffic of this computer through the server.</message>
+    <message xml:lang="ru">Чтобы установить или удалить помощника Flint, нужен администратор. Помощник держит туннель, через который весь трафик компьютера идёт через сервер.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/flint/flintctl</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">helper</annotate>
+  </action>
+</policyconfig>
