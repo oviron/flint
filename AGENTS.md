@@ -99,7 +99,7 @@ menu of Windows and Linux (`internal/tray`).
   files (`src/pages/<name>.vala`, `src/servers/`) with its own `sources +=`
   line in `meson.build`; what pages share is in `src/` (`types.vala` is the
   model, `agent.vala` the connection). QR codes are the meson option `qr`,
-  which the build script turns on.
+  on by default (`-Dqr=disabled` builds without them).
 - `linux/data` — the `.desktop` file, the AppStream metainfo, the polkit
   action for `flintctl helper`, the icons and the Debian copyright. The app ID
   is `io.github.oviron.flint` everywhere: desktop file, icons, D-Bus, Wayland.
