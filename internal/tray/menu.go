@@ -134,7 +134,12 @@ func Items(h Host) []Item {
 	last := "\x00"
 	for _, server := range ordered {
 		if len(groups) > 1 && server.Group != last {
-			servers = append(servers, Item{Key: "group:" + server.Group, Title: server.Group, Disabled: true, Bold: true})
+			title := server.Group
+			if title == "default" {
+				// The servers added by hand, as the window names them.
+				title = T("Added by Hand")
+			}
+			servers = append(servers, Item{Key: "group:" + server.Group, Title: title, Disabled: true, Bold: true})
 		}
 		last = server.Group
 		id := server.ID

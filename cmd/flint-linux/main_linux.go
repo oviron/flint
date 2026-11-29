@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -149,6 +150,7 @@ func main() {
 		}
 	}
 	h.startUpdater()
+	h.keepLogin()
 	go h.agent.Serve(listener)
 	h.model.Start()
 	t := startTray(h)
@@ -340,8 +342,35 @@ func (h *host) elevated(verb string, failed error) error {
 	case errors.Is(err, exec.ErrNotFound),
 		errors.As(err, &exit) && exit.ExitCode() == 127 && bytes.Contains(out.Bytes(), []byte("authentication agent")):
 		return errors.New(say.In(h.lang, say.Errorf("nothing here can ask for the administrator's password; run %s in a terminal", "sudo "+flintctl+" helper "+verb)))
+	case errors.As(err, &exit) && exit.ExitCode() == 127 && bytes.Contains(out.Bytes(), []byte("Not authorized")) && couldAsk(flintctl):
+		// polkit-kde does not say the prompt was dismissed, only that it was
+		// not passed: pkexec says "Not authorized", as it does when the
+		// system would not let anyone in. A prompt that could have let the
+		// person in, and did not, was cancelled. A program pkexec cannot
+		// run fails with 127 too, but says so otherwise.
+		return agent.ErrCancelled
 	}
 	return errors.New(say.In(h.lang, failed))
+}
+
+// polkitAction is the action of the helper's commands of the package, in
+// linux/data/io.github.oviron.flint.policy; another copy of flintctl is run
+// under pkexec's own action.
+const polkitAction = "io.github.oviron.flint.helper"
+
+// couldAsk says polkit gives this process the action pkexec ran the program
+// under for a password: a prompt came and was not passed. pkcheck says 2 for
+// that, without asking; 1 is a plain no. Only root may pass pkexec's details,
+// so a rule that refuses the program alone, not the action, reads as a
+// prompt dismissed.
+func couldAsk(program string) bool {
+	action := "org.freedesktop.policykit.exec"
+	if program == "/usr/lib/flint/flintctl" {
+		action = polkitAction
+	}
+	err := exec.Command("pkcheck", "--action-id", action, "--process", strconv.Itoa(os.Getpid())).Run()
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 2
 }
 
 // alert tells the person something went wrong: on the terminal, if any, and

@@ -73,6 +73,9 @@ type Supervisor struct {
 	// AfterTunnel, when set, removes what a core of the tunnel may leave
 	// behind; it is called whenever such a core has ended.
 	AfterTunnel func() error
+	// ResumePath, when set, is where Leave puts the tunnel that runs for the
+	// supervisor started next to bring back (ResumeFile).
+	ResumePath string
 
 	mu      sync.Mutex
 	core    *exec.Cmd
@@ -148,6 +151,9 @@ func (s *Supervisor) init() {
 		} else {
 			s.clearProxy()
 		}
+	}
+	if req, ok := s.takeResume(); ok {
+		go s.bringBack(req, s.orders)
 	}
 }
 
@@ -225,6 +231,19 @@ func (s *Supervisor) Status() Status {
 }
 
 func (s *Supervisor) apply(req Request) error {
+	if err := s.check(req); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.orders++
+	// A core started for this request answers in its language.
+	s.lang = req.Lang
+	return s.run(req)
+}
+
+// check refuses a request to run that is not whole or not valid.
+func (s *Supervisor) check(req Request) error {
 	if err := ingest.Check(req.Server); err != nil {
 		return err
 	}
@@ -260,12 +279,7 @@ func (s *Supervisor) apply(req Request) error {
 			return err
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.orders++
-	// A core started for this request answers in its language.
-	s.lang = req.Lang
-	return s.run(req)
+	return nil
 }
 
 // run starts the core with the request, or moves a running core to it.
@@ -707,6 +721,7 @@ func (s *Supervisor) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.orders++
+	s.dropResume()
 	s.halt()
 	s.release()
 	s.clearProxy()
@@ -714,9 +729,11 @@ func (s *Supervisor) Stop() {
 }
 
 // Leave ends the core for a supervisor that is going away while the system
-// keeps running, as when a package upgrade restarts the helper or the app. A
-// full guard stays, without the device: the helper started next finds it and
-// holds the host closed until the person says otherwise. Removing the helper
+// keeps running, as when a package upgrade restarts the helper or the app.
+// With ResumePath, a tunnel that runs is left for the helper started next to
+// bring back. A full guard stays, without the device: the helper started
+// next finds it and holds the host closed until the tunnel is back or the
+// person says otherwise. Removing the helper
 // takes it off. So does a system proxy the person protected: it stays pointed
 // at the port, and the app started next finds it blocked.
 func (s *Supervisor) Leave() {
@@ -727,6 +744,7 @@ func (s *Supervisor) Leave() {
 	// Blocked in the system mode is a promise kept from before, by this
 	// supervisor or, through the mark, the one before it.
 	proxied := s.SystemProxy != nil && s.status.Mode == ModeSystem && (s.status.Blocked || s.status.Running && s.last.Protect)
+	s.leaveResume()
 	s.halt()
 	if full {
 		// Rules that could not be renewed are the old ones, still full: they stay.
