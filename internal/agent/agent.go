@@ -35,7 +35,7 @@ type Message struct {
 	ID int `json:"id,omitempty"`
 	// Action is one of:
 	//   hello                 this client is a window; state follows
-	//   open {page}           show the window, at a page if given
+	//   open {page, token}    show the window, at a page if given
 	//   toggle, turnOff, refresh, updateAll, dismiss
 	//   connect {server}      choose a server and turn on through it
 	//   measure {servers}
@@ -58,6 +58,10 @@ type Message struct {
 	Quiet   bool            `json:"quiet,omitempty"`
 	Request *bridge.Request `json:"request,omitempty"`
 	HotKey  *HotKey         `json:"hotKey,omitempty"`
+	// Token, with open, is the startup token the desktop gave the start
+	// that asked, for the window to come forward with (XDG activation on
+	// Wayland, the startup ID on X11).
+	Token string `json:"token,omitempty"`
 }
 
 // Event is what a client is sent.
@@ -70,6 +74,8 @@ type Event struct {
 	App   *App            `json:"app,omitempty"`
 	Reply *bridge.Reply   `json:"reply,omitempty"`
 	Page  string          `json:"page,omitempty"`
+	// Token, with activate, is the startup token to come forward with.
+	Token string `json:"token,omitempty"`
 }
 
 // HotKey is a system-wide shortcut: the key and modifiers as the system
@@ -86,6 +92,9 @@ type App struct {
 	Lang   string `json:"lang"`
 	HotKey HotKey `json:"hotKey"`
 	Login  bool   `json:"login"`
+	// NoHotKey: the host offers no system-wide shortcut, and the window
+	// leaves the setting out.
+	NoHotKey bool `json:"noHotKey,omitempty"`
 	// Version is the version of the app, for the about box.
 	Version string `json:"version"`
 	// Update is where updating stands; nil where the host does not update.
@@ -100,6 +109,9 @@ type Agent struct {
 	// Open shows the window, at page if not empty. It is called when no
 	// window is connected, or always, to let the host start one.
 	Open func(page string)
+	// OpenToken, when set, is called in place of Open with the startup
+	// token of the start that asked, if any.
+	OpenToken func(page, token string)
 	// InstallHelper asks for the helper to be installed and waits for it.
 	InstallHelper func() error
 	// RemoveHelper asks for the helper to be removed, with what it keeps,
@@ -161,6 +173,11 @@ func (c *client) reply(e Event) {
 	c.poke()
 }
 
+// maxLine is the longest message a client may send. The largest are imports,
+// of files the windows read only up to 1 MB, which JSON may spell a few
+// times longer.
+var maxLine = 16 << 20
+
 // Serve answers the clients that connect until the listener is closed.
 func (a *Agent) Serve(l net.Listener) error {
 	for {
@@ -174,7 +191,11 @@ func (a *Agent) Serve(l net.Listener) error {
 
 // Activate tells the windows to come to the front; it reports whether there
 // was one to tell.
-func (a *Agent) Activate(page string) bool {
+func (a *Agent) Activate(page string) bool { return a.ActivateToken(page, "") }
+
+// ActivateToken is Activate with a startup token for the windows to come to
+// the front with.
+func (a *Agent) ActivateToken(page, token string) bool {
 	a.mu.Lock()
 	var windows []*client
 	for c := range a.windows {
@@ -182,7 +203,7 @@ func (a *Agent) Activate(page string) bool {
 	}
 	a.mu.Unlock()
 	for _, c := range windows {
-		c.send(Event{Event: "activate", Page: page})
+		c.send(Event{Event: "activate", Page: page, Token: token})
 	}
 	return len(windows) > 0
 }
@@ -237,21 +258,17 @@ func (a *Agent) serve(conn net.Conn) {
 	defer conn.Close()
 	done := make(chan struct{})
 	go c.push(done)
-	reader := bufio.NewReaderSize(conn, 64*1024)
+	lines := bufio.NewScanner(conn)
+	lines.Buffer(make([]byte, min(64*1024, maxLine)), maxLine)
 	var stop func()
-	for {
-		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			var m Message
-			if json.Unmarshal(line, &m) == nil {
-				if m.Action == "hello" && !c.window {
-					stop = c.hello()
-				}
-				a.handle(c, m)
+	// A line longer than maxLine ends the connection.
+	for lines.Scan() {
+		var m Message
+		if json.Unmarshal(lines.Bytes(), &m) == nil {
+			if m.Action == "hello" && !c.window {
+				stop = c.hello()
 			}
-		}
-		if err != nil {
-			break
+			a.handle(c, m)
 		}
 	}
 	c.gone(stop)
@@ -484,7 +501,10 @@ func (a *Agent) handle(c *client, m Message) {
 	case "hello":
 		reply(bridge.Reply{})
 	case "open":
-		if !refused(a.Open != nil) {
+		switch {
+		case a.OpenToken != nil:
+			a.OpenToken(m.Page, m.Token)
+		case !refused(a.Open != nil):
 			a.Open(m.Page)
 		}
 	case "toggle":

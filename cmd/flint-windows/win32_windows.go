@@ -2,7 +2,6 @@ package main
 
 import (
 	"image"
-	"image/color"
 	"syscall"
 	"unsafe"
 
@@ -227,13 +226,6 @@ func lightTaskbar() bool {
 	defer key.Close()
 	v, _, err := key.GetIntegerValue("SystemUsesLightTheme")
 	return err == nil && v == 1
-}
-
-func inkFor(light bool) color.NRGBA {
-	if light {
-		return color.NRGBA{0, 0, 0, 255}
-	}
-	return color.NRGBA{255, 255, 255, 255}
 }
 
 // smallIconSize is the size of an icon in the notification area.

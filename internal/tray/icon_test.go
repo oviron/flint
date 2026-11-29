@@ -1,7 +1,6 @@
-package main
+package tray
 
 import (
-	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -12,7 +11,7 @@ func TestIcons(t *testing.T) {
 	dir := os.Getenv("FLINT_ICON_DIR")
 	for _, state := range []string{"off", "on", "blocked", "warning", "busy"} {
 		for _, size := range []int{16, 20, 24, 32, 64} {
-			img := drawIcon(size, state, color.NRGBA{255, 255, 255, 255})
+			img := Draw(size, state, Ink(false))
 			opaque := 0
 			for i := 3; i < len(img.Pix); i += 4 {
 				if img.Pix[i] > 128 {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,4 +136,72 @@ func TestLocal(t *testing.T) {
 			break
 		}
 	}
+}
+
+// A line up to the limit is read; a longer one ends the connection instead of
+// growing without end.
+func TestLongLine(t *testing.T) {
+	defer func(n int) { maxLine = n }(maxLine)
+	maxLine = 4096
+	a := &Agent{Model: model.New("en"), App: func() App { return App{} }}
+	ours, theirs := net.Pipe()
+	go a.serve(theirs)
+	defer ours.Close()
+	in := bufio.NewScanner(ours)
+	line := func(pad int) []byte {
+		b, _ := json.Marshal(Message{ID: 1, Action: "nothing", Server: strings.Repeat("x", pad)})
+		return append(b, '\n')
+	}
+	ours.SetDeadline(time.Now().Add(3 * time.Second))
+	go ours.Write(line(maxLine - 100))
+	if !in.Scan() {
+		t.Fatalf("no reply: %v", in.Err())
+	}
+	var e Event
+	if err := json.Unmarshal(in.Bytes(), &e); err != nil || e.ID != 1 {
+		t.Fatalf("reply %s", in.Bytes())
+	}
+	go ours.Write(line(maxLine))
+	if in.Scan() {
+		t.Fatalf("answered a line over the limit: %s", in.Bytes())
+	}
+	if err := in.Err(); err != nil {
+		t.Fatalf("not closed: %v", err)
+	}
+}
+
+// The startup token of a second start reaches the host, and from it the
+// window, so the window may come forward on Wayland.
+func TestOpenToken(t *testing.T) {
+	m := model.New("en")
+	m.Call = func(r bridge.Request) bridge.Reply { return bridge.Reply{} }
+	type open struct{ page, token string }
+	opened := make(chan open, 1)
+	a := &Agent{Model: m, App: func() App { return App{} }, OpenToken: func(p, tok string) { opened <- open{p, tok} }}
+	ours, theirs := net.Pipe()
+	go a.serve(theirs)
+	defer ours.Close()
+	ours.SetDeadline(time.Now().Add(3 * time.Second))
+	go ours.Write([]byte(`{"id":1,"action":"hello"}` + "\n" + `{"action":"open","page":"log","token":"t-1"}` + "\n"))
+	select {
+	case o := <-opened:
+		if o != (open{"log", "t-1"}) {
+			t.Fatalf("opened %+v", o)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("not opened")
+	}
+	go a.ActivateToken("settings", "t-2")
+	in := bufio.NewScanner(ours)
+	for in.Scan() {
+		var e Event
+		json.Unmarshal(in.Bytes(), &e)
+		if e.Event == "activate" {
+			if e.Page != "settings" || e.Token != "t-2" {
+				t.Fatalf("activate %+v", e)
+			}
+			return
+		}
+	}
+	t.Fatalf("no activate: %v", in.Err())
 }
