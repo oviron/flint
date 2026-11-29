@@ -98,6 +98,8 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         // Choosing the page already shown still opens it on a narrow window.
         nav.row_activated.connect (() => split.show_content = true);
         nav_foot.row_activated.connect (() => split.show_content = true);
+        nav.row_activated.connect ((row) => show_page (row.get_data<string> ("page")));
+        nav_foot.row_activated.connect ((row) => show_page (row.get_data<string> ("page")));
         var nav_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         nav.vexpand = true;
         nav_box.append (nav);
@@ -279,6 +281,10 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         last.append (L.t ("Close Window"), "win.close");
         last.append (L.t ("Quit Flint"), "win.quit");
         menu.append_section (null, last);
+        // The settings page adds the action.
+        var about = new Menu ();
+        about.append (L.t ("About Flint"), "win.about");
+        menu.append_section (null, about);
         main_menu.menu_model = menu;
     }
 
@@ -310,6 +316,11 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
             var list = name == "settings" ? nav_foot : nav;
             var other = name == "settings" ? nav : nav_foot;
             other.unselect_all ();
+            // A list selects the row the keyboard moves to: the list without
+            // the page shown only takes a row when it is activated, or
+            // Tab through it would open its first page.
+            other.selection_mode = Gtk.SelectionMode.NONE;
+            list.selection_mode = Gtk.SelectionMode.SINGLE;
             var row = list.get_row_at_index (name == "settings" ? 0 : i);
             if (list.get_selected_row () != row) {
                 list.select_row (row);

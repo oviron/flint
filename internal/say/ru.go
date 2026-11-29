@@ -7,7 +7,7 @@ package say
 var ru = map[string]string{
 	// Joining parts.
 	"%s: %w":            "%s: %w",
-	"%s, entry %d: %w":  "%s, строка %d: %w",
+	"%w, entry %d: %w":  "%w, строка %d: %w",
 	"line %d: %w":       "строка %d: %w",
 	"%s is damaged: %w": "файл %s повреждён: %w",
 
@@ -45,6 +45,9 @@ var ru = map[string]string{
 	"%q is neither a name like example.com nor a network like 10.0.0.0/8":          "«%s» — не имя вида example.com и не сеть вида 10.0.0.0/8",
 	"%q is not an address or a network like 10.0.0.0/8":                            "«%s» — не адрес и не сеть вида 10.0.0.0/8",
 	"the rest goes through the server or directly, not to %q":                      "остальное идёт через сервер или напрямую, а не «%s»",
+	"the list of what is refused":                                                  "список того, что отклоняется",
+	"the list of what goes directly":                                               "список того, что идёт напрямую",
+	"the list of what goes through the server":                                     "список того, что идёт через сервер",
 
 	// Settings.
 	"unknown mode %q":                                                                "неизвестный режим «%s»",
