@@ -5,12 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/oviron/flint/internal/say"
 )
 
 // pfAnchor is where the rules live. The stock /etc/pf.conf evaluates every
@@ -18,9 +22,13 @@ import (
 const pfAnchor = "com.apple/flint"
 
 // NewGuard returns the guard of this system: an anchor of the pf firewall.
-func NewGuard() Guard { return pfGuard{} }
+func NewGuard() Guard { return &pfGuard{} }
 
-type pfGuard struct{}
+type pfGuard struct {
+	mu sync.Mutex
+	// problem is why the shared devices are kept blocked; see ShareProblem.
+	problem error
+}
 
 func pfctl(stdin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -38,7 +46,7 @@ func tokenPath() string { return filepath.Join(StateDir(), "pf-token") }
 
 var pfToken = regexp.MustCompile(`Token : (\d+)`)
 
-func (pfGuard) Engage(opts GuardOptions) error {
+func (g *pfGuard) Engage(opts GuardOptions) error {
 	main, err := pfctl("", "-sr")
 	if err != nil {
 		return fmt.Errorf("the firewall does not answer: %v: %s", err, strings.TrimSpace(main))
@@ -46,7 +54,25 @@ func (pfGuard) Engage(opts GuardOptions) error {
 	if !strings.Contains(main, `anchor "com.apple/*"`) {
 		return errors.New(`the firewall config of this Mac does not load "com.apple/*" anchors, so the rules would not apply`)
 	}
-	rules := pfRules(opts, connectedNetworks())
+	// What sharing needs and cannot have keeps the shared devices blocked,
+	// not the host: their rules are written as if the tunnel were gone.
+	shareTUN, problem := opts.TUN, error(nil)
+	if opts.sharing() {
+		if err := ensureForwarding(); err != nil {
+			problem = say.Errorf("IPv4 forwarding could not be turned on: %w", err)
+		} else if nat, err := pfctl("", "-sn"); err != nil || !strings.Contains(nat, `nat-anchor "com.apple/*"`) {
+			problem = say.New(`the firewall of this Mac does not apply "com.apple/*" translation rules, so the tunnel cannot be shared`)
+		}
+		if problem != nil {
+			shareTUN = ""
+		}
+	} else if err := restoreForwarding(); err != nil {
+		log.Printf("guard: forwarding was not put back: %v", err)
+	}
+	g.mu.Lock()
+	g.problem = problem
+	g.mu.Unlock()
+	rules := pfShareRules(opts, shareTUN, connectedNetworks())
 	if out, err := pfctl(rules, "-a", pfAnchor, "-f", "-"); err != nil {
 		return fmt.Errorf("the firewall refused the rules: %v: %s", err, strings.TrimSpace(out))
 	}
@@ -66,20 +92,35 @@ func (pfGuard) Engage(opts GuardOptions) error {
 	return nil
 }
 
-func (pfGuard) Release() error {
+func (g *pfGuard) Release() error {
 	out, err := pfctl("", "-a", pfAnchor, "-F", "all")
 	if token, readErr := os.ReadFile(tokenPath()); readErr == nil {
 		// A token from before a restart of the system is of no use; that is fine.
 		_, _ = pfctl("", "-X", strings.TrimSpace(string(token)))
 		_ = os.Remove(tokenPath())
 	}
+	// Forwarding a helper that died turned on is put back too.
+	if err := restoreForwarding(); err != nil {
+		log.Printf("guard: forwarding was not put back: %v", err)
+	}
+	g.mu.Lock()
+	g.problem = nil
+	g.mu.Unlock()
 	if err != nil {
 		return fmt.Errorf("the firewall kept the rules: %v: %s", err, strings.TrimSpace(out))
 	}
 	return nil
 }
 
-func (pfGuard) Holding() bool {
+// ShareProblem says why the shared devices are kept blocked; nil when they
+// are not.
+func (g *pfGuard) ShareProblem() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.problem
+}
+
+func (g *pfGuard) Holding() bool {
 	out, err := pfctl("", "-a", pfAnchor, "-sr")
 	return err == nil && strings.Contains(out, guardLabel)
 }

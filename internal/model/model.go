@@ -226,6 +226,9 @@ func (m *Model) Snapshot() Snapshot {
 	if s.View.Subscriptions == nil {
 		s.View.Subscriptions = []app.Subscription{}
 	}
+	if s.Status.ShareTargets == nil {
+		s.Status.ShareTargets = []string{}
+	}
 	for id, d := range m.delays {
 		s.Delays[id] = d
 	}

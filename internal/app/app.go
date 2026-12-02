@@ -64,6 +64,9 @@ type View struct {
 	Auth string `json:"auth"`
 	// DNS resolves names under the tunnel.
 	DNS string `json:"dns"`
+	// Share: the devices the system shares its connection with go through
+	// the tunnel; the tunnel only.
+	Share bool `json:"share"`
 }
 
 // Snapshot reads the current state.
@@ -77,7 +80,7 @@ func Snapshot(st *store.Store) (View, error) {
 		return View{}, err
 	}
 	view := View{Servers: []Server{}, Selected: state.Selected, Policies: []Policy{}, Policy: state.Policy, Protect: !state.Unprotected, Mode: mode(state), Port: state.LocalPort(), AutoConnect: state.AutoConnect, Subscriptions: subscriptions(state),
-		LAN: state.LAN, Auth: state.Auth, DNS: dns(state)}
+		LAN: state.LAN, Auth: state.Auth, DNS: dns(state), Share: state.Share}
 	for _, name := range names {
 		_, isBuiltin := policy.Builtin(name)
 		p, _ := st.Policy(name)
@@ -299,6 +302,7 @@ func run(state store.State, pol policy.Policy, onlyIfRunning bool) (helper.Statu
 		LAN:           state.LAN,
 		Auth:          state.Auth,
 		DNS:           state.DNS,
+		Share:         state.Share,
 	}, 90*time.Second)
 }
 
@@ -391,6 +395,15 @@ func dns(state store.State) string {
 func SetLAN(st *store.Store, on bool) error {
 	return change(st, func(state *store.State) error {
 		state.LAN = on
+		return nil
+	})
+}
+
+// SetShare lets the devices the system shares its connection with through
+// the tunnel, or stops it. It does nothing outside the tunnel.
+func SetShare(st *store.Store, on bool) error {
+	return change(st, func(state *store.State) error {
+		state.Share = on
 		return nil
 	})
 }

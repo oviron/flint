@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/oviron/flint/internal/app"
 	"github.com/oviron/flint/internal/helper"
@@ -99,6 +100,16 @@ func describe(s helper.Status) string {
 	}
 	if s.Port != 0 {
 		guard += fmt.Sprintf("; proxy on 127.0.0.1:%d%s", s.Port, lan)
+	}
+	if s.Share {
+		switch {
+		case s.ShareProblem != "":
+			guard += "; sharing TUN (" + s.ShareProblem + ")"
+		case len(s.ShareTargets) > 0:
+			guard += "; sharing TUN to " + strings.Join(s.ShareTargets, ", ")
+		default:
+			guard += "; sharing TUN (waiting for hotspot)"
+		}
 	}
 	return fmt.Sprintf("on: %s, policy %s, since %s; %s", s.Server, s.Policy, since, guard)
 }
