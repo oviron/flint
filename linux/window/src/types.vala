@@ -237,22 +237,6 @@ namespace Flint {
             share_problem = J.str (o, "shareProblem");
         }
 
-        /// The note under the switch of sharing: while the tunnel runs
-        /// shared, what is shared or why nothing can be; otherwise idle.
-        public string share_note (string idle) {
-            if (!running || mode != "tun" || !share) {
-                return idle;
-            }
-            if (share_problem != "") {
-                return share_problem;
-            }
-            if (share_targets.length > 0) {
-                var targets = string.joinv (", ", share_targets);
-                return L.f ("Active: %@", targets);
-            }
-            return L.t ("Waiting for a hotspot or a shared connection…");
-        }
-
         /// One line for people: what is true right now. Only the tunnel needs
         /// the helper, so only a mode that is not ready speaks of it.
         public unowned string headline (bool helper_ready) {
@@ -357,6 +341,7 @@ namespace Flint {
         public bool helper_ready = true;
         public bool test;
         public bool loaded;
+        public string share_note = "";
 
         public Snapshot () {}
 
@@ -396,6 +381,7 @@ namespace Flint {
             helper_ready = J.flag (o, "helperReady", true);
             test = J.flag (o, "test");
             loaded = J.flag (o, "loaded");
+            share_note = J.str (o, "shareNote");
         }
 
         public Server? selected_server () {

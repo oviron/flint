@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"log"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,7 +67,7 @@ func detectShared() ([]ShareTarget, error) {
 			continue
 		}
 		addrs, _ := iface.Addrs()
-		if prefix, ok := firstIPv4(addrs); ok {
+		if prefix, ok := firstIPv4(addrs, false); ok {
 			candidates = append(candidates, ShareTarget{Interface: iface.Name, Prefix: prefix, Index: iface.Index})
 		}
 	}
@@ -158,22 +157,6 @@ func (f *shareFinder) sharedByNetworkManager(candidates []ShareTarget) (map[stri
 // errToolAbsent is a tool that is not installed, or has nothing to ask: no
 // Wi-Fi in the kernel for iw, NetworkManager not running for nmcli.
 var errToolAbsent = errors.New("the tool is not there")
-
-// firstIPv4 is the masked network of the first IPv4 address of a list.
-func firstIPv4(addrs []net.Addr) (netip.Prefix, bool) {
-	for _, a := range addrs {
-		ipnet, ok := a.(*net.IPNet)
-		if !ok {
-			continue
-		}
-		prefix, err := netip.ParsePrefix(ipnet.String())
-		if err != nil || !prefix.Addr().Is4() {
-			continue
-		}
-		return prefix.Masked(), true
-	}
-	return netip.Prefix{}, false
-}
 
 // tool runs a program of the system that only reports, with a short limit:
 // sharing is looked for every few seconds.
@@ -306,14 +289,7 @@ func (s *sysctls) write() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(s.file), 0o700); err != nil {
-		return err
-	}
-	tmp := s.file + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.file)
+	return writePrivateFile(s.file, data)
 }
 
 // set gives a setting a value. The value it had is written down first, once:

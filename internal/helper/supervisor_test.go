@@ -1110,3 +1110,32 @@ func TestAGuardThatCannotBeLoosenedSaysSo(t *testing.T) {
 		t.Fatalf("got %+v, %v", st, g.view().log)
 	}
 }
+
+// Stop disarms sharing before the core exits (while the tunnel device still
+// exists), keeping the host guard on until Release.
+func TestStopDisarmsSharingBeforeHalt(t *testing.T) {
+	s, g := guarded(t)
+	s.DetectShared = func() ([]ShareTarget, error) {
+		return []ShareTarget{{Interface: "bridge104", Prefix: netip.MustParsePrefix("192.168.2.0/24")}}, nil
+	}
+	req := protected("one", 1)
+	req.Share = true
+	if err := s.do(req); err != nil {
+		t.Fatal(err)
+	}
+	s.Stop()
+	v := g.view()
+	if n := len(v.log); n < 3 || v.log[n-2] != `engage tun="" full=true` || v.log[n-1] != "release" {
+		t.Fatalf("log = %v", v.log)
+	}
+	if v.opts.Share {
+		t.Fatalf("final engage still shared: %+v", v.opts)
+	}
+}
+
+func TestStartReassertStopsCleanly(t *testing.T) {
+	s := &Supervisor{}
+	stop := s.StartReassert()
+	stop()
+	stop()
+}

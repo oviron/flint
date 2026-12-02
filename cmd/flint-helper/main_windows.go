@@ -12,8 +12,6 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"sync"
-	"time"
 
 	winio "github.com/tailscale/go-winio"
 	"golang.org/x/sys/windows/svc"
@@ -53,18 +51,15 @@ func main() {
 }
 
 type running struct {
-	sup      *helper.Supervisor
-	listener net.Listener
-	logFile  *os.File
-	// done ends the ticks of Reassert; ticking is done once they ended.
-	done    chan struct{}
-	ticking sync.WaitGroup
+	sup          *helper.Supervisor
+	listener     net.Listener
+	logFile      *os.File
+	stopReassert func()
 }
 
 func (r *running) stop() {
 	// Nothing is put back after the stop has taken it off.
-	close(r.done)
-	r.ticking.Wait()
+	r.stopReassert()
 	// The core goes, the guard comes off last and the system proxy is put
 	// back: a helper that stops leaves the network as it found it.
 	r.sup.Stop()
@@ -78,7 +73,7 @@ func start(sid, corePath string, console io.Writer) (*running, error) {
 	if err := helper.PrepareDirs(sid); err != nil {
 		return nil, err
 	}
-	r := &running{done: make(chan struct{})}
+	r := &running{}
 	var out io.Writer = console
 	if console == nil {
 		// The log is one file that only grows; a helper that starts finds it
@@ -108,25 +103,7 @@ func start(sid, corePath string, console io.Writer) (*running, error) {
 	}
 	// The system's sharing is turned on and off apart from Flint: a shared
 	// tunnel follows it.
-	r.ticking.Add(1)
-	go func() {
-		defer r.ticking.Done()
-		ticker := time.NewTicker(3 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-r.done:
-				return
-			case <-ticker.C:
-				select {
-				case <-r.done:
-					return
-				default:
-				}
-				r.sup.Reassert()
-			}
-		}
-	}()
+	r.stopReassert = r.sup.StartReassert()
 	go func() {
 		log.Printf("listening on %s for %s", helper.SocketPath(), sid)
 		if err := r.sup.Serve(listener); err != nil {

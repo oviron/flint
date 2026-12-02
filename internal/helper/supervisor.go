@@ -824,6 +824,14 @@ func (s *Supervisor) Stop() {
 func (s *Supervisor) stopLocked() {
 	s.orders++
 	s.dropResume()
+	if s.Guard != nil && s.last.Share && s.status.Mode == ModeTUN {
+		// Disarm sharing while the tunnel device is still present (e.g. ICS
+		// on Windows), keeping the host guard armed until the core exits.
+		if err := s.Guard.Engage(GuardOptions{TUN: "", CoreGID: s.CoreGID, Full: s.status.Guard == GuardFull}); err != nil {
+			log.Printf("guard: %v", err)
+		}
+		s.lastTargets = nil
+	}
 	s.halt()
 	s.release()
 	s.clearProxy()
@@ -878,6 +886,44 @@ func (s *Supervisor) leaveLocked() {
 		s.clearProxy()
 	}
 	s.status = Status{}
+}
+
+// ReassertInterval is how often the helper checks that the firewall rules and
+// the shared interfaces of the system still match what runs.
+const ReassertInterval = 3 * time.Second
+
+// StartReassert runs Reassert every ReassertInterval in the background until
+// the returned stop function is called. stop waits for the loop to finish so
+// no tick races against Stop.
+func (s *Supervisor) StartReassert() (stop func()) {
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(ReassertInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				select {
+				case <-done:
+					return
+				default:
+				}
+				s.Reassert()
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			wg.Wait()
+		})
+	}
 }
 
 // Reassert puts the guard back when something else on the host removed its

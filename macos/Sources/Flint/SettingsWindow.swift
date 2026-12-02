@@ -120,7 +120,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         dns.widthAnchor.constraint(equalToConstant: 215).isActive = true
         share.target = self
         share.action = #selector(shareChanged)
-        shareNote.stringValue = shareAbout
+        shareNote.stringValue = Model.shared.shareNote
         removeHelper.target = self
         removeHelper.action = #selector(removeHelperClicked)
         updateButton.target = self
@@ -285,12 +285,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         (NSApp.delegate as? NSWindowDelegate)?.windowWillClose?(notification)
     }
-
-    /// What the switch to share the tunnel does, when it is not doing it.
-    private var shareAbout: String {
-        L("Route devices connected through Internet Sharing (Wi-Fi or cable) through TUN, with IPv6 and direct leaks blocked.")
-    }
-
     /// One row: what it is, a note under it when it needs one, and its control.
     private func row(_ title: String, _ note: String?, _ control: NSView) -> NSView {
         row(WrappingLabel(text: title), note.map { WrappingLabel(text: $0) }, control)
@@ -425,7 +419,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         dns.isEnabled = !Model.shared.busy
         share.state = Model.shared.view.share ? .on : .off
         share.isEnabled = !Model.shared.busy
-        shareNote.stringValue = Model.shared.status.shareNote(idle: shareAbout)
+        shareNote.stringValue = Model.shared.shareNote
         saveBackupButton.isEnabled = !Model.shared.busy
         restoreBackupButton.isEnabled = !Model.shared.busy
         updateUpdate()
