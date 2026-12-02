@@ -28,6 +28,7 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     Page? current;
     string page = "servers";
     string shown_lang = "";
+    public string settings_tab = "general";
 
     public MainWindow (Adw.Application app, Agent agent, Prefs prefs, string start_page) {
         Object (application: app, agent: agent, prefs: prefs);
