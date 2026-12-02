@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,7 +38,8 @@ func detectShared() ([]ShareTarget, error) {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || !strings.HasPrefix(iface.Name, "bridge") {
 			continue
 		}
-		prefix, ok := privateV4(iface)
+		addrs, _ := iface.Addrs()
+		prefix, ok := firstIPv4(addrs, true)
 		if !ok {
 			continue
 		}
@@ -60,23 +60,6 @@ func detectShared() ([]ShareTarget, error) {
 		out = append(out, ShareTarget{Interface: iface.Name, Prefix: prefix, Index: iface.Index})
 	}
 	return sortTargets(out), nil
-}
-
-// privateV4 is the first private IPv4 network of an interface, masked.
-func privateV4(iface net.Interface) (netip.Prefix, bool) {
-	addrs, _ := iface.Addrs()
-	for _, a := range addrs {
-		ipnet, ok := a.(*net.IPNet)
-		if !ok {
-			continue
-		}
-		prefix, err := netip.ParsePrefix(ipnet.String())
-		if err != nil || !prefix.Addr().Is4() || !prefix.Addr().IsPrivate() {
-			continue
-		}
-		return prefix.Masked(), true
-	}
-	return netip.Prefix{}, false
 }
 
 // parseBridgeMembers reads the members of a bridge from what ifconfig says

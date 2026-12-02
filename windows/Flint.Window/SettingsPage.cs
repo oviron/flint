@@ -51,7 +51,7 @@ public sealed class SettingsPage : IPage
         lan = Switch();
         pirateIcon = Switch();
         share = Switch();
-        shareNote = Ui.Text(ShareIdle, 12, null, Ui.Secondary, wrap: true);
+        shareNote = Ui.Text("", 12, null, Ui.Secondary, wrap: true);
         // The number is checked here, not clamped: a wrong one is said, not changed.
         port = Ui.Field("", "", 110);
         auth = Ui.Field(L.T("user:password"), "", 190);
@@ -102,9 +102,6 @@ public sealed class SettingsPage : IPage
         hotKey.PreviewKeyDown += Record;
         hotKey.LostKeyboardFocus += (_, _) => { recording = false; ShowHotKey(); };
     }
-
-    /// What sharing does, under its switch while it is not at work.
-    static string ShareIdle => L.T("Route devices connected through Mobile Hotspot or Internet Connection Sharing through TUN, with IPv6 and direct leaks blocked.");
 
     static CheckBox Switch() => new() { Style = Ui.Style("Switch"), HorizontalAlignment = HorizontalAlignment.Right };
 
@@ -335,7 +332,7 @@ public sealed class SettingsPage : IPage
         if (!dns.IsKeyboardFocusWithin) dns.Text = s.View.Dns;
         share.IsEnabled = !s.Busy;
         share.IsChecked = s.View.Share;
-        shareNote.Text = s.Status.ShareNote(ShareIdle);
+        shareNote.Text = s.ShareNote;
         removeHelper.IsEnabled = s.Status.Installed && !s.Status.Running && !s.Status.Blocked && !s.Busy && !removing;
         if (!recording) ShowHotKey();
         ShowUpdate();

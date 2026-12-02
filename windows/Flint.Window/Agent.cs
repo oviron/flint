@@ -243,6 +243,7 @@ public sealed class Agent
         s.Status.GuardProblem ??= "";
         s.Status.ShareTargets ??= new();
         s.Status.ShareProblem ??= "";
+        s.ShareNote ??= "";
         s.Delays ??= new();
         s.History ??= new();
         s.Updating ??= new();

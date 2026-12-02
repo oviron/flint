@@ -79,15 +79,6 @@ public sealed class TunnelStatus
     /// Why sharing could not be set up, in the person's language.
     public string ShareProblem { get; set; } = "";
 
-    /// The words under the switch of sharing: what it does, or, while the
-    /// tunnel runs shared, what it shares with, what it waits for, or why it
-    /// could not.
-    public string ShareNote(string idle) =>
-        !(Running && Mode == "tun" && Share) ? idle
-        : !string.IsNullOrEmpty(ShareProblem) ? ShareProblem
-        : ShareTargets.Count > 0 ? L.F("Active: %@", string.Join(", ", ShareTargets))
-        : L.T("Waiting for Mobile Hotspot or Internet Connection Sharing…");
-
     /// One line for people: what is true right now. Only the tunnel needs the
     /// helper, so only a mode that is not ready speaks of it.
     public string Headline(bool helperReady) =>
@@ -150,6 +141,7 @@ public sealed class Snapshot
     public bool HelperReady { get; set; }
     public bool Test { get; set; }
     public bool Loaded { get; set; }
+    public string ShareNote { get; set; } = "";
 
     public Server? SelectedServer => View.Servers.FirstOrDefault(s => s.Id == View.Selected);
 }
