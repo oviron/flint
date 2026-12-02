@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -88,6 +89,10 @@ func adapters() ([]adapter, error) {
 			index: int(a.IfIndex),
 			up:    a.OperStatus == windows.IfOperStatusUp && a.IfType != windows.IF_TYPE_SOFTWARE_LOOPBACK,
 		}
+		// Tunnels of the system (Teredo, 6to4, IP-HTTPS) share nothing.
+		if a.IfType == windows.IF_TYPE_TUNNEL {
+			continue
+		}
 		for u := a.FirstUnicastAddress; u != nil; u = u.Next {
 			addr, ok := netip.AddrFromSlice(u.Address.IP())
 			if !ok || !addr.Unmap().Is4() || u.OnLinkPrefixLength > 32 {
@@ -139,8 +144,10 @@ type shareSaved struct {
 	// Forwarding is IPv4 forwarding as it was, by interface LUID, on each
 	// interface it was turned on for.
 	Forwarding map[uint64]bool `json:"forwarding,omitempty"`
-	// Tunnels are the connections of the tunnel, by GUID, that sharing was
-	// turned on for: it is turned off on them, whatever it was.
+	// Tunnels are the connections of the tunnel, by GUID, that were made the
+	// public side of sharing: it is turned off on them. One that is gone
+	// stays here until it is back, as the adapter of the tunnel comes back
+	// under its GUID.
 	Tunnels []string `json:"tunnels,omitempty"`
 	// Sharing is Internet Connection Sharing as it was, by connection GUID,
 	// on each other connection it was changed on.
@@ -159,26 +166,30 @@ func (s *shareSaved) empty() bool {
 
 func sharePath() string { return filepath.Join(StateDir(), "share-windows.json") }
 
-// loadShare reads the file; a missing one is nothing saved, and one that
-// cannot be read cannot be put back, so it goes.
-func loadShare() *shareSaved {
+// loadShare reads the file; a missing one is nothing saved. One that cannot
+// be read is an error and stays where it is: what it holds is still to be
+// put back, by hand if need be.
+func loadShare() (*shareSaved, error) {
 	s := &shareSaved{}
 	raw, err := os.ReadFile(sharePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
 	if err != nil {
-		return s
+		return nil, err
 	}
 	if err := json.Unmarshal(raw, s); err != nil {
-		log.Printf("share: %s cannot be read, dropped: %v", sharePath(), err)
-		_ = os.Remove(sharePath())
-		return &shareSaved{}
+		return nil, fmt.Errorf("%s: %w", sharePath(), err)
 	}
-	return s
+	return s, nil
 }
 
-// store writes the file, or removes it when nothing is left to put back.
+// store replaces the file in one step, or removes it when nothing is left to
+// put back: a crash leaves the old file or the new one, never half of one.
 func (s *shareSaved) store() error {
+	path := sharePath()
 	if s.empty() {
-		if err := os.Remove(sharePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
@@ -187,10 +198,65 @@ func (s *shareSaved) store() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(StateDir(), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(sharePath(), raw, 0o600)
+	f, err := os.CreateTemp(dir, "share-windows-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	err = f.Chmod(0o600)
+	if err == nil {
+		_, err = f.Write(raw)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
+// staleForwarding are the interfaces forwarding was turned on for that are
+// no longer the tunnel or a target, in order.
+func staleForwarding(saved map[uint64]bool, keep []uint64) []uint64 {
+	var out []uint64
+	for luid := range saved {
+		if !slices.Contains(keep, luid) {
+			out = append(out, luid)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// staleSharing are the saved connections that are no longer targets, with
+// how they were.
+func staleSharing(saved map[string]icsWas, keep []string) map[string]icsWas {
+	out := map[string]icsWas{}
+	for g, was := range saved {
+		if !slices.ContainsFunc(keep, func(k string) bool { return strings.EqualFold(k, g) }) {
+			out[g] = was
+		}
+	}
+	return out
+}
+
+// staleTunnels are the saved tunnel connections other than the one now.
+func staleTunnels(saved []string, now string) []string {
+	var out []string
+	for _, g := range saved {
+		if !strings.EqualFold(g, now) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 var procSetIPInterfaceEntry = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("SetIpInterfaceEntry")
@@ -226,6 +292,25 @@ func setForwarding(luid uint64, on bool) error {
 	return nil
 }
 
+// gone says whether an error means the interface is not there any more.
+func gone(err error) bool {
+	return errors.Is(err, windows.ERROR_NOT_FOUND) || errors.Is(err, windows.ERROR_FILE_NOT_FOUND)
+}
+
+// restoreForwarding puts forwarding back on the given interfaces and drops
+// them from saved, also one that is gone; the others stay saved.
+func restoreForwarding(saved *shareSaved, luids []uint64) error {
+	var errs []error
+	for _, luid := range luids {
+		if err := setForwarding(luid, saved.Forwarding[luid]); err != nil && !gone(err) {
+			errs = append(errs, fmt.Errorf("IPv4 forwarding: %w", err))
+			continue
+		}
+		delete(saved.Forwarding, luid)
+	}
+	return errors.Join(errs...)
+}
+
 // shareState is the part of sharing beyond the filters: forwarding and
 // Internet Connection Sharing. It keeps what it changed in sharePath.
 type shareState struct {
@@ -234,19 +319,31 @@ type shareState struct {
 }
 
 // on forwards between the tunnel and the targets and has Windows share the
-// tunnel with them. What fails is told by the problem; the filters keep the
-// shared devices from anything but the tunnel either way.
+// tunnel with them, and puts back what it did for targets that are gone.
+// What fails is told by the problem; the guard then keeps the shared devices
+// blocked.
 func (s *shareState) on(tunLUID uint64, targets []ShareTarget) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.problem = nil
 
-	saved := loadShare()
-	luids := []uint64{tunLUID}
-	for _, t := range targets {
-		luids = append(luids, t.LUID)
+	saved, err := loadShare()
+	if err != nil {
+		s.problem = say.Errorf("IPv4 forwarding could not be turned on: %w", err)
+		return
 	}
-	for _, luid := range luids {
+	keep := []uint64{tunLUID}
+	for _, t := range targets {
+		keep = append(keep, t.LUID)
+	}
+	if err := restoreForwarding(saved, staleForwarding(saved.Forwarding, keep)); err != nil {
+		log.Printf("share: %v", err)
+	}
+	if err := saved.store(); err != nil {
+		s.problem = say.Errorf("IPv4 forwarding could not be turned on: %w", err)
+		return
+	}
+	for _, luid := range keep {
 		row, err := ipv4Row(luid)
 		if err != nil {
 			s.problem = say.Errorf("IPv4 forwarding could not be turned on: %w", err)
@@ -299,25 +396,7 @@ func (s *shareState) on(tunLUID uint64, targets []ShareTarget) {
 		}
 		private = append(private, g)
 	}
-	err = icsShare(tunGUID, private, func(tunnel string, guid string, was icsWas) error {
-		if tunnel != "" {
-			for _, g := range saved.Tunnels {
-				if strings.EqualFold(g, tunnel) {
-					return nil
-				}
-			}
-			saved.Tunnels = append(saved.Tunnels, tunnel)
-			return saved.store()
-		}
-		if _, ok := saved.Sharing[guid]; ok {
-			return nil
-		}
-		if saved.Sharing == nil {
-			saved.Sharing = map[string]icsWas{}
-		}
-		saved.Sharing[guid] = was
-		return saved.store()
-	})
+	err = icsShare(tunGUID, private, saved)
 	switch {
 	case errors.Is(err, errOtherPublic):
 		s.problem = say.New("Internet Connection Sharing already serves another connection, so the tunnel is not shared")
@@ -326,33 +405,36 @@ func (s *shareState) on(tunLUID uint64, targets []ShareTarget) {
 	}
 }
 
+// fail tells a problem found after on: the share was not opened.
+func (s *shareState) fail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.problem = say.Errorf("Internet Connection Sharing could not be set up: %w", err)
+}
+
 // off puts back what sharing changed: sharing on the tunnel is turned off
-// before the device goes, and forwarding is as it was. It reads the file, so
-// it also undoes what a helper that died before left.
+// and the other connections and forwarding are as they were. It reads the
+// file, so it also undoes what a helper that died before left.
 func (s *shareState) off() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.problem = nil
-	saved := loadShare()
+	saved, err := loadShare()
+	if err != nil {
+		return err
+	}
 	if saved.empty() {
 		return nil
 	}
 	var errs []error
 	if len(saved.Tunnels) > 0 || len(saved.Sharing) > 0 {
-		if err := icsUndo(saved.Tunnels, saved.Sharing); err != nil {
+		if err := icsRestore(saved); err != nil {
 			errs = append(errs, fmt.Errorf("connection sharing: %w", err))
-		} else {
-			saved.Tunnels, saved.Sharing = nil, nil
 		}
 	}
-	for luid, was := range saved.Forwarding {
-		err := setForwarding(luid, was)
-		// An interface that is gone has nothing to put back.
-		if err == nil || errors.Is(err, windows.ERROR_NOT_FOUND) || errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
-			delete(saved.Forwarding, luid)
-			continue
-		}
-		errs = append(errs, fmt.Errorf("IPv4 forwarding: %w", err))
+	luids := staleForwarding(saved.Forwarding, nil)
+	if err := restoreForwarding(saved, luids); err != nil {
+		errs = append(errs, err)
 	}
 	if err := saved.store(); err != nil {
 		errs = append(errs, err)

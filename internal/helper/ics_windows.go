@@ -3,6 +3,7 @@ package helper
 import (
 	"errors"
 	"fmt"
+	"log"
 	"runtime"
 	"strings"
 	"syscall"
@@ -73,10 +74,176 @@ const (
 // errOtherPublic: another connection is shared already, and it is left so.
 var errOtherPublic = errors.New("another connection is shared")
 
+// icsState is how one connection is shared right now.
+type icsState struct {
+	guid    string
+	enabled bool
+	typ     int32
+}
+
+func (c icsState) is(typ int32) bool { return c.enabled && c.typ == typ }
+
+func findState(conns []icsState, guid string) (icsState, bool) {
+	for _, c := range conns {
+		if strings.EqualFold(c.guid, guid) {
+			return c, true
+		}
+	}
+	return icsState{}, false
+}
+
+// icsStep is one change: share a connection as typ, or, with disable, stop
+// sharing it if it is still shared as typ.
+type icsStep struct {
+	guid    string
+	disable bool
+	typ     int32
+}
+
+// planUndo is what puts the saved connections back: the tunnels stop being
+// public, and every other connection goes back to how it was, unless it is
+// public now, which is someone else's. kept are the tunnels that are not
+// there to be undone; they stay saved.
+func planUndo(conns []icsState, tunnels []string, was map[string]icsWas) (steps []icsStep, kept []string) {
+	for _, g := range tunnels {
+		c, ok := findState(conns, g)
+		if !ok {
+			kept = append(kept, g)
+			continue
+		}
+		if c.is(icsPublic) {
+			steps = append(steps, icsStep{guid: c.guid, disable: true, typ: icsPublic})
+		}
+	}
+	for g, w := range was {
+		c, ok := findState(conns, g)
+		if !ok || c.is(icsPublic) {
+			continue
+		}
+		switch {
+		case w.Enabled && w.Type == icsPrivate && !c.is(icsPrivate):
+			steps = append(steps, icsStep{guid: c.guid, typ: icsPrivate})
+		case !w.Enabled && c.is(icsPrivate):
+			steps = append(steps, icsStep{guid: c.guid, disable: true, typ: icsPrivate})
+		}
+	}
+	return steps, kept
+}
+
+// planShare is what makes the tunnel public and the targets private, and
+// what each changed connection was, to be saved first. Another public
+// connection is left alone: errOtherPublic.
+func planShare(conns []icsState, tun string, targets []string) (steps []icsStep, was map[string]icsWas, err error) {
+	for _, c := range conns {
+		if c.is(icsPublic) && !strings.EqualFold(c.guid, tun) {
+			return nil, nil, errOtherPublic
+		}
+	}
+	t, ok := findState(conns, tun)
+	if !ok {
+		return nil, nil, fmt.Errorf("the connection of the tunnel %s was not found", tun)
+	}
+	if !t.is(icsPublic) {
+		steps = append(steps, icsStep{guid: t.guid, typ: icsPublic})
+	}
+	was = map[string]icsWas{}
+	for _, g := range targets {
+		c, ok := findState(conns, g)
+		if !ok {
+			return nil, nil, fmt.Errorf("the connection %s was not found", g)
+		}
+		if c.is(icsPrivate) {
+			continue
+		}
+		was[c.guid] = icsWas{Enabled: c.enabled, Type: c.typ}
+		steps = append(steps, icsStep{guid: c.guid, typ: icsPrivate})
+	}
+	return steps, was, nil
+}
+
+// icsShare reconciles sharing with the tunnel and the targets: what was done
+// for connections that are no longer the tunnel or a target is put back, and
+// the tunnel is made public and the targets private. Each change is saved in
+// saved, and stored, before it is made.
+func icsShare(tunGUID string, targets []string, saved *shareSaved) error {
+	return withICS(func(m *icsManager) error {
+		stale := staleSharing(saved.Sharing, targets)
+		steps, kept := planUndo(m.states(), staleTunnels(saved.Tunnels, tunGUID), stale)
+		if err := m.run(steps); err != nil {
+			return err
+		}
+		for g := range stale {
+			delete(saved.Sharing, g)
+		}
+		saved.Tunnels = kept
+		if !slicesContainFold(saved.Tunnels, tunGUID) {
+			saved.Tunnels = append(saved.Tunnels, tunGUID)
+		}
+
+		steps, was, err := planShare(m.states(), tunGUID, targets)
+		if err != nil {
+			// The tunnel is saved only once it is made public.
+			if !m.public(tunGUID) {
+				saved.Tunnels = slicesWithout(saved.Tunnels, tunGUID)
+			}
+			if serr := saved.store(); serr != nil {
+				log.Printf("share: %v", serr)
+			}
+			return err
+		}
+		for g, w := range was {
+			if _, ok := saved.Sharing[g]; ok {
+				continue // what was there first is kept
+			}
+			if saved.Sharing == nil {
+				saved.Sharing = map[string]icsWas{}
+			}
+			saved.Sharing[g] = w
+		}
+		if err := saved.store(); err != nil {
+			return err
+		}
+		return m.run(steps)
+	})
+}
+
+// icsRestore puts back everything saved holds and leaves in it only the
+// tunnels that are not there to be undone.
+func icsRestore(saved *shareSaved) error {
+	return withICS(func(m *icsManager) error {
+		steps, kept := planUndo(m.states(), saved.Tunnels, saved.Sharing)
+		if err := m.run(steps); err != nil {
+			return err
+		}
+		saved.Tunnels, saved.Sharing = kept, nil
+		return nil
+	})
+}
+
+func slicesContainFold(list []string, s string) bool {
+	for _, v := range list {
+		if strings.EqualFold(v, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func slicesWithout(list []string, s string) []string {
+	var out []string
+	for _, v := range list {
+		if !strings.EqualFold(v, s) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // comObject is a COM interface pointer: its first word is the vtable.
 type comObject struct{ vtbl *[16]uintptr }
 
-// call calls a method of the vtable and returns its HRESULT.
+// call calls a method of the vtable and returns its HRESULT. Arguments that
+// are addresses of Go memory come from pin, so they stay put through it.
 func (o *comObject) call(slot int, args ...uintptr) uint32 {
 	r, _, _ := syscall.SyscallN(o.vtbl[slot], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	return uint32(r)
@@ -86,6 +253,13 @@ func (o *comObject) release() {
 	if o != nil {
 		o.call(slotRelease)
 	}
+}
+
+// pin keeps v where it is until p is unpinned and returns its address, to
+// hand to COM.
+func pin[T any](p *runtime.Pinner, v *T) uintptr {
+	p.Pin(v)
+	return uintptr(unsafe.Pointer(v))
 }
 
 // hresult turns a failed HRESULT into an error.
@@ -125,39 +299,69 @@ func withCOM(fn func() error) error {
 	return <-done
 }
 
-// icsConnection is one connection as Internet Connection Sharing sees it.
-type icsConnection struct {
-	guid    string
-	conn    *comObject // INetConnection
-	cfg     *comObject // INetSharingConfiguration
-	enabled bool
-	typ     int32
+// withICS runs fn with the sharing manager and every connection it knows.
+func withICS(fn func(*icsManager) error) error {
+	return withCOM(func() error {
+		m, err := openICS()
+		if err != nil {
+			return err
+		}
+		defer m.close()
+		return fn(m)
+	})
 }
 
-func (c *icsConnection) disable() error {
-	if err := hresult("DisableSharing", c.cfg.call(slotDisableSharing)); err != nil {
+// icsConnection is one connection as Internet Connection Sharing sees it.
+type icsConnection struct {
+	icsState
+	conn *comObject // INetConnection
+	cfg  *comObject // INetSharingConfiguration
+}
+
+// read takes how the connection is shared from the system.
+func (c *icsConnection) read() error {
+	var p runtime.Pinner
+	defer p.Unpin()
+	enabled := new(int16) // VARIANT_BOOL
+	if err := hresult("SharingEnabled", c.cfg.call(slotSharingEnabled, pin(&p, enabled))); err != nil {
 		return err
 	}
-	c.enabled = false
+	c.enabled, c.typ = *enabled != 0, 0
+	if c.enabled {
+		typ := new(int32)
+		if err := hresult("SharingConnectionType", c.cfg.call(slotSharingConnectionType, pin(&p, typ))); err != nil {
+			return err
+		}
+		c.typ = *typ
+	}
 	return nil
 }
 
-// enable shares the connection as typ, turning off first a sharing of the
-// other kind.
-func (c *icsConnection) enable(typ int32) error {
-	if c.enabled && c.typ == typ {
+// do makes one step, reading the connection again first: a step that is
+// done already is skipped, a disable only takes off sharing of its own
+// kind, and a public connection is never made private.
+func (c *icsConnection) do(s icsStep) error {
+	if err := c.read(); err != nil {
+		return err
+	}
+	if s.disable {
+		if !c.is(s.typ) {
+			return nil
+		}
+		return hresult("DisableSharing", c.cfg.call(slotDisableSharing))
+	}
+	if c.is(s.typ) {
 		return nil
 	}
 	if c.enabled {
-		if err := c.disable(); err != nil {
+		if c.typ == icsPublic {
+			return nil
+		}
+		if err := hresult("DisableSharing", c.cfg.call(slotDisableSharing)); err != nil {
 			return err
 		}
 	}
-	if err := hresult("EnableSharing", c.cfg.call(slotEnableSharing, uintptr(typ))); err != nil {
-		return err
-	}
-	c.enabled, c.typ = true, typ
-	return nil
+	return hresult("EnableSharing", c.cfg.call(slotEnableSharing, uintptr(s.typ)))
 }
 
 // icsManager is the manager and every connection it knows, for one call.
@@ -169,22 +373,25 @@ type icsManager struct {
 // openICS lists the connections and how each is shared. Runs inside withCOM;
 // close releases what it holds.
 func openICS() (*icsManager, error) {
+	var p runtime.Pinner
+	defer p.Unpin()
 	m := &icsManager{}
+	mgr := new(*comObject)
 	hr, _, _ := procCoCreateInstance.Call(
 		uintptr(unsafe.Pointer(&clsidNetSharingManager)), 0, clsctxAll,
-		uintptr(unsafe.Pointer(&iidINetSharingManager)), uintptr(unsafe.Pointer(&m.mgr)))
+		uintptr(unsafe.Pointer(&iidINetSharingManager)), pin(&p, mgr))
 	if err := hresult("CoCreateInstance", uint32(hr)); err != nil {
 		return nil, err
 	}
-	if m.mgr == nil {
+	if m.mgr = *mgr; m.mgr == nil {
 		return nil, errors.New("CoCreateInstance: no sharing manager")
 	}
-	var installed int16
-	if err := hresult("SharingInstalled", m.mgr.call(slotSharingInstalled, uintptr(unsafe.Pointer(&installed)))); err != nil {
+	installed := new(int16)
+	if err := hresult("SharingInstalled", m.mgr.call(slotSharingInstalled, pin(&p, installed))); err != nil {
 		m.close()
 		return nil, err
 	}
-	if installed == 0 {
+	if *installed == 0 {
 		m.close()
 		return nil, errors.New("sharing is not installed")
 	}
@@ -196,95 +403,126 @@ func openICS() (*icsManager, error) {
 }
 
 func (m *icsManager) list() error {
-	var all *comObject // INetSharingEveryConnectionCollection
-	if err := hresult("EnumEveryConnection", m.mgr.call(slotEnumEveryConnection, uintptr(unsafe.Pointer(&all)))); err != nil {
+	var p runtime.Pinner
+	defer p.Unpin()
+	all := new(*comObject) // INetSharingEveryConnectionCollection
+	if err := hresult("EnumEveryConnection", m.mgr.call(slotEnumEveryConnection, pin(&p, all))); err != nil {
 		return err
 	}
-	defer all.release()
-	var unknown *comObject // IUnknown
-	if err := hresult("_NewEnum", all.call(slotNewEnum, uintptr(unsafe.Pointer(&unknown)))); err != nil {
+	defer (*all).release()
+	unknown := new(*comObject) // IUnknown
+	if err := hresult("_NewEnum", (*all).call(slotNewEnum, pin(&p, unknown))); err != nil {
 		return err
 	}
-	defer unknown.release()
-	var enum *comObject // IEnumVARIANT
-	if err := hresult("QueryInterface(IEnumVARIANT)", unknown.call(slotQueryInterface,
-		uintptr(unsafe.Pointer(&iidIEnumVARIANT)), uintptr(unsafe.Pointer(&enum)))); err != nil {
+	defer (*unknown).release()
+	enum := new(*comObject) // IEnumVARIANT
+	if err := hresult("QueryInterface(IEnumVARIANT)", (*unknown).call(slotQueryInterface,
+		uintptr(unsafe.Pointer(&iidIEnumVARIANT)), pin(&p, enum))); err != nil {
 		return err
 	}
-	defer enum.release()
+	defer (*enum).release()
 	for {
-		var v variant
-		var fetched uint32
-		hr := enum.call(slotNext, 1, uintptr(unsafe.Pointer(&v)), uintptr(unsafe.Pointer(&fetched)))
+		v := new(variant)
+		fetched := new(uint32)
+		hr := (*enum).call(slotNext, 1, pin(&p, v), pin(&p, fetched))
 		if err := hresult("Next", hr); err != nil {
 			return err
 		}
-		if hr == sFalse || fetched == 0 {
+		if hr == sFalse || *fetched == 0 {
 			return nil
 		}
-		err := m.add(&v)
-		procVariantClear.Call(uintptr(unsafe.Pointer(&v)))
-		if err != nil {
-			return err
-		}
+		m.add(v)
+		procVariantClear.Call(uintptr(unsafe.Pointer(v)))
 	}
 }
 
-// add takes the connection a VARIANT of the enumerator holds.
-func (m *icsManager) add(v *variant) error {
+// add takes the connection a VARIANT of the enumerator holds. One that
+// cannot be read, such as an adapter going away just now, is left out.
+func (m *icsManager) add(v *variant) {
 	if v.vt != vtUnknown && v.vt != vtDispatch {
-		return nil
+		return
 	}
 	holder := *(**comObject)(unsafe.Pointer(&v.val))
 	if holder == nil {
-		return nil
+		return
 	}
-	c := &icsConnection{}
-	// What is not a connection is not one sharing can use.
-	if int32(holder.call(slotQueryInterface, uintptr(unsafe.Pointer(&iidINetConnection)), uintptr(unsafe.Pointer(&c.conn)))) < 0 || c.conn == nil {
-		return nil
-	}
-	// Held from here on, released by close.
-	m.conns = append(m.conns, c)
-
-	var props *comObject // INetConnectionProps
-	if err := hresult("NetConnectionProps", m.mgr.call(slotNetConnectionProps,
-		uintptr(unsafe.Pointer(c.conn)), uintptr(unsafe.Pointer(&props)))); err != nil {
-		return err
-	}
-	var guid *uint16 // BSTR
-	hr := props.call(slotGUID, uintptr(unsafe.Pointer(&guid)))
-	props.release()
-	if err := hresult("Guid", hr); err != nil {
-		return err
-	}
-	c.guid = windows.UTF16PtrToString(guid)
-	procSysFreeString.Call(uintptr(unsafe.Pointer(guid)))
-
-	if err := hresult("INetSharingConfigurationForINetConnection", m.mgr.call(slotConfigurationForConnection,
-		uintptr(unsafe.Pointer(c.conn)), uintptr(unsafe.Pointer(&c.cfg)))); err != nil {
-		return err
-	}
-	var enabled int16 // VARIANT_BOOL
-	if err := hresult("SharingEnabled", c.cfg.call(slotSharingEnabled, uintptr(unsafe.Pointer(&enabled)))); err != nil {
-		return err
-	}
-	c.enabled = enabled != 0
-	if c.enabled {
-		if err := hresult("SharingConnectionType", c.cfg.call(slotSharingConnectionType, uintptr(unsafe.Pointer(&c.typ)))); err != nil {
-			return err
+	c, err := m.connection(holder)
+	if err != nil {
+		if c != nil {
+			c.cfg.release()
+			c.conn.release()
 		}
+		log.Printf("share: a connection is left out: %v", err)
+		return
 	}
-	return nil
+	m.conns = append(m.conns, c)
 }
 
-func (m *icsManager) find(guid string) *icsConnection {
+func (m *icsManager) connection(holder *comObject) (*icsConnection, error) {
+	var p runtime.Pinner
+	defer p.Unpin()
+	conn := new(*comObject)
+	if err := hresult("QueryInterface(INetConnection)", holder.call(slotQueryInterface,
+		uintptr(unsafe.Pointer(&iidINetConnection)), pin(&p, conn))); err != nil {
+		return nil, err
+	}
+	c := &icsConnection{conn: *conn}
+	if c.conn == nil {
+		return nil, errors.New("QueryInterface(INetConnection): nothing")
+	}
+
+	props := new(*comObject) // INetConnectionProps
+	if err := hresult("NetConnectionProps", m.mgr.call(slotNetConnectionProps,
+		uintptr(unsafe.Pointer(c.conn)), pin(&p, props))); err != nil {
+		return c, err
+	}
+	guid := new(*uint16) // BSTR
+	hr := (*props).call(slotGUID, pin(&p, guid))
+	(*props).release()
+	if err := hresult("Guid", hr); err != nil {
+		return c, err
+	}
+	c.guid = windows.UTF16PtrToString(*guid)
+	procSysFreeString.Call(uintptr(unsafe.Pointer(*guid)))
+
+	cfg := new(*comObject)
+	if err := hresult("INetSharingConfigurationForINetConnection", m.mgr.call(slotConfigurationForConnection,
+		uintptr(unsafe.Pointer(c.conn)), pin(&p, cfg))); err != nil {
+		return c, err
+	}
+	c.cfg = *cfg
+	if c.cfg == nil {
+		return c, errors.New("INetSharingConfigurationForINetConnection: nothing")
+	}
+	return c, c.read()
+}
+
+// states is how every connection is shared, as read last.
+func (m *icsManager) states() []icsState {
+	out := make([]icsState, 0, len(m.conns))
 	for _, c := range m.conns {
-		if strings.EqualFold(c.guid, guid) {
-			return c
+		out = append(out, c.icsState)
+	}
+	return out
+}
+
+func (m *icsManager) public(guid string) bool {
+	s, ok := findState(m.states(), guid)
+	return ok && s.is(icsPublic)
+}
+
+// run makes the steps in order and goes on after a failed one.
+func (m *icsManager) run(steps []icsStep) error {
+	var errs []error
+	for _, s := range steps {
+		for _, c := range m.conns {
+			if strings.EqualFold(c.guid, s.guid) {
+				errs = append(errs, c.do(s))
+				break
+			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (m *icsManager) close() {
@@ -295,81 +533,4 @@ func (m *icsManager) close() {
 	m.conns = nil
 	m.mgr.release()
 	m.mgr = nil
-}
-
-// icsShare shares the tunnel's connection (public) with the targets'
-// (private). Before it changes a connection it hands what it was to save:
-// tunnel set for the tunnel, guid and was for a target. When another
-// connection is public already, nothing is changed: errOtherPublic.
-func icsShare(tunGUID string, targets []string, save func(tunnel, guid string, was icsWas) error) error {
-	return withCOM(func() error {
-		m, err := openICS()
-		if err != nil {
-			return err
-		}
-		defer m.close()
-		for _, c := range m.conns {
-			if c.enabled && c.typ == icsPublic && !strings.EqualFold(c.guid, tunGUID) {
-				return errOtherPublic
-			}
-		}
-		tun := m.find(tunGUID)
-		if tun == nil {
-			return fmt.Errorf("the connection of the tunnel %s was not found", tunGUID)
-		}
-		if !tun.enabled || tun.typ != icsPublic {
-			if err := save(tun.guid, "", icsWas{}); err != nil {
-				return err
-			}
-			if err := tun.enable(icsPublic); err != nil {
-				return err
-			}
-		}
-		for _, g := range targets {
-			c := m.find(g)
-			if c == nil {
-				return fmt.Errorf("the connection %s was not found", g)
-			}
-			if c.enabled && c.typ == icsPrivate {
-				continue
-			}
-			if err := save("", c.guid, icsWas{Enabled: c.enabled, Type: c.typ}); err != nil {
-				return err
-			}
-			if err := c.enable(icsPrivate); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-// icsUndo turns sharing off on the tunnels and puts the other connections
-// back as they were. A connection that is gone is skipped.
-func icsUndo(tunnels []string, was map[string]icsWas) error {
-	return withCOM(func() error {
-		m, err := openICS()
-		if err != nil {
-			return err
-		}
-		defer m.close()
-		var errs []error
-		for _, g := range tunnels {
-			if c := m.find(g); c != nil && c.enabled {
-				errs = append(errs, c.disable())
-			}
-		}
-		for g, w := range was {
-			c := m.find(g)
-			if c == nil {
-				continue
-			}
-			if w.Enabled {
-				errs = append(errs, c.enable(w.Type))
-			} else if c.enabled {
-				errs = append(errs, c.disable())
-			}
-		}
-		return errors.Join(errs...)
-	})
 }
