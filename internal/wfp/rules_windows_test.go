@@ -1,0 +1,58 @@
+package wfp
+
+import "testing"
+
+func TestTheSharedDevicesGoIntoTheTunnelOnly(t *testing.T) {
+	const tun, a, b = 7, 11, 12
+	type want struct {
+		layer   string
+		weight  uint8
+		permit  bool
+		arrival uint64
+		nexthop uint64
+	}
+	describe := func(fs []forwardFilter) []want {
+		var out []want
+		for _, f := range fs {
+			layer := "?"
+			switch f.layer {
+			case cFWPM_LAYER_IPFORWARD_V4:
+				layer = "v4"
+			case cFWPM_LAYER_IPFORWARD_V6:
+				layer = "v6"
+			}
+			out = append(out, want{layer, f.weight, f.action == cFWP_ACTION_PERMIT, f.arrival, f.nexthop})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name  string
+		rules Rules
+		want  []want
+	}{
+		{"not shared", Rules{TunLUID: tun}, nil},
+		{"one, with the tunnel", Rules{TunLUID: tun, ShareLUIDs: []uint64{a}}, []want{
+			{"v4", 15, true, a, tun},
+			{"v4", 15, true, tun, a},
+			{"v4", 0, false, a, 0},
+			{"v6", 0, false, a, 0},
+		}},
+		{"two, with the tunnel gone", Rules{ShareLUIDs: []uint64{a, b}}, []want{
+			{"v4", 0, false, a, 0},
+			{"v6", 0, false, a, 0},
+			{"v4", 0, false, b, 0},
+			{"v6", 0, false, b, 0},
+		}},
+	} {
+		got := describe(shareFilters(c.rules))
+		if len(got) != len(c.want) {
+			t.Errorf("%s: %d filters, want %d: %+v", c.name, len(got), len(c.want), got)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%s: filter %d = %+v, want %+v", c.name, i, got[i], c.want[i])
+			}
+		}
+	}
+}

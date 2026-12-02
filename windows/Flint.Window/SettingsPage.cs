@@ -23,11 +23,11 @@ public sealed class SettingsPage : IPage
     readonly Dictionary<string, double> scrollOffsets = new();
     readonly List<Action> committers = new();
     // Made anew with the rows: a control is not moved from one row to another.
-    CheckBox protect = null!, login = null!, autoConnect = null!, lan = null!, pirateIcon = null!;
+    CheckBox protect = null!, login = null!, autoConnect = null!, lan = null!, pirateIcon = null!, share = null!;
     TextBox port = null!, auth = null!, dns = null!;
     Button hotKey = null!, removeHelper = null!, updateButton = null!;
     CheckBox autoUpdate = null!;
-    TextBlock updateTitle = null!, updateNote = null!;
+    TextBlock updateTitle = null!, updateNote = null!, shareNote = null!;
     bool filling, fillingTabs, recording, built, saying, removing;
     string shownLang = "";
 
@@ -50,6 +50,8 @@ public sealed class SettingsPage : IPage
         autoConnect = Switch();
         lan = Switch();
         pirateIcon = Switch();
+        share = Switch();
+        shareNote = Ui.Text(ShareIdle, 12, null, Ui.Secondary, wrap: true);
         // The number is checked here, not clamped: a wrong one is said, not changed.
         port = Ui.Field("", "", 110);
         auth = Ui.Field(L.T("user:password"), "", 190);
@@ -74,6 +76,7 @@ public sealed class SettingsPage : IPage
         Toggled(protect, on => A.SetProtect(on));
         Toggled(autoConnect, on => A.SetAutoConnect(on));
         Toggled(lan, on => A.SetLan(on));
+        Toggled(share, on => A.SetShare(on));
         Toggled(pirateIcon, on => window.SetPirateIcon(on));
         Toggled(login, async on =>
         {
@@ -99,6 +102,9 @@ public sealed class SettingsPage : IPage
         hotKey.PreviewKeyDown += Record;
         hotKey.LostKeyboardFocus += (_, _) => { recording = false; ShowHotKey(); };
     }
+
+    /// What sharing does, under its switch while it is not at work.
+    static string ShareIdle => L.T("Route devices connected through Mobile Hotspot or Internet Connection Sharing through TUN, with IPv6 and direct leaks blocked.");
 
     static CheckBox Switch() => new() { Style = Ui.Style("Switch"), HorizontalAlignment = HorizontalAlignment.Right };
 
@@ -148,7 +154,6 @@ public sealed class SettingsPage : IPage
         tabButtons.Clear();
         recording = false;
         Make();
-
         AutomationProperties.SetName(tabs, L.T("Settings"));
         var groupName = "settings-tabs" + GetHashCode();
         void AddTab(string id, string title, StackPanel panel)
@@ -180,7 +185,9 @@ public sealed class SettingsPage : IPage
             Row(L.T("Local port"), L.T("HTTP and SOCKS on 127.0.0.1"), port),
             Row(L.T("Let the local network use it"), L.T("Other devices at home can point at this computer's address and the port."), lan),
             Row(L.T("Login for other devices"), L.T("Empty asks for none. This computer is never asked."), auth)), 14);
-        Ui.Add(network, Group(Row(L.T("DNS in TUN mode"), L.T("Resolves names for what goes through the tunnel."), dns)), 14);
+        Ui.Add(network, Group(
+            Row(L.T("DNS in TUN mode"), L.T("Resolves names for what goes through the tunnel."), dns),
+            Row(Ui.Text(L.T("Share the tunnel"), 14, null, null, wrap: true), shareNote, share)), 14);
 
         var system = NewColumn();
         Ui.Add(system, Group(
@@ -326,6 +333,9 @@ public sealed class SettingsPage : IPage
         if (!auth.IsKeyboardFocusWithin) auth.Text = s.View.Auth;
         auth.IsEnabled = s.View.Lan && !s.Busy;
         if (!dns.IsKeyboardFocusWithin) dns.Text = s.View.Dns;
+        share.IsEnabled = !s.Busy;
+        share.IsChecked = s.View.Share;
+        shareNote.Text = s.Status.ShareNote(ShareIdle);
         removeHelper.IsEnabled = s.Status.Installed && !s.Status.Running && !s.Status.Blocked && !s.Busy && !removing;
         if (!recording) ShowHotKey();
         ShowUpdate();
