@@ -215,7 +215,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         if (stack == null) {
             return;
         }
-        hidden ();
+        commit_all ();
         window.settings_tab = stack.visible_child_name ?? "general";
     }
 
@@ -305,11 +305,15 @@ public class Flint.SettingsView : Object, Flint.Page {
         }
     }
 
-    /// Ctrl+W or another page: what was typed is not lost.
-    public void hidden () {
+    void commit_all () {
         commit (port);
         commit (auth);
         commit (dns);
+    }
+
+    /// Ctrl+W or another page: what was typed is not lost.
+    public void hidden () {
+        commit_all ();
     }
 
     /// One row: what it is, a note under it, and its field; a click on the

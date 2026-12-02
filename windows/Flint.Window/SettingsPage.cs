@@ -91,10 +91,10 @@ public sealed class SettingsPage : IPage
                 await Ui.Say(L.T("The setting was not changed"), L.T("The local port is a whole number from 1024 to 65535."));
                 return;
             }
-            if (v != A.S.View.Port) A.SetPort(v);
+            A.SetPort(v);
         });
-        Commit(auth, value => { if (value != A.S.View.Auth) A.SetAuth(value); });
-        Commit(dns, value => { if (value != A.S.View.Dns) A.SetDns(value); });
+        Commit(auth, A.SetAuth);
+        Commit(dns, A.SetDns);
         hotKey.Click += (_, _) => { recording = true; hotKey.Content = L.T("Press the keys…"); };
         hotKey.PreviewKeyDown += Record;
         hotKey.LostKeyboardFocus += (_, _) => { recording = false; ShowHotKey(); };
@@ -218,7 +218,7 @@ public sealed class SettingsPage : IPage
         tabButtons[window.SettingsTab].IsChecked = true;
         fillingTabs = false;
         scroll.Content = tabPanels[window.SettingsTab];
-        scroll.ScrollToVerticalOffset(scrollOffsets.TryGetValue(window.SettingsTab, out var offset) ? offset : 0);
+        RestoreScroll(window.SettingsTab);
         built = true;
     }
 
@@ -231,7 +231,15 @@ public sealed class SettingsPage : IPage
         scrollOffsets[window.SettingsTab] = scroll.VerticalOffset;
         window.SettingsTab = id;
         scroll.Content = tabPanels[id];
-        scroll.ScrollToVerticalOffset(scrollOffsets.TryGetValue(id, out var offset) ? offset : 0);
+        RestoreScroll(id);
+    }
+
+    void RestoreScroll(string id)
+    {
+        var offset = scrollOffsets.TryGetValue(id, out var saved) ? saved : 0;
+        scroll.Dispatcher.BeginInvoke(
+            new Action(() => scroll.ScrollToVerticalOffset(offset)),
+            System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     /// One row: what it is, a note under it when it needs one, and its control.
@@ -294,7 +302,16 @@ public sealed class SettingsPage : IPage
 
     public void Update(bool force)
     {
-        if (!built || shownLang != L.Lang) { shownLang = L.Lang; Build(); }
+        if (!built || shownLang != L.Lang)
+        {
+            if (built)
+            {
+                CommitAll();
+                scrollOffsets[window.SettingsTab] = scroll.VerticalOffset;
+            }
+            shownLang = L.Lang;
+            Build();
+        }
         var s = A.S;
         filling = true;
         protect.IsChecked = s.View.Protect;

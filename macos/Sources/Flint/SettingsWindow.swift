@@ -14,6 +14,8 @@ private final class WrappingLabel: NSTextField {
         usesSingleLineMode = false
         lineBreakMode = .byWordWrapping
         maximumNumberOfLines = 0
+        (cell as? NSTextFieldCell)?.wraps = true
+        (cell as? NSTextFieldCell)?.isScrollable = false
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .vertical)
     }
@@ -27,6 +29,7 @@ private final class WrappingLabel: NSTextField {
         if width > 0, abs(preferredMaxLayoutWidth - width) > 0.5 {
             preferredMaxLayoutWidth = width
             invalidateIntrinsicContentSize()
+            superview?.needsLayout = true
         }
     }
 }
@@ -45,6 +48,13 @@ private final class SettingsTabController: NSTabViewController {
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
         view.window?.title = L("Settings")
+        // Two passes let WrappingLabel resolve bounds.width -> preferredMaxLayoutWidth
+        // and expand its scroll document height before first paint.
+        if let content = tabViewItem?.view {
+            content.layoutSubtreeIfNeeded()
+            (content as? NSScrollView)?.documentView?.layoutSubtreeIfNeeded()
+            content.layoutSubtreeIfNeeded()
+        }
     }
 }
 
@@ -61,6 +71,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let hotKey = HotKeyRecorder()
     private let removeHelper = NSButton(title: L("Remove"), target: nil, action: nil)
     private var removing = false
+    private var closing = false
+    private var sentPort: Int?
+    private var sentAuth: String?
+    private var sentDNS: String?
     private let updateTitle = WrappingLabel(text: "")
     private let updateNote = WrappingLabel(text: "")
     private let updateButton = NSButton(title: L("Check Now"), target: nil, action: nil)
@@ -77,7 +91,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         )
         window.title = L("Settings")
         window.toolbarStyle = .preference
-        window.minSize = NSSize(width: 480, height: 340)
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
@@ -87,12 +100,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             toggle.action = action
         }
 
-        let digits = NumberFormatter()
-        digits.numberStyle = .none
-        digits.minimum = 1024
-        digits.maximum = 65535
-        digits.allowsFloats = false
-        port.formatter = digits
         port.alignment = .right
         port.target = self
         port.action = #selector(portChanged)
@@ -187,6 +194,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs.addTabViewItem(tabItem(system, title: L("System"), symbol: "wrench.and.screwdriver"))
 
         window.contentViewController = tabs
+        window.contentMinSize = NSSize(width: 480, height: 340)
         window.setContentSize(NSSize(width: 580, height: 520))
         window.center()
         window.setFrameAutosaveName("FlintSettingsWindow")
@@ -262,8 +270,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        closing = true
         hotKey.stop()
-        return sender.makeFirstResponder(nil)
+        sender.makeFirstResponder(nil)
+        return true
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -298,6 +308,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let padded = NSView()
         padded.addSubview(words)
         padded.addSubview(control)
+        let hug = padded.heightAnchor.constraint(equalToConstant: 44)
+        hug.priority = .defaultLow
         NSLayoutConstraint.activate([
             words.leadingAnchor.constraint(equalTo: padded.leadingAnchor, constant: 14),
             words.trailingAnchor.constraint(equalTo: control.leadingAnchor, constant: -16),
@@ -311,6 +323,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             control.centerYAnchor.constraint(equalTo: padded.centerYAnchor),
 
             padded.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            hug,
         ])
         return padded
     }
@@ -382,13 +395,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         autoConnect.state = Model.shared.view.autoConnect ? .on : .off
         pirateIcon.state = UserDefaults.standard.bool(forKey: "pirateIcon") ? .on : .off
         // Not while the field is being typed in.
-        if port.currentEditor() == nil { port.integerValue = Model.shared.view.port }
+        if port.currentEditor() == nil {
+            port.stringValue = String(Model.shared.view.port)
+            sentPort = nil
+        }
         port.isEnabled = !Model.shared.busy
         lan.state = Model.shared.view.lan ? .on : .off
         lan.isEnabled = !Model.shared.busy
-        if auth.currentEditor() == nil { auth.stringValue = Model.shared.view.auth }
+        if auth.currentEditor() == nil {
+            auth.stringValue = Model.shared.view.auth
+            sentAuth = nil
+        }
         auth.isEnabled = Model.shared.view.lan && !Model.shared.busy
-        if dns.currentEditor() == nil { dns.stringValue = Model.shared.view.dns }
+        if dns.currentEditor() == nil {
+            dns.stringValue = Model.shared.view.dns
+            sentDNS = nil
+        }
         dns.isEnabled = !Model.shared.busy
         saveBackupButton.isEnabled = !Model.shared.busy
         restoreBackupButton.isEnabled = !Model.shared.busy
@@ -474,12 +496,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func authChanged() {
         let value = auth.stringValue.trimmingCharacters(in: .whitespaces)
-        if value != Model.shared.view.auth { Model.shared.setAuth(value) }
+        guard value != sentAuth, value != Model.shared.view.auth else { return }
+        sentAuth = value
+        Model.shared.setAuth(value)
     }
 
     @objc private func dnsChanged() {
         let value = dns.stringValue.trimmingCharacters(in: .whitespaces)
-        if value != Model.shared.view.dns { Model.shared.setDNS(value) }
+        guard value != sentDNS, value != Model.shared.view.dns else { return }
+        sentDNS = value
+        Model.shared.setDNS(value)
     }
 
     @objc private func protectChanged() {
@@ -491,8 +517,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func portChanged() {
-        let value = port.integerValue
-        if value != Model.shared.view.port { Model.shared.setPort(value) }
+        let text = port.stringValue.trimmingCharacters(in: .whitespaces)
+        guard let value = Int(text), (1024...65535).contains(value) else {
+            port.stringValue = String(Model.shared.view.port)
+            sentPort = nil
+            if !closing, let window, window.attachedSheet == nil {
+                let alert = NSAlert()
+                alert.messageText = L("The setting was not changed")
+                alert.informativeText = L("The local port is a whole number from 1024 to 65535.")
+                alert.beginSheetModal(for: window)
+            }
+            return
+        }
+        guard value != sentPort, value != Model.shared.view.port else { return }
+        sentPort = value
+        Model.shared.setPort(value)
     }
 
     @objc private func removeHelperClicked() {

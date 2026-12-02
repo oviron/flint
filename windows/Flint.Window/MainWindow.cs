@@ -154,8 +154,8 @@ public sealed class MainWindow : Window
 
         // The command line may have changed the lists while the window was aside.
         Activated += (_, _) => Agent.Refresh();
-        Closing += (_, _) => { current.Hidden(); SavePrefs(); };
-        Closed += (_, _) => { current.Hidden(); Agent.Close(); };
+        Closing += (_, _) => SavePrefs();
+        Closed += (_, _) => { current.Hidden(); Agent.Finish(500); Agent.Close(); };
         Select(startPage ?? "servers");
     }
 
