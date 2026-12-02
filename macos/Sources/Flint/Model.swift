@@ -229,6 +229,11 @@ final class Model {
         request("change", ["op": "lan", "text": on ? "on" : "off"])
     }
 
+    func setShare(_ on: Bool) {
+        guard on != view.share else { return }
+        request("change", ["op": "share", "text": on ? "on" : "off"])
+    }
+
     func setAuth(_ auth: String) {
         guard auth != view.auth else { return }
         request("change", ["op": "auth", "text": auth])
@@ -346,5 +351,13 @@ extension TunnelStatus {
         if !running { return L("Off") }
         if !captured { return L("Not working") }
         return L("Connected")
+    }
+
+    /// What sharing the tunnel does right now, or `idle`, what it would do.
+    func shareNote(idle: String) -> String {
+        guard running, mode == "tun", share else { return idle }
+        if !shareProblem.isEmpty { return shareProblem }
+        if !shareTargets.isEmpty { return String(format: L("Active: %@"), shareTargets.joined(separator: ", ")) }
+        return L("Waiting for Internet Sharing…")
     }
 }
