@@ -254,3 +254,6 @@
 "No policies" = "Нет политик";
 "There is already a policy named “%@”." = "Политика «%@» уже есть.";
 "The policy is too large to save." = "Политика слишком велика, чтобы её сохранить.";
+"General" = "Основные";
+"Network" = "Сеть";
+"System" = "Система";

@@ -1,10 +1,56 @@
 import AppKit
 import ServiceManagement
 
-/// The few things that are set once: protection, the local port, and what
-/// happens at start. It is laid out the way System Settings is: groups of
-/// rows, a name on the left and its control on the right.
-final class SettingsWindowController: NSWindowController {
+/// A label that updates its wrap width to its laid-out bounds so multiline
+/// titles and notes expand cleanly in resizable Auto Layout containers.
+private final class WrappingLabel: NSTextField {
+    init(text: String) {
+        super.init(frame: .zero)
+        stringValue = text
+        isEditable = false
+        isSelectable = false
+        isBezeled = false
+        drawsBackground = false
+        usesSingleLineMode = false
+        lineBreakMode = .byWordWrapping
+        maximumNumberOfLines = 0
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        if width > 0, abs(preferredMaxLayoutWidth - width) > 0.5 {
+            preferredMaxLayoutWidth = width
+            invalidateIntrinsicContentSize()
+        }
+    }
+}
+
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private final class SettingsTabController: NSTabViewController {
+    var onBeforeSwitch: (() -> Bool)?
+
+    override func tabView(_ tabView: NSTabView, shouldSelect tabViewItem: NSTabViewItem?) -> Bool {
+        onBeforeSwitch?() ?? true
+    }
+
+    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: tabViewItem)
+        view.window?.title = L("Settings")
+    }
+}
+
+/// The settings window: three toolbar tabs (General, Network, System), each
+/// scrollable inside a resizable window, with rows of a name and a control.
+final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let protect = NSSwitch()
     private let login = NSSwitch()
     private let autoConnect = NSSwitch()
@@ -15,22 +61,26 @@ final class SettingsWindowController: NSWindowController {
     private let hotKey = HotKeyRecorder()
     private let removeHelper = NSButton(title: L("Remove"), target: nil, action: nil)
     private var removing = false
-    private let updateTitle = NSTextField(labelWithString: "")
-    private let updateNote = NSTextField(wrappingLabelWithString: "")
+    private let updateTitle = WrappingLabel(text: "")
+    private let updateNote = WrappingLabel(text: "")
     private let updateButton = NSButton(title: L("Check Now"), target: nil, action: nil)
     private let autoUpdate = NSSwitch()
     private let pirateIcon = NSSwitch()
+    private let saveBackupButton = NSButton(title: L("Save a Backup…"), target: nil, action: nil)
+    private let restoreBackupButton = NSButton(title: L("Restore from a Backup…"), target: nil, action: nil)
     private let licenseButton = NSButton(title: L("Source & License…"), target: nil, action: nil)
 
     init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 10),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false
+            contentRect: NSRect(x: 0, y: 0, width: 580, height: 520),
+            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false
         )
         window.title = L("Settings")
+        window.toolbarStyle = .preference
+        window.minSize = NSSize(width: 480, height: 340)
         window.isReleasedWhenClosed = false
         super.init(window: window)
-        window.delegate = NSApp.delegate as? NSWindowDelegate
+        window.delegate = self
 
         for (toggle, action) in [(protect, #selector(protectChanged)), (login, #selector(loginChanged)), (autoConnect, #selector(autoConnectChanged))] {
             toggle.target = self
@@ -46,16 +96,19 @@ final class SettingsWindowController: NSWindowController {
         port.alignment = .right
         port.target = self
         port.action = #selector(portChanged)
+        (port.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
         port.widthAnchor.constraint(equalToConstant: 76).isActive = true
         lan.target = self
         lan.action = #selector(lanChanged)
         auth.placeholderString = L("user:password")
         auth.target = self
         auth.action = #selector(authChanged)
+        (auth.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
         auth.widthAnchor.constraint(equalToConstant: 170).isActive = true
         dns.target = self
         dns.action = #selector(dnsChanged)
-        dns.widthAnchor.constraint(equalToConstant: 230).isActive = true
+        (dns.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
+        dns.widthAnchor.constraint(equalToConstant: 215).isActive = true
         removeHelper.target = self
         removeHelper.action = #selector(removeHelperClicked)
         updateButton.target = self
@@ -64,10 +117,24 @@ final class SettingsWindowController: NSWindowController {
         autoUpdate.action = #selector(autoUpdateChanged)
         pirateIcon.target = self
         pirateIcon.action = #selector(pirateIconChanged)
+        saveBackupButton.target = self
+        saveBackupButton.action = #selector(saveBackupClicked)
+        restoreBackupButton.target = self
+        restoreBackupButton.action = #selector(restoreBackupClicked)
         licenseButton.target = self
         licenseButton.action = #selector(openLicense)
 
-        let column = NSStackView(views: [
+        let general = tabPage([
+            group([
+                row(L("Launch at Login"), nil, login),
+                row(L("Connect when Flint starts"), nil, autoConnect),
+                row(L("Captain Flint icon"), L("Use the pirate icon for the app."), pirateIcon),
+            ]),
+            group([
+                row(L("Shortcut to connect"), L("Works from any app."), hotKey),
+            ]),
+        ])
+        let network = tabPage([
             group([
                 row(L("Let nothing go past Flint"),
                     L("In TUN mode nothing leaves this Mac past the tunnel, IPv6 included. If the connection breaks, the internet stays off until it is back or you turn it off; in System Proxy mode that holds for the apps that follow the system proxy. The local network always works."),
@@ -81,17 +148,19 @@ final class SettingsWindowController: NSWindowController {
             group([
                 row(L("DNS in TUN mode"), L("Resolves names for what goes through the tunnel."), dns),
             ]),
-            group([
-                row(L("Shortcut to connect"), L("Works from any app."), hotKey),
-            ]),
-            group([
-                row(L("Launch at Login"), nil, login),
-                row(L("Connect when Flint starts"), nil, autoConnect),
-                row(L("Captain Flint icon"), L("Use the pirate icon for the app."), pirateIcon),
-            ]),
+        ])
+        let backupButtons = NSStackView(views: [saveBackupButton, restoreBackupButton])
+        backupButtons.orientation = .horizontal
+        backupButtons.spacing = 8
+        let system = tabPage([
             group([
                 row(updateTitle, updateNote, updateButton),
                 row(L("Check for updates automatically"), L("Once a day, on GitHub."), autoUpdate),
+            ]),
+            group([
+                stackedRow(L("Backup"),
+                    L("The backup holds the keys of your servers and the addresses of your subscriptions. Keep it where others cannot read it."),
+                    backupButtons),
             ]),
             group([
                 row(L("System helper"),
@@ -104,27 +173,25 @@ final class SettingsWindowController: NSWindowController {
                     licenseButton),
             ]),
         ])
-        column.orientation = .vertical
-        column.alignment = .leading
-        column.spacing = 14
-        column.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
-        column.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
-        content.addSubview(column)
-        NSLayoutConstraint.activate([
-            column.topAnchor.constraint(equalTo: content.topAnchor),
-            column.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            column.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            column.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            content.widthAnchor.constraint(equalToConstant: 500),
-        ])
-        for box in column.arrangedSubviews {
-            box.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -40).isActive = true
+
+        let tabs = SettingsTabController()
+        tabs.tabStyle = .toolbar
+        tabs.transitionOptions = []
+        tabs.onBeforeSwitch = { [weak self] in
+            guard let self else { return true }
+            self.hotKey.stop()
+            return self.window?.makeFirstResponder(nil) ?? true
         }
-        window.contentView = content
-        content.layoutSubtreeIfNeeded()
-        window.setContentSize(content.fittingSize)
+        tabs.addTabViewItem(tabItem(general, title: L("General"), symbol: "gearshape"))
+        tabs.addTabViewItem(tabItem(network, title: L("Network"), symbol: "network"))
+        tabs.addTabViewItem(tabItem(system, title: L("System"), symbol: "wrench.and.screwdriver"))
+
+        window.contentViewController = tabs
+        window.setContentSize(NSSize(width: 580, height: 520))
         window.center()
+        window.setFrameAutosaveName("FlintSettingsWindow")
+        clampFrameToScreen(window)
+        window.title = L("Settings")
         // Nothing is being typed until the person clicks the field.
         window.initialFirstResponder = nil
         DispatchQueue.main.async { [weak window] in window?.makeFirstResponder(nil) }
@@ -136,9 +203,76 @@ final class SettingsWindowController: NSWindowController {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    private func tabItem(_ controller: NSViewController, title: String, symbol: String) -> NSTabViewItem {
+        let item = NSTabViewItem(viewController: controller)
+        item.label = title
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        return item
+    }
+
+    private func tabPage(_ groups: [NSView]) -> NSViewController {
+        let column = NSStackView(views: groups)
+        column.orientation = .vertical
+        column.alignment = .leading
+        column.spacing = 14
+        column.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 20, right: 20)
+        column.translatesAutoresizingMaskIntoConstraints = false
+
+        let doc = FlippedView()
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        doc.addSubview(column)
+        NSLayoutConstraint.activate([
+            column.topAnchor.constraint(equalTo: doc.topAnchor),
+            column.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+            column.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
+            column.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+        ])
+        for box in column.arrangedSubviews {
+            box.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -40).isActive = true
+        }
+
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.documentView = doc
+
+        NSLayoutConstraint.activate([
+            doc.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+        ])
+
+        let controller = NSViewController()
+        controller.view = scroll
+        return controller
+    }
+
+    private func clampFrameToScreen(_ window: NSWindow) {
+        guard let vis = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+        var frame = window.frame
+        frame.size.width = min(max(frame.width, window.minSize.width), vis.width)
+        frame.size.height = min(max(frame.height, window.minSize.height), vis.height)
+        if frame.maxX > vis.maxX { frame.origin.x = vis.maxX - frame.width }
+        if frame.minX < vis.minX { frame.origin.x = vis.minX }
+        if frame.minY < vis.minY { frame.origin.y = vis.minY }
+        if frame.maxY > vis.maxY { frame.origin.y = vis.maxY - frame.height }
+        window.setFrame(frame, display: false)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        hotKey.stop()
+        return sender.makeFirstResponder(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        (NSApp.delegate as? NSWindowDelegate)?.windowWillClose?(notification)
+    }
+
     /// One row: what it is, a note under it when it needs one, and its control.
     private func row(_ title: String, _ note: String?, _ control: NSView) -> NSView {
-        row(NSTextField(labelWithString: title), note.map { NSTextField(wrappingLabelWithString: $0) }, control)
+        row(WrappingLabel(text: title), note.map { WrappingLabel(text: $0) }, control)
     }
 
     /// A row whose words change: the labels are kept by the caller.
@@ -147,35 +281,61 @@ final class SettingsWindowController: NSWindowController {
         words.orientation = .vertical
         words.alignment = .leading
         words.spacing = 3
+        name.widthAnchor.constraint(equalTo: words.widthAnchor).isActive = true
         if let about {
             about.font = .systemFont(ofSize: 11)
             about.textColor = .secondaryLabelColor
-            // The width the note wraps at is known before layout, so the
-            // window is sized for all its lines from the start.
-            about.preferredMaxLayoutWidth = 330
-            about.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            about.setContentCompressionResistancePriority(.required, for: .vertical)
             words.addArrangedSubview(about)
+            about.widthAnchor.constraint(equalTo: words.widthAnchor).isActive = true
         }
+        words.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         control.setContentHuggingPriority(.required, for: .horizontal)
         control.setContentCompressionResistancePriority(.required, for: .horizontal)
-        // The words take the room; the control keeps to the trailing edge.
-        let gap = NSView()
-        gap.setContentHuggingPriority(.init(1), for: .horizontal)
-        let line = NSStackView(views: [words, gap, control])
-        line.orientation = .horizontal
-        line.alignment = .centerY
-        line.spacing = 12
-        line.translatesAutoresizingMaskIntoConstraints = false
-        // Margins by constraints: a stack view lets its own insets be squeezed.
+
+        words.translatesAutoresizingMaskIntoConstraints = false
+        control.translatesAutoresizingMaskIntoConstraints = false
         let padded = NSView()
-        padded.addSubview(line)
+        padded.addSubview(words)
+        padded.addSubview(control)
         NSLayoutConstraint.activate([
-            line.topAnchor.constraint(equalTo: padded.topAnchor, constant: 11),
-            line.bottomAnchor.constraint(equalTo: padded.bottomAnchor, constant: -11),
-            line.leadingAnchor.constraint(equalTo: padded.leadingAnchor, constant: 14),
-            line.trailingAnchor.constraint(equalTo: padded.trailingAnchor, constant: -14),
+            words.leadingAnchor.constraint(equalTo: padded.leadingAnchor, constant: 14),
+            words.trailingAnchor.constraint(equalTo: control.leadingAnchor, constant: -16),
+            words.topAnchor.constraint(greaterThanOrEqualTo: padded.topAnchor, constant: 11),
+            words.bottomAnchor.constraint(lessThanOrEqualTo: padded.bottomAnchor, constant: -11),
+            words.centerYAnchor.constraint(equalTo: padded.centerYAnchor),
+
+            control.trailingAnchor.constraint(equalTo: padded.trailingAnchor, constant: -14),
+            control.topAnchor.constraint(greaterThanOrEqualTo: padded.topAnchor, constant: 11),
+            control.bottomAnchor.constraint(lessThanOrEqualTo: padded.bottomAnchor, constant: -11),
+            control.centerYAnchor.constraint(equalTo: padded.centerYAnchor),
+
             padded.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
+        return padded
+    }
+
+    /// A row whose action buttons sit cleanly below its full-width description.
+    private func stackedRow(_ title: String, _ note: String, _ footer: NSView) -> NSView {
+        let heading = WrappingLabel(text: title)
+        let body = WrappingLabel(text: note)
+        body.font = .systemFont(ofSize: 11)
+        body.textColor = .secondaryLabelColor
+        let column = NSStackView(views: [heading, body, footer])
+        column.orientation = .vertical
+        column.alignment = .leading
+        column.spacing = 8
+        column.setCustomSpacing(3, after: heading)
+        heading.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+        body.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+        column.translatesAutoresizingMaskIntoConstraints = false
+        let padded = NSView()
+        padded.addSubview(column)
+        NSLayoutConstraint.activate([
+            column.topAnchor.constraint(equalTo: padded.topAnchor, constant: 11),
+            column.bottomAnchor.constraint(equalTo: padded.bottomAnchor, constant: -11),
+            column.leadingAnchor.constraint(equalTo: padded.leadingAnchor, constant: 14),
+            column.trailingAnchor.constraint(equalTo: padded.trailingAnchor, constant: -14),
         ])
         return padded
     }
@@ -230,6 +390,8 @@ final class SettingsWindowController: NSWindowController {
         auth.isEnabled = Model.shared.view.lan && !Model.shared.busy
         if dns.currentEditor() == nil { dns.stringValue = Model.shared.view.dns }
         dns.isEnabled = !Model.shared.busy
+        saveBackupButton.isEnabled = !Model.shared.busy
+        restoreBackupButton.isEnabled = !Model.shared.busy
         updateUpdate()
         removeHelper.isEnabled = Model.shared.status.installed && !Model.shared.status.running && !Model.shared.status.blocked && !Model.shared.busy && !removing
         // A value the engine refused is said once, by the window.
@@ -294,6 +456,14 @@ final class SettingsWindowController: NSWindowController {
         (NSApp.delegate as? AppDelegate)?.applyAppIcon()
     }
 
+    @objc private func saveBackupClicked() {
+        (NSApp.delegate as? AppDelegate)?.saveBackup(saveBackupButton)
+    }
+
+    @objc private func restoreBackupClicked() {
+        (NSApp.delegate as? AppDelegate)?.restoreBackup(restoreBackupButton)
+    }
+
     @objc private func openLicense() {
         if let url = URL(string: "https://github.com/oviron/flint/blob/main/LICENSE") {
             NSWorkspace.shared.open(url)
@@ -301,8 +471,16 @@ final class SettingsWindowController: NSWindowController {
     }
 
     @objc private func lanChanged() { Model.shared.setLAN(lan.state == .on) }
-    @objc private func authChanged() { Model.shared.setAuth(auth.stringValue.trimmingCharacters(in: .whitespaces)) }
-    @objc private func dnsChanged() { Model.shared.setDNS(dns.stringValue.trimmingCharacters(in: .whitespaces)) }
+
+    @objc private func authChanged() {
+        let value = auth.stringValue.trimmingCharacters(in: .whitespaces)
+        if value != Model.shared.view.auth { Model.shared.setAuth(value) }
+    }
+
+    @objc private func dnsChanged() {
+        let value = dns.stringValue.trimmingCharacters(in: .whitespaces)
+        if value != Model.shared.view.dns { Model.shared.setDNS(value) }
+    }
 
     @objc private func protectChanged() {
         Model.shared.setProtect(protect.state == .on)
@@ -313,7 +491,8 @@ final class SettingsWindowController: NSWindowController {
     }
 
     @objc private func portChanged() {
-        Model.shared.setPort(port.integerValue)
+        let value = port.integerValue
+        if value != Model.shared.view.port { Model.shared.setPort(value) }
     }
 
     @objc private func removeHelperClicked() {
