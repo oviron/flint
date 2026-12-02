@@ -159,13 +159,20 @@ func TestReadingTheSettingsFile(t *testing.T) {
 		if out, err := exec.Command("/usr/bin/plutil", "-convert", "binary1", path).CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v: %s", name, err, out)
 		}
-		n := readNAT(path)
-		if n == nil || n.enabled != c.on || !reflect.DeepEqual(n.devices, c.list) {
-			t.Errorf("%s: got %+v", name, n)
+		n, err := readNAT(path)
+		if err != nil || n == nil || n.enabled != c.on || !reflect.DeepEqual(n.devices, c.list) {
+			t.Errorf("%s: got %+v, err=%v", name, n, err)
 		}
 	}
-	if readNAT(filepath.Join(t.TempDir(), "none")) != nil {
-		t.Error("a missing file must read as no settings")
+	if n, err := readNAT(filepath.Join(t.TempDir(), "none")); err != nil || n != nil {
+		t.Errorf("a missing file must read as no settings without error, got %+v, %v", n, err)
+	}
+	corrupt := filepath.Join(t.TempDir(), "corrupt.plist")
+	if err := os.WriteFile(corrupt, []byte("not a plist"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := readNAT(corrupt); err == nil || n != nil {
+		t.Errorf("a corrupt plist must return an error, got %+v, %v", n, err)
 	}
 }
 

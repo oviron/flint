@@ -462,9 +462,13 @@ func (s *Supervisor) engage(req Request) {
 	if req.Share && s.DetectShared != nil {
 		found, err := s.DetectShared()
 		if err != nil {
+			// Keep the previously guarded interfaces if detection fails so an
+			// active hotspot is not left unguarded across a settings change.
 			log.Printf("share: %v", err)
+			targets = s.lastTargets
+		} else {
+			targets = sortTargets(found)
 		}
-		targets = sortTargets(found)
 	}
 	opts := GuardOptions{TUN: tun, CoreGID: s.CoreGID, Full: req.Protect, Share: req.Share, Targets: targets}
 	failed := s.engageGuard(req, opts)
@@ -826,11 +830,11 @@ func (s *Supervisor) stopLocked() {
 	s.dropResume()
 	if s.Guard != nil && s.last.Share && s.status.Mode == ModeTUN {
 		// Disarm sharing while the tunnel device is still present (e.g. ICS
-		// on Windows), keeping the host guard armed until the core exits.
-		if err := s.Guard.Engage(GuardOptions{TUN: "", CoreGID: s.CoreGID, Full: s.status.Guard == GuardFull}); err != nil {
+		// on Windows), keeping the shared clients blocked and the host guard
+		// armed until the core exits and Release removes everything.
+		if err := s.Guard.Engage(GuardOptions{TUN: "", CoreGID: s.CoreGID, Full: s.status.Guard == GuardFull, Share: true, Targets: s.lastTargets}); err != nil {
 			log.Printf("guard: %v", err)
 		}
-		s.lastTargets = nil
 	}
 	s.halt()
 	s.release()
@@ -971,7 +975,7 @@ func (s *Supervisor) Reassert() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// An order given meanwhile decides instead.
-	if s.orders != orders || s.stopping || !s.last.Share || s.status.Mode != ModeTUN || s.status.Guard == "" {
+	if s.orders != orders || s.stopping || !s.last.Share || s.status.Mode != ModeTUN {
 		return
 	}
 	if detectErr != nil {
@@ -980,7 +984,7 @@ func (s *Supervisor) Reassert() {
 		log.Printf("share: the shared interfaces could not be read: %v", detectErr)
 		targets = s.lastTargets
 	}
-	missing := hasPresent && !present.Present()
+	missing := s.status.Guard == "" || (hasPresent && !present.Present())
 	if !missing && sameTargets(targets, s.lastTargets) {
 		return
 	}
@@ -988,7 +992,8 @@ func (s *Supervisor) Reassert() {
 	if s.status.Running {
 		tun = s.TunName()
 	}
-	if err := s.Guard.Engage(GuardOptions{TUN: tun, CoreGID: s.CoreGID, Full: s.status.Guard == GuardFull, Share: true, Targets: targets}); err != nil {
+	full := s.status.Guard == GuardFull || (s.status.Guard == "" && s.last.Protect)
+	if err := s.Guard.Engage(GuardOptions{TUN: tun, CoreGID: s.CoreGID, Full: full, Share: true, Targets: targets}); err != nil {
 		log.Printf("guard: the rules for the shared interfaces could not be loaded: %v", err)
 		s.status.guardErr, s.status.shareErr = err, err
 		return
@@ -996,6 +1001,12 @@ func (s *Supervisor) Reassert() {
 	log.Printf("share: the guard is engaged for %d shared interfaces", len(targets))
 	s.lastTargets = targets
 	s.status.ShareTargets = shareLabels(targets)
+	if s.status.Guard == "" {
+		s.status.Guard = GuardIPv6
+		if full {
+			s.status.Guard = GuardFull
+		}
+	}
 	// A full guard asked for and not held stays a problem.
 	if s.status.Guard == GuardFull || !s.last.Protect {
 		s.status.guardErr = nil

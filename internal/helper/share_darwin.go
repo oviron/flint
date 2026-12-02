@@ -51,7 +51,10 @@ func detectShared() ([]ShareTarget, error) {
 		if !contains(members, wifiShared) {
 			// Read once, and only when a bridge is not the Wi-Fi one.
 			if nat == nil {
-				nat = readNAT(natPlist)
+				var err error
+				if nat, err = readNAT(natPlist); err != nil {
+					return nil, err
+				}
 			}
 			if !nat.shares(members) {
 				continue
@@ -94,23 +97,36 @@ func (n *natSharing) shares(members []string) bool {
 	return false
 }
 
-// readNAT reads the settings of Internet Sharing; nil when there are none.
+// readNAT reads the settings of Internet Sharing; nil, nil when there are none.
 // The file holds data that JSON cannot carry, so the two keys are taken one
 // by one: the switch as it is written, the list as JSON.
-func readNAT(path string) *natSharing {
+func readNAT(path string) (*natSharing, error) {
 	if _, err := os.Stat(path); err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("stat %s: %w", path, err)
 	}
 	enabled, err := run("/usr/bin/plutil", "-extract", "NAT.Enabled", "raw", "-o", "-", path)
 	if err != nil {
-		return nil
+		if isMissingNATKey(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading NAT.Enabled: %w", err)
 	}
 	devices, err := run("/usr/bin/plutil", "-extract", "NAT.SharingDevices", "json", "-o", "-", path)
 	if err != nil {
+		if !isMissingNATKey(err) {
+			return nil, fmt.Errorf("reading NAT.SharingDevices: %w", err)
+		}
 		devices = ""
 	}
 	on, list := parseNATPlist(enabled, []byte(devices))
-	return &natSharing{enabled: on, devices: list}
+	return &natSharing{enabled: on, devices: list}, nil
+}
+
+func isMissingNATKey(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "No value at that key path")
 }
 
 // parseNATPlist reads the two settings of Internet Sharing: NAT.Enabled as
@@ -137,11 +153,13 @@ func parseNATPlist(enabled string, devices []byte) (bool, []string) {
 func run(name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var out bytes.Buffer
+	var out, errOut bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdout = &out
-	err := cmd.Run()
-	return out.String(), err
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		return out.String(), fmt.Errorf("%w: %s", err, strings.TrimSpace(errOut.String()))
+	}
+	return out.String(), nil
 }
 
 // Shared devices reach the tunnel only if the host forwards packets. Internet

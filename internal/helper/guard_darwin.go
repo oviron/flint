@@ -54,42 +54,64 @@ func (g *pfGuard) Engage(opts GuardOptions) error {
 	if !strings.Contains(main, `anchor "com.apple/*"`) {
 		return errors.New(`the firewall config of this Mac does not load "com.apple/*" anchors, so the rules would not apply`)
 	}
-	// What sharing needs and cannot have keeps the shared devices blocked,
-	// not the host: their rules are written as if the tunnel were gone.
-	shareTUN, problem := opts.TUN, error(nil)
-	if opts.sharing() {
-		if err := ensureForwarding(); err != nil {
-			problem = say.Errorf("IPv4 forwarding could not be turned on: %w", err)
-		} else if nat, err := pfctl("", "-sn"); err != nil || !strings.Contains(nat, `nat-anchor "com.apple/*"`) {
-			problem = say.New(`the firewall of this Mac does not apply "com.apple/*" translation rules, so the tunnel cannot be shared`)
+	connected := connectedNetworks()
+	if !opts.sharing() {
+		if err := restoreForwarding(); err != nil {
+			log.Printf("guard: forwarding was not put back: %v", err)
 		}
-		if problem != nil {
-			shareTUN = ""
+		g.mu.Lock()
+		g.problem = nil
+		g.mu.Unlock()
+		if out, err := pfctl(pfRules(opts, connected), "-a", pfAnchor, "-f", "-"); err != nil {
+			return fmt.Errorf("the firewall refused the rules: %v: %s", err, strings.TrimSpace(out))
 		}
-	} else if err := restoreForwarding(); err != nil {
-		log.Printf("guard: forwarding was not put back: %v", err)
+		return ensurePFEnabled()
+	}
+	// Load fail-closed rules and enable pf before turning on IPv4 forwarding,
+	// so shared clients are blocked first and only allowed into TUN once
+	// everything sharing needs is in place.
+	if out, err := pfctl(pfShareRules(opts, "", connected), "-a", pfAnchor, "-f", "-"); err != nil {
+		return fmt.Errorf("the firewall refused the rules: %v: %s", err, strings.TrimSpace(out))
+	}
+	if err := ensurePFEnabled(); err != nil {
+		return err
+	}
+	if opts.TUN == "" {
+		g.mu.Lock()
+		g.problem = nil
+		g.mu.Unlock()
+		return nil
+	}
+	var problem error
+	if err := ensureForwarding(); err != nil {
+		problem = say.Errorf("IPv4 forwarding could not be turned on: %w", err)
+	} else if nat, err := pfctl("", "-sn"); err != nil || !strings.Contains(nat, `nat-anchor "com.apple/*"`) {
+		problem = say.New(`the firewall of this Mac does not apply "com.apple/*" translation rules, so the tunnel cannot be shared`)
 	}
 	g.mu.Lock()
 	g.problem = problem
 	g.mu.Unlock()
-	rules := pfShareRules(opts, shareTUN, connectedNetworks())
-	if out, err := pfctl(rules, "-a", pfAnchor, "-f", "-"); err != nil {
-		return fmt.Errorf("the firewall refused the rules: %v: %s", err, strings.TrimSpace(out))
-	}
-	// The firewall may be off. Turning it on gives a token, and the token is
-	// what turns it off again without taking it from someone else who needs it.
-	if _, err := os.Stat(tokenPath()); err != nil {
-		out, err := pfctl("", "-E")
-		token := pfToken.FindStringSubmatch(out)
-		if err != nil || token == nil {
-			_, _ = pfctl("", "-a", pfAnchor, "-F", "all")
-			return fmt.Errorf("the firewall did not turn on: %v: %s", err, strings.TrimSpace(out))
-		}
-		if err := os.WriteFile(tokenPath(), []byte(token[1]), 0o600); err != nil {
-			return err
+	if problem == nil {
+		if out, err := pfctl(pfRules(opts, connected), "-a", pfAnchor, "-f", "-"); err != nil {
+			return fmt.Errorf("the firewall refused the rules: %v: %s", err, strings.TrimSpace(out))
 		}
 	}
 	return nil
+}
+
+// ensurePFEnabled enables pf if not already enabled by Flint and stores its
+// reference token so Release turns off only Flint's enablement.
+func ensurePFEnabled() error {
+	if _, err := os.Stat(tokenPath()); err == nil {
+		return nil
+	}
+	out, err := pfctl("", "-E")
+	token := pfToken.FindStringSubmatch(out)
+	if err != nil || token == nil {
+		_, _ = pfctl("", "-a", pfAnchor, "-F", "all")
+		return fmt.Errorf("the firewall did not turn on: %v: %s", err, strings.TrimSpace(out))
+	}
+	return os.WriteFile(tokenPath(), []byte(token[1]), 0o600)
 }
 
 func (g *pfGuard) Release() error {

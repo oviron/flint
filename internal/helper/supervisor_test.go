@@ -1125,11 +1125,37 @@ func TestStopDisarmsSharingBeforeHalt(t *testing.T) {
 	}
 	s.Stop()
 	v := g.view()
-	if n := len(v.log); n < 3 || v.log[n-2] != `engage tun="" full=true` || v.log[n-1] != "release" {
+	if n := len(v.log); n < 3 || v.log[n-2] != `engage tun="" full=true share=[bridge104 (192.168.2.0/24)]` || v.log[n-1] != "release" {
 		t.Fatalf("log = %v", v.log)
 	}
-	if v.opts.Share {
-		t.Fatalf("final engage still shared: %+v", v.opts)
+	if !v.opts.Share || v.opts.TUN != "" {
+		t.Fatalf("expected fail-closed share before halt, got %+v", v.opts)
+	}
+}
+
+func TestReassertRecoversAfterInitialEngageFailure(t *testing.T) {
+	s, g := guarded(t)
+	g.mu.Lock()
+	g.engageErr = errors.New("pf busy")
+	g.mu.Unlock()
+	s.DetectShared = func() ([]ShareTarget, error) {
+		return []ShareTarget{{Interface: "bridge104", Prefix: netip.MustParsePrefix("192.168.2.0/24")}}, nil
+	}
+	req := protected("one", 1)
+	req.Share = true
+	if err := s.do(req); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); st.Guard != "" || st.GuardProblem == "" {
+		t.Fatalf("expected empty guard on initial failure, got %+v", st)
+	}
+	g.mu.Lock()
+	g.engageErr = nil
+	g.mu.Unlock()
+	s.Reassert()
+	st := s.Status()
+	if st.Guard != GuardFull || st.GuardProblem != "" || len(st.ShareTargets) != 1 {
+		t.Fatalf("expected Reassert to recover full guard and share, got %+v", st)
 	}
 }
 

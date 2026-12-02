@@ -432,7 +432,8 @@ func setShareRules(ifaces []string) error {
 		}
 		return err
 	}
-	batch := shareRuleBatch(shareRuleIfaces(out), ifaces)
+	have, poisoned := parseShareRules(out)
+	batch := shareRuleBatch(have, ifaces, poisoned)
 	if batch == "" {
 		return nil
 	}
@@ -443,21 +444,40 @@ func setShareRules(ifaces []string) error {
 // shareRuleIfaces picks from `ip -4 -N -j rule show` the interfaces the
 // share rules are for (shareRuleIif).
 func shareRuleIfaces(listing string) []string {
+	have, _ := parseShareRules(listing)
+	return have
+}
+
+// parseShareRules splits rules at LinuxShareRuleIndex into Flint's own rules
+// (have, matching shareRuleIif) and poisoned interfaces that also appear on a
+// foreign rule at the same priority and route table: `ip rule del` ignores
+// omitted selectors, so deleting by (priority, iif, table) could remove a
+// foreign rule first.
+func parseShareRules(listing string) (have []string, poisoned map[string]bool) {
 	var rules []map[string]json.RawMessage
 	if json.Unmarshal([]byte(listing), &rules) != nil {
-		return nil
+		return nil, nil
 	}
-	var out []string
+	table := strconv.Itoa(compile.LinuxRouteTable)
 	for _, rule := range rules {
 		var priority int
 		if json.Unmarshal(rule["priority"], &priority) != nil || priority != LinuxShareRuleIndex {
 			continue
 		}
 		if iif, ok := shareRuleIif(rule); ok {
-			out = append(out, iif)
+			have = append(have, iif)
+			continue
+		}
+		var iif, tbl string
+		if json.Unmarshal(rule["iif"], &iif) == nil && iif != "" &&
+			json.Unmarshal(rule["table"], &tbl) == nil && tbl == table {
+			if poisoned == nil {
+				poisoned = map[string]bool{}
+			}
+			poisoned[iif] = true
 		}
 	}
-	return out
+	return have, poisoned
 }
 
 // otherSelectors are the keys of `ip -j rule show` a rule for a shared
@@ -466,6 +486,7 @@ var otherSelectors = []string{
 	"not", "fwmark", "fwmask", "sport", "dport", "ipproto", "oif", "dst", "dstlen", "srclen",
 	"tos", "dsfield", "uidrange", "l3mdev", "goto", "nop", "action", "realms", "tun_id",
 	"suppress_prefixlen", "suppress_ifgroup", "flowlabel", "flowlabel_mask",
+	"flow_from", "flow_to",
 }
 
 // shareRuleIif is the interface of a rule in the shape setShareRules makes,
@@ -495,15 +516,16 @@ func shareRuleIif(rule map[string]json.RawMessage) (iif string, ok bool) {
 
 // shareRuleBatch is the `ip -batch` script that turns the rules for have into
 // the rules for want: each rule is removed by its whole shape, never by its
-// priority alone.
-func shareRuleBatch(have, want []string) string {
+// priority alone, and poisoned interfaces sharing (priority, iif, table) with a
+// foreign rule are left untouched.
+func shareRuleBatch(have, want []string, poisoned map[string]bool) string {
 	wanted, had := map[string]bool{}, map[string]bool{}
 	for _, iface := range want {
 		wanted[iface] = true
 	}
 	var b strings.Builder
 	for _, iface := range have {
-		if !wanted[iface] || had[iface] {
+		if (!wanted[iface] || had[iface]) && !poisoned[iface] {
 			fmt.Fprintf(&b, "rule del priority %d iif %s lookup %d\n", LinuxShareRuleIndex, iface, compile.LinuxRouteTable)
 		}
 		had[iface] = true

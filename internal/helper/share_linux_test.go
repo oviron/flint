@@ -201,7 +201,7 @@ func TestTheRulesOfTheSharedDevices(t *testing.T) {
 	if !reflect.DeepEqual(have, []string{"wlp2s0", "old0", "wlp2s0"}) {
 		t.Fatalf("got %v", have)
 	}
-	got := shareRuleBatch(have, []string{"wlp2s0", "enp3s0"})
+	got := shareRuleBatch(have, []string{"wlp2s0", "enp3s0"}, nil)
 	want := "rule del priority 9250 iif old0 lookup 49251\n" +
 		"rule del priority 9250 iif wlp2s0 lookup 49251\n" +
 		"rule add priority 9250 iif enp3s0 lookup 49251\n"
@@ -209,11 +209,23 @@ func TestTheRulesOfTheSharedDevices(t *testing.T) {
 		t.Fatalf("got:\n%s", got)
 	}
 	// What is there already is not touched.
-	if got := shareRuleBatch([]string{"wlp2s0"}, []string{"wlp2s0"}); got != "" {
+	if got := shareRuleBatch([]string{"wlp2s0"}, []string{"wlp2s0"}, nil); got != "" {
 		t.Fatalf("got:\n%s", got)
 	}
-	if got := shareRuleBatch([]string{"wlp2s0"}, nil); got != "rule del priority 9250 iif wlp2s0 lookup 49251\n" {
+	if got := shareRuleBatch([]string{"wlp2s0"}, nil, nil); got != "rule del priority 9250 iif wlp2s0 lookup 49251\n" {
 		t.Fatalf("got:\n%s", got)
+	}
+	// Foreign rule on the same (priority, iif, table) with extra selectors
+	// (including flow_from/flow_to) poisons deletion for that iif.
+	mixed := `[{"priority":9250,"src":"all","iif":"wlp2s0","table":"49251"},
+{"priority":9250,"src":"all","iif":"wlp2s0","fwmark":"0x1","table":"49251"},
+{"priority":9250,"src":"all","iif":"enp3s0","flow_from":"10.0.0.0/24","table":"49251"}]`
+	haveMixed, poisoned := parseShareRules(mixed)
+	if !reflect.DeepEqual(haveMixed, []string{"wlp2s0"}) || !poisoned["wlp2s0"] || !poisoned["enp3s0"] {
+		t.Fatalf("parseShareRules(mixed) = %v, %+v", haveMixed, poisoned)
+	}
+	if got := shareRuleBatch(haveMixed, nil, poisoned); got != "" {
+		t.Fatalf("poisoned iif must not be deleted, got:\n%s", got)
 	}
 	if got := shareRuleIfaces("not json"); got != nil {
 		t.Fatalf("got %v", got)

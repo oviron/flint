@@ -203,3 +203,42 @@ func TestTheTunnelIsSharedWithTheTargets(t *testing.T) {
 		t.Error("a tunnel that is not there is shared")
 	}
 }
+
+func TestUnreadableConnectionsKeepSavedStateAndBlockShare(t *testing.T) {
+	was := map[string]icsWas{
+		"{VISIBLE}":    {},
+		"{UNREADABLE}": {Enabled: true, Type: icsPrivate},
+		"{GONE}":       {},
+	}
+	conns := []icsState{{guid: "{VISIBLE}", enabled: true, typ: icsPrivate}}
+
+	// When enumeration is complete, unseen entries are dropped.
+	if got := unrestoredSharing(conns, was, false, nil); got != nil {
+		t.Fatalf("complete enumeration kept %+v, want nil", got)
+	}
+	// Known unreadable GUID preserves only that GUID's saved state.
+	got := unrestoredSharing(conns, was, false, map[string]error{"{unreadable}": errors.New("boom")})
+	want := map[string]icsWas{"{UNREADABLE}": {Enabled: true, Type: icsPrivate}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unreadable GUID kept %+v, want %+v", got, want)
+	}
+	// Incomplete enumeration (unknown GUID failed) preserves every unseen entry.
+	got = unrestoredSharing(conns, was, true, nil)
+	wantAll := map[string]icsWas{
+		"{UNREADABLE}": {Enabled: true, Type: icsPrivate},
+		"{GONE}":       {},
+	}
+	if !reflect.DeepEqual(got, wantAll) {
+		t.Fatalf("incomplete enumeration kept %+v, want %+v", got, wantAll)
+	}
+
+	var m icsManager
+	m.recordUnreadable("{AB12}", errors.New("SharingEnabled failed"))
+	if err := m.unreadableError(); err == nil {
+		t.Fatal("expected unreadableError for known GUID")
+	}
+	m.recordUnreadable("", errors.New("NetConnectionProps failed"))
+	if !m.incomplete || m.unreadableError() == nil {
+		t.Fatal("expected incomplete flag and unreadableError for unknown GUID")
+	}
+}
