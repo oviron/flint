@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"runtime"
+	"sort"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -161,12 +162,40 @@ func planShare(conns []icsState, tun string, targets []string) (steps []icsStep,
 	return steps, was, nil
 }
 
+// unrestoredSharing keeps saved entries whose connections could not be
+// observed because COM enumeration was incomplete or reading that connection
+// failed, so a later restore can try again.
+func unrestoredSharing(conns []icsState, was map[string]icsWas, incomplete bool, unreadable map[string]error) map[string]icsWas {
+	if len(was) == 0 || (!incomplete && len(unreadable) == 0) {
+		return nil
+	}
+	var kept map[string]icsWas
+	for g, w := range was {
+		if _, ok := findState(conns, g); ok {
+			continue
+		}
+		if !incomplete && unreadable[strings.ToLower(g)] == nil {
+			continue
+		}
+		if kept == nil {
+			kept = map[string]icsWas{}
+		}
+		kept[g] = w
+	}
+	return kept
+}
+
 // icsShare reconciles sharing with the tunnel and the targets: what was done
 // for connections that are no longer the tunnel or a target is put back, and
 // the tunnel is made public and the targets private. Each change is saved in
 // saved, and stored, before it is made.
 func icsShare(tunGUID string, targets []string, saved *shareSaved) error {
 	return withICS(func(m *icsManager) error {
+		// Refuse to change ICS unless every connection's sharing state was read,
+		// so a foreign public connection can never be silently clobbered.
+		if err := m.unreadableError(); err != nil {
+			return err
+		}
 		stale := staleSharing(saved.Sharing, targets)
 		steps, kept := planUndo(m.states(), staleTunnels(saved.Tunnels, tunGUID), stale)
 		if err := m.run(steps); err != nil {
@@ -208,14 +237,16 @@ func icsShare(tunGUID string, targets []string, saved *shareSaved) error {
 }
 
 // icsRestore puts back everything saved holds and leaves in it only the
-// tunnels that are not there to be undone.
+// tunnels and saved states that could not yet be observed to undo.
 func icsRestore(saved *shareSaved) error {
 	return withICS(func(m *icsManager) error {
-		steps, kept := planUndo(m.states(), saved.Tunnels, saved.Sharing)
+		conns := m.states()
+		steps, kept := planUndo(conns, saved.Tunnels, saved.Sharing)
 		if err := m.run(steps); err != nil {
 			return err
 		}
-		saved.Tunnels, saved.Sharing = kept, nil
+		saved.Tunnels = kept
+		saved.Sharing = unrestoredSharing(conns, saved.Sharing, m.incomplete, m.unreadable)
 		return nil
 	})
 }
@@ -366,8 +397,11 @@ func (c *icsConnection) do(s icsStep) error {
 
 // icsManager is the manager and every connection it knows, for one call.
 type icsManager struct {
-	mgr   *comObject // INetSharingManager
-	conns []*icsConnection
+	mgr           *comObject // INetSharingManager
+	conns         []*icsConnection
+	incomplete    bool
+	unreadableErr error
+	unreadable    map[string]error // lowercased GUID -> error when GUID is known
 }
 
 // openICS lists the connections and how each is shared. Runs inside withCOM;
@@ -436,26 +470,62 @@ func (m *icsManager) list() error {
 	}
 }
 
-// add takes the connection a VARIANT of the enumerator holds. One that
-// cannot be read, such as an adapter going away just now, is left out.
+// add takes the connection a VARIANT of the enumerator holds. One that cannot
+// be read is recorded so sharing refuses to clobber an unseen public ICS
+// connection and restore keeps any saved state for unseen GUIDs.
 func (m *icsManager) add(v *variant) {
 	if v.vt != vtUnknown && v.vt != vtDispatch {
+		m.recordUnreadable("", fmt.Errorf("unexpected VARIANT vt=%d", v.vt))
 		return
 	}
 	holder := *(**comObject)(unsafe.Pointer(&v.val))
 	if holder == nil {
+		m.recordUnreadable("", errors.New("empty connection object"))
 		return
 	}
 	c, err := m.connection(holder)
 	if err != nil {
+		var guid string
 		if c != nil {
+			guid = c.guid
 			c.cfg.release()
 			c.conn.release()
 		}
+		m.recordUnreadable(guid, err)
 		log.Printf("share: a connection is left out: %v", err)
 		return
 	}
 	m.conns = append(m.conns, c)
+}
+
+func (m *icsManager) recordUnreadable(guid string, err error) {
+	if guid == "" {
+		m.incomplete = true
+		if m.unreadableErr == nil {
+			m.unreadableErr = err
+		}
+		return
+	}
+	if m.unreadable == nil {
+		m.unreadable = map[string]error{}
+	}
+	m.unreadable[strings.ToLower(guid)] = err
+}
+
+func (m *icsManager) unreadableError() error {
+	if m.unreadableErr != nil {
+		return fmt.Errorf("could not read all network connections: %w", m.unreadableErr)
+	}
+	if len(m.unreadable) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(m.unreadable))
+	for k := range m.unreadable {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	k := keys[0]
+	return fmt.Errorf("could not read sharing state for %s: %w", k, m.unreadable[k])
 }
 
 func (m *icsManager) connection(holder *comObject) (*icsConnection, error) {

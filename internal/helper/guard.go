@@ -186,7 +186,7 @@ func pfShareRules(opts GuardOptions, shareTUN string, connected []string) string
 	for _, t := range targets {
 		network := t.Prefix.Masked()
 		line("block drop in quick on %s inet6 from any to ! fe80::/10", t.Interface)
-		line("pass in quick on %s inet from %s to (%s) flags any", t.Interface, network, t.Interface)
+		line("pass in quick on %s inet from %s to (%s) flags any keep state (if-bound)", t.Interface, network, t.Interface)
 		// DHCP comes from 0.0.0.0, to this host or to everyone; to anyone
 		// else it is tagged like the rest.
 		line("pass in quick on %s inet proto udp from any port 68 to { (%s), 255.255.255.255 } port 67 keep state (if-bound)", t.Interface, t.Interface)

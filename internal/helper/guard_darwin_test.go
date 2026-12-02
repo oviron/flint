@@ -148,7 +148,7 @@ func TestTheRulesOfASharedGuard(t *testing.T) {
 		for _, tg := range sortTargets(opts.Targets) {
 			want = append(want,
 				fmt.Sprintf("block drop in quick on %s inet6 from any to ! fe80::/10", tg.Interface),
-				fmt.Sprintf("pass in quick on %s inet from %s to (%s) flags any", tg.Interface, tg.Prefix, tg.Interface),
+				fmt.Sprintf("pass in quick on %s inet from %s to (%s) flags any keep state (if-bound)", tg.Interface, tg.Prefix, tg.Interface),
 				fmt.Sprintf("pass in quick on %s inet proto udp from any port 68 to { (%s), 255.255.255.255 } port 67 keep state (if-bound)", tg.Interface, tg.Interface),
 				fmt.Sprintf("pass in quick on %s inet from %s to any tag FLINT_SHARE keep state (if-bound)", tg.Interface, tg.Prefix),
 				fmt.Sprintf("block drop in quick on %s inet all", tg.Interface))
