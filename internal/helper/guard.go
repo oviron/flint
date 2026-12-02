@@ -16,16 +16,107 @@ import (
 // The routes of the tunnel only say where traffic should go. A socket bound to
 // a network interface ignores them, the tunnel carries no IPv6, and when the
 // core dies the routes go with it. The guard closes these three doors.
+//
+// A guard is declarative: each Engage puts in place what the options ask
+// for and takes away what they no longer ask for, sharing included.
 type Guard interface {
 	// Engage loads the rules. While they are in place, IPv6 leaves the host
-	// only towards the local network. With full set, the same holds for IPv4:
+	// only towards the local network. With Full set, the same holds for IPv4:
 	// what does not go into the tunnel device, come from the core, or stay in
-	// the local network is refused. An empty tun means the device is gone.
-	Engage(tun string, coreGID int, full bool) error
-	// Release removes the rules.
+	// the local network is refused. An empty TUN means the device is gone.
+	// With Share, the devices on the shared interfaces go into the tunnel
+	// and nowhere else. It fails only when the rules of the host could not
+	// be loaded; a problem of sharing alone is told by ShareReporter.
+	Engage(opts GuardOptions) error
+	// Release removes the rules, and undoes what sharing changed in the
+	// system, also what a helper that died before left.
 	Release() error
 	// Holding reports whether the full rules are in place right now.
 	Holding() bool
+}
+
+// ShareTarget is one interface the system shares its connection on.
+type ShareTarget struct {
+	// Interface is the name the system gives it: "bridge104", "wlp2s0",
+	// "Local Area Connection* 10".
+	Interface string
+	// Prefix is its IPv4 network, masked: 192.168.2.0/24.
+	Prefix netip.Prefix
+	// LUID is the locally unique identifier on Windows; 0 elsewhere.
+	LUID uint64
+	// Index is the interface index when known, else 0.
+	Index int
+}
+
+// GuardOptions is what the guard is asked to hold.
+type GuardOptions struct {
+	// TUN is the tunnel device; empty when it is gone, as when the core died
+	// under a full guard.
+	TUN string
+	// CoreGID is the group of the core, on Unix.
+	CoreGID int
+	// Full is the full guard: Protect.
+	Full bool
+	// Share lets the devices on Targets through the tunnel.
+	Share bool
+	// Targets are the shared interfaces found, sorted by Interface; ignored
+	// without Share.
+	Targets []ShareTarget
+}
+
+// sharing says whether the options share the tunnel with anyone right now.
+func (o GuardOptions) sharing() bool { return o.Share && len(o.Targets) > 0 }
+
+// ShareReporter is a guard that sets up more than rules for sharing:
+// forwarding, the sharing of the system, routing rules. After an Engage that
+// succeeded, ShareProblem says why sharing could not be set up in full; nil
+// means it is. Such a guard keeps the shared devices blocked while it is not.
+type ShareReporter interface{ ShareProblem() error }
+
+// sharedMSS is the largest TCP segment of a shared device: the device MTU
+// of a shared tunnel, 1380, less 40 bytes of headers.
+const sharedMSS = 1340
+
+// shareLabel names a target for people: "bridge104 (192.168.2.0/24)".
+func shareLabel(t ShareTarget) string { return t.Interface + " (" + t.Prefix.String() + ")" }
+
+// shareLabels names every target, in their order; never nil.
+func shareLabels(ts []ShareTarget) []string {
+	out := make([]string, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, shareLabel(t))
+	}
+	return out
+}
+
+// sortTargets returns a copy sorted by Interface, then Prefix.
+func sortTargets(ts []ShareTarget) []ShareTarget {
+	if len(ts) == 0 {
+		return nil
+	}
+	out := append([]ShareTarget(nil), ts...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Interface != out[j].Interface {
+			return out[i].Interface < out[j].Interface
+		}
+		return out[i].Prefix.String() < out[j].Prefix.String()
+	})
+	return out
+}
+
+// sameTargets says whether two lists name the same interfaces and networks,
+// in any order.
+func sameTargets(a, b []ShareTarget) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	a, b = sortTargets(a), sortTargets(b)
+	for i := range a {
+		if a[i].Interface != b[i].Interface || a[i].Prefix != b[i].Prefix || a[i].LUID != b[i].LUID {
+			return false
+		}
+	}
+	return true
 }
 
 // CoreGID is the group the core runs under while the guard is on. The group
@@ -51,18 +142,63 @@ var (
 
 // pfRules writes the rules for pf. connected are the networks the host is in
 // right now, for those of them that are outside the private ranges.
-func pfRules(tun string, coreGID int, full bool, connected []string) string {
+func pfRules(opts GuardOptions, connected []string) string {
+	return pfShareRules(opts, opts.TUN, connected)
+}
+
+// shareTag marks a packet that came in from a shared device.
+const shareTag = "FLINT_SHARE"
+
+// pfShareRules is pfRules with the device the shared devices may go out on
+// given apart: empty keeps them blocked while the host keeps its tunnel.
+//
+// pf takes the rules of an anchor in sections, all scrub rules first, then
+// all translation rules, then the filter; one out of place fails the whole
+// anchor.
+func pfShareRules(opts GuardOptions, shareTUN string, connected []string) string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	tun, full := opts.TUN, opts.Full
+	var targets []ShareTarget
+	if opts.sharing() {
+		targets = sortTargets(opts.Targets)
+	}
+
+	// A shared device sends segments for its own link; the tunnel is smaller.
+	for _, t := range targets {
+		line("scrub on %s all max-mss %d", t.Interface, sharedMSS)
+	}
+	if shareTUN != "" {
+		for _, t := range targets {
+			line("nat on %s inet from %s to any -> (%s)", shareTUN, t.Prefix.Masked(), shareTUN)
+		}
+	}
 
 	// "flags any": a connection opened a moment before the rules were loaded
 	// must go on, not only a new one.
 	line("pass quick on lo0 all flags any")
+	// A shared device reaches this host for its address and names, and
+	// everything else it sends is marked to go into the tunnel and nowhere
+	// else: not to the local network, the gateway, or past the tunnel.
+	for _, t := range targets {
+		network := t.Prefix.Masked()
+		line("block drop in quick on %s inet6 from any to ! fe80::/10", t.Interface)
+		line("pass in quick on %s inet from %s to (%s) flags any", t.Interface, network, t.Interface)
+		line("pass in quick on %s inet proto udp from any port 68 to any port 67 keep state", t.Interface)
+		line("pass in quick on %s inet from %s to any tag %s keep state", t.Interface, network, shareTag)
+		line("block drop in quick on %s inet all", t.Interface)
+	}
+	if len(targets) > 0 {
+		if shareTUN != "" {
+			line("pass out quick on %s inet tagged %s keep state", shareTUN, shareTag)
+		}
+		line("block drop out quick inet tagged %s", shareTag)
+	}
 	if tun != "" && full {
 		line("pass quick on %s all flags any", tun)
 	}
-	if coreGID != 0 {
-		line("pass out quick proto { tcp, udp } all group %d flags any", coreGID)
+	if opts.CoreGID != 0 {
+		line("pass out quick proto { tcp, udp } all group %d flags any", opts.CoreGID)
 	}
 	if full {
 		// Names are resolved inside the tunnel or by the core, never by the
