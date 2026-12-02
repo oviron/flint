@@ -292,6 +292,9 @@ public class Flint.StatusHeader : Object {
             if (st.running && st.guard == "full") {
                 parts += L.t ("protected");
             }
+            if (st.running && st.share && st.share_targets.length > 0) {
+                parts += L.t ("shared");
+            }
             detail.label = string.joinv ("  ·  ", parts);
         }
 

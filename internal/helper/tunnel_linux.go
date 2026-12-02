@@ -15,11 +15,17 @@ import (
 	"github.com/oviron/flint/internal/compile"
 )
 
+// LinuxShareRuleIndex is the priority of the routing rules that send what
+// the shared devices send to the table of the tunnel: just before the rules
+// of the core, outside their range, so the core never takes them away.
+const LinuxShareRuleIndex = compile.LinuxRuleIndex - 1
+
 // ClearTunnel removes what the core of the tunnel leaves when it dies before
 // it could clean up: the routing rules. The device, its routes and the
 // resolver systemd-resolved was given for it go with the process; the rules
 // stay and would send traffic to a table that is empty. Only rules of the
-// shapes the core makes, at the priorities it was told to use, are touched.
+// shapes the core makes, at the priorities it was told to use, are touched,
+// and the rules for the shared devices, which the guard makes again.
 func ClearTunnel() error {
 	families := []string{"-4"}
 	if _, err := os.Stat("/proc/sys/net/ipv6"); err == nil {
@@ -52,7 +58,9 @@ func ClearTunnel() error {
 // left as it is. A rule counts as the core's
 // only in its range and only in a shape the core makes: it looks up the table
 // of the tunnel, comes in on its device, jumps within the range, does nothing,
-// or sends all but names to the main table.
+// or sends all but names to the main table. At LinuxShareRuleIndex only a
+// rule for a shared device counts: it comes in on an interface and looks up
+// the table of the tunnel.
 func ourRules(listing string) []int {
 	var rules []struct {
 		Priority int             `json:"priority"`
@@ -67,16 +75,25 @@ func ourRules(listing string) []int {
 		return nil
 	}
 	first, last := compile.LinuxRuleIndex, compile.LinuxRuleIndex+10
+	table := strconv.Itoa(compile.LinuxRouteTable)
 	var out []int
 	foreign := map[int]bool{}
 	for _, rule := range rules {
+		if rule.Priority == LinuxShareRuleIndex {
+			if rule.Table == table && rule.Iif != "" {
+				out = append(out, rule.Priority)
+			} else {
+				foreign[rule.Priority] = true
+			}
+			continue
+		}
 		if rule.Priority < first || rule.Priority > last {
 			continue
 		}
 		nop := len(rule.Nop) > 0
 		jump := rule.Goto != nil && *rule.Goto >= first && *rule.Goto <= last
 		names := rule.Table == "main" && rule.Suppress != nil && *rule.Suppress == 0 && rule.Dport == 53
-		if rule.Table == strconv.Itoa(compile.LinuxRouteTable) || rule.Iif == compile.LinuxDevice || jump || nop || names {
+		if rule.Table == table || rule.Iif == compile.LinuxDevice || jump || nop || names {
 			out = append(out, rule.Priority)
 		} else {
 			foreign[rule.Priority] = true
