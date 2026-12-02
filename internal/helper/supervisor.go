@@ -504,7 +504,13 @@ func (s *Supervisor) engageGuard(req Request, opts GuardOptions) error {
 	}
 	loose := opts
 	loose.Full = false
-	_ = s.Guard.Engage(loose)
+	if err := s.Guard.Engage(loose); err != nil {
+		// The rules could not be loosened, so whether they are the cause is
+		// not known: what was loaded, the full rules, stays, and says so.
+		log.Printf("guard: the full rules could not be loosened to test them: %v", err)
+		s.status.guardErr = err
+		return err
+	}
 	if _, err := s.measure(req.Server, req.Lang); err != nil {
 		// The server does not answer either way: the guard is not the cause.
 		if err := s.Guard.Engage(opts); err != nil {
@@ -910,11 +916,10 @@ func (s *Supervisor) Reassert() {
 	orders, detect := s.orders, s.DetectShared
 	s.mu.Unlock()
 	var targets []ShareTarget
+	var detectErr error
 	if detect != nil {
-		found, err := detect()
-		if err != nil {
-			log.Printf("share: %v", err)
-		}
+		var found []ShareTarget
+		found, detectErr = detect()
 		targets = sortTargets(found)
 	}
 	s.mu.Lock()
@@ -922,6 +927,12 @@ func (s *Supervisor) Reassert() {
 	// An order given meanwhile decides instead.
 	if s.orders != orders || s.stopping || !s.last.Share || s.status.Mode != ModeTUN || s.status.Guard == "" {
 		return
+	}
+	if detectErr != nil {
+		// A search that failed says nothing: the shared devices keep what
+		// they had, and rules that went missing come back with it.
+		log.Printf("share: the shared interfaces could not be read: %v", detectErr)
+		targets = s.lastTargets
 	}
 	missing := hasPresent && !present.Present()
 	if !missing && sameTargets(targets, s.lastTargets) {
@@ -936,7 +947,7 @@ func (s *Supervisor) Reassert() {
 		s.status.guardErr, s.status.shareErr = err, err
 		return
 	}
-	log.Printf("share: the shared interfaces are now %v", shareLabels(targets))
+	log.Printf("share: the guard is engaged for %d shared interfaces", len(targets))
 	s.lastTargets = targets
 	s.status.ShareTargets = shareLabels(targets)
 	// A full guard asked for and not held stays a problem.

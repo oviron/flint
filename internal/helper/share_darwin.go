@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -24,7 +26,8 @@ const (
 )
 
 // detectShared finds the bridges Internet Sharing serves, with their IPv4
-// networks, sorted by name.
+// networks, sorted by name. A bridge it cannot look into is an error, not
+// "nothing shared": the caller keeps what it found before.
 func detectShared() ([]ShareTarget, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
@@ -42,13 +45,13 @@ func detectShared() ([]ShareTarget, error) {
 		}
 		text, err := run("/sbin/ifconfig", iface.Name)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("reading the members of %s: %w", iface.Name, err)
 		}
 		members := parseBridgeMembers(text)
 		if !contains(members, wifiShared) {
 			// Read once, and only when a bridge is not the Wi-Fi one.
 			if nat == nil {
-				nat = readNAT()
+				nat = readNAT(natPlist)
 			}
 			if !nat.shares(members) {
 				continue
@@ -110,42 +113,41 @@ func (n *natSharing) shares(members []string) bool {
 
 // readNAT reads the settings of Internet Sharing; nil when there are none.
 // The file holds data that JSON cannot carry, so the two keys are taken one
-// by one.
-func readNAT() *natSharing {
-	if _, err := os.Stat(natPlist); err != nil {
+// by one: the switch as it is written, the list as JSON.
+func readNAT(path string) *natSharing {
+	if _, err := os.Stat(path); err != nil {
 		return nil
 	}
-	enabled, err := run("/usr/bin/plutil", "-extract", "NAT.Enabled", "json", "-o", "-", natPlist)
+	enabled, err := run("/usr/bin/plutil", "-extract", "NAT.Enabled", "raw", "-o", "-", path)
 	if err != nil {
 		return nil
 	}
-	devices, err := run("/usr/bin/plutil", "-extract", "NAT.SharingDevices", "json", "-o", "-", natPlist)
+	devices, err := run("/usr/bin/plutil", "-extract", "NAT.SharingDevices", "json", "-o", "-", path)
 	if err != nil {
-		devices = "[]"
+		devices = ""
 	}
-	on, list := parseNATPlist([]byte(`{"NAT":{"Enabled":` + strings.TrimSpace(enabled) + `,"SharingDevices":` + strings.TrimSpace(devices) + `}}`))
+	on, list := parseNATPlist(enabled, []byte(devices))
 	return &natSharing{enabled: on, devices: list}
 }
 
-// parseNATPlist reads the settings of Internet Sharing as JSON: whether it
-// is on, and the ports it shares on.
-func parseNATPlist(raw []byte) (enabled bool, devices []string) {
-	var doc struct {
-		NAT struct {
-			Enabled        any      `json:"Enabled"`
-			SharingDevices []string `json:"SharingDevices"`
-		} `json:"NAT"`
+// parseNATPlist reads the two settings of Internet Sharing: NAT.Enabled as
+// plutil writes a value raw ("1", "true"), and NAT.SharingDevices, the
+// ports it shares on, as JSON.
+func parseNATPlist(enabled string, devices []byte) (bool, []string) {
+	on := false
+	switch value := strings.TrimSpace(enabled); value {
+	case "true":
+		on = true
+	case "false", "":
+	default:
+		n, err := strconv.Atoi(value)
+		on = err == nil && n != 0
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return false, nil
+	var list []string
+	if err := json.Unmarshal(devices, &list); err != nil {
+		list = nil
 	}
-	switch v := doc.NAT.Enabled.(type) {
-	case bool:
-		enabled = v
-	case float64:
-		enabled = v != 0
-	}
-	return enabled, doc.NAT.SharingDevices
+	return on, list
 }
 
 // run starts a program of the system and returns what it printed.
@@ -215,7 +217,13 @@ func restoreForwarding() error {
 	if err != nil {
 		return nil
 	}
-	if targets, err := findShared(); err == nil && len(targets) == 0 {
+	// Not knowing whether the system shares is not knowing whether it needs
+	// forwarding: the file stays for the next time.
+	targets, err := findShared()
+	if err != nil {
+		return err
+	}
+	if len(targets) == 0 {
 		if value := strings.TrimSpace(string(saved)); value == "0" {
 			if err := writeForwarding(value); err != nil {
 				return err

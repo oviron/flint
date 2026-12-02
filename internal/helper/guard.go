@@ -180,17 +180,22 @@ func pfShareRules(opts GuardOptions, shareTUN string, connected []string) string
 	// A shared device reaches this host for its address and names, and
 	// everything else it sends is marked to go into the tunnel and nowhere
 	// else: not to the local network, the gateway, or past the tunnel.
+	// The states are bound to their interface: a state of pf floats by
+	// default, and one made on the way in would let the same packet out on
+	// any interface without asking the rules below.
 	for _, t := range targets {
 		network := t.Prefix.Masked()
 		line("block drop in quick on %s inet6 from any to ! fe80::/10", t.Interface)
 		line("pass in quick on %s inet from %s to (%s) flags any", t.Interface, network, t.Interface)
-		line("pass in quick on %s inet proto udp from any port 68 to any port 67 keep state", t.Interface)
-		line("pass in quick on %s inet from %s to any tag %s keep state", t.Interface, network, shareTag)
+		// DHCP comes from 0.0.0.0, to this host or to everyone; to anyone
+		// else it is tagged like the rest.
+		line("pass in quick on %s inet proto udp from any port 68 to { (%s), 255.255.255.255 } port 67 keep state (if-bound)", t.Interface, t.Interface)
+		line("pass in quick on %s inet from %s to any tag %s keep state (if-bound)", t.Interface, network, shareTag)
 		line("block drop in quick on %s inet all", t.Interface)
 	}
 	if len(targets) > 0 {
 		if shareTUN != "" {
-			line("pass out quick on %s inet tagged %s keep state", shareTUN, shareTag)
+			line("pass out quick on %s inet tagged %s keep state (if-bound)", shareTUN, shareTag)
 		}
 		line("block drop out quick inet tagged %s", shareTag)
 	}

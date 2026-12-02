@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
@@ -247,8 +248,10 @@ type fakeGuard struct {
 	tun       string
 	opts      GuardOptions
 	engageErr error
-	problem   error
-	log       []string
+	// looseErr fails an engage of the rules that are not full.
+	looseErr error
+	problem  error
+	log      []string
 }
 
 // guardView is what the fake guard was asked, read at one moment.
@@ -272,6 +275,9 @@ func (g *fakeGuard) Engage(opts GuardOptions) error {
 	defer g.mu.Unlock()
 	if g.engageErr != nil {
 		return g.engageErr
+	}
+	if g.looseErr != nil && !opts.Full {
+		return g.looseErr
 	}
 	g.on, g.full, g.tun, g.opts = true, opts.Full, opts.TUN, opts
 	entry := fmt.Sprintf("engage tun=%q full=%v", opts.TUN, opts.Full)
@@ -841,17 +847,18 @@ type sharedFinder struct {
 	targets []ShareTarget
 	calls   int
 	during  func()
+	err     error
 }
 
 func (f *sharedFinder) find() ([]ShareTarget, error) {
 	f.mu.Lock()
 	f.calls++
-	targets, during := append([]ShareTarget(nil), f.targets...), f.during
+	targets, during, err := append([]ShareTarget(nil), f.targets...), f.during, f.err
 	f.mu.Unlock()
 	if during != nil {
 		during()
 	}
-	return targets, nil
+	return targets, err
 }
 
 func (f *sharedFinder) set(targets ...ShareTarget) {
@@ -1058,4 +1065,48 @@ func TestReassertDoesNotHoldTheSupervisorWhileLooking(t *testing.T) {
 	f.during = nil
 	f.mu.Unlock()
 	close(done)
+}
+
+// A search that fails keeps the shared devices where they were, and brings
+// back rules that went missing with what they had.
+func TestReassertKeepsTheTargetsWhenTheSearchFails(t *testing.T) {
+	s, g, f := sharing(t)
+	s.Guard = presentGuard{g}
+	if err := s.do(shared("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	engaged := len(g.view().log)
+	f.mu.Lock()
+	f.targets, f.err = nil, errors.New("ifconfig failed")
+	f.mu.Unlock()
+	s.Reassert()
+	if v := g.view(); len(v.log) != engaged || len(v.opts.Targets) != 1 {
+		t.Fatalf("a failed search changed the rules: %+v, %v", v.opts, v.log)
+	}
+	if st := s.Status(); len(st.ShareTargets) != 1 {
+		t.Fatalf("got %+v", st)
+	}
+	// The firewall drops the rules meanwhile.
+	g.mu.Lock()
+	g.on, g.full = false, false
+	g.mu.Unlock()
+	s.Reassert()
+	if v := g.view(); !v.on || !v.full || len(v.opts.Targets) != 1 || v.opts.Targets[0].Interface != "bridge104" {
+		t.Fatalf("got %+v, %v", v.opts, v.log)
+	}
+}
+
+// Full rules that cannot be loosened for the test stay, and say why.
+func TestAGuardThatCannotBeLoosenedSaysSo(t *testing.T) {
+	s, g := guarded(t)
+	g.mu.Lock()
+	g.looseErr = errors.New("pf is busy")
+	g.mu.Unlock()
+	if err := s.do(protected("cut-by-guard", 1)); err != nil {
+		t.Fatal(err)
+	}
+	st := s.Status()
+	if st.Guard != GuardFull || st.GuardProblem != "pf is busy" || !g.Holding() {
+		t.Fatalf("got %+v, %v", st, g.view().log)
+	}
 }
