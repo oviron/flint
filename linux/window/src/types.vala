@@ -152,6 +152,8 @@ namespace Flint {
         public bool lan;
         public string auth = "";
         public string dns = "";
+        /// Share the tunnel with the devices on the system's shared networks.
+        public bool share;
 
         public EngineView () {}
 
@@ -171,6 +173,7 @@ namespace Flint {
             lan = J.flag (o, "lan");
             auth = J.str (o, "auth");
             dns = J.str (o, "dns");
+            share = J.flag (o, "share");
         }
 
         public Server? server (string id) {
@@ -207,6 +210,11 @@ namespace Flint {
         public string guard = "";
         public string guard_problem = "";
         public bool blocked;
+        /// The tunnel is shared; the networks it is shared with right now, and
+        /// why it cannot be, in the language of the app.
+        public bool share;
+        public string[] share_targets = {};
+        public string share_problem = "";
 
         public TunnelStatus () {}
 
@@ -224,6 +232,9 @@ namespace Flint {
             guard = J.str (o, "guard");
             guard_problem = J.str (o, "guardProblem");
             blocked = J.flag (o, "blocked");
+            share = J.flag (o, "share");
+            share_targets = J.strings (o, "shareTargets");
+            share_problem = J.str (o, "shareProblem");
         }
 
         /// One line for people: what is true right now. Only the tunnel needs
@@ -330,6 +341,7 @@ namespace Flint {
         public bool helper_ready = true;
         public bool test;
         public bool loaded;
+        public string share_note = "";
 
         public Snapshot () {}
 
@@ -369,6 +381,7 @@ namespace Flint {
             helper_ready = J.flag (o, "helperReady", true);
             test = J.flag (o, "test");
             loaded = J.flag (o, "loaded");
+            share_note = J.str (o, "shareNote");
         }
 
         public Server? selected_server () {

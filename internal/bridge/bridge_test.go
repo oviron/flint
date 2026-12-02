@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -78,6 +79,30 @@ func TestStatusWithoutHelper(t *testing.T) {
 	isolated(t)
 	s := handle(t, Request{Op: "status"}).Status
 	if s == nil || s.Installed || s.Running {
+		t.Fatalf("status %+v", s)
+	}
+}
+
+// The share list is a list on the wire, never null: a window decodes it as one.
+func TestShareOnTheWire(t *testing.T) {
+	isolated(t)
+	if v := handle(t, Request{Op: "share", Text: "on"}).View; !v.Share {
+		t.Fatalf("view %+v", v)
+	}
+	if v := handle(t, Request{Op: "share", Text: "off"}).View; v.Share {
+		t.Fatalf("view %+v", v)
+	}
+	raw, err := json.Marshal(toStatus(helper.Status{}, helper.HelperState{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"share":false`, `"shareTargets":[]`, `"shareProblem":""`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("no %s in %s", want, raw)
+		}
+	}
+	s := toStatus(helper.Status{Share: true, ShareTargets: []string{"bridge104 (192.168.2.0/24)"}, ShareProblem: "no"}, helper.HelperState{})
+	if !s.Share || len(s.ShareTargets) != 1 || s.ShareProblem != "no" {
 		t.Fatalf("status %+v", s)
 	}
 }

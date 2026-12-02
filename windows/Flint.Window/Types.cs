@@ -52,6 +52,9 @@ public sealed class EngineView
     public bool Lan { get; set; }
     public string Auth { get; set; } = "";
     public string Dns { get; set; } = "";
+    /// Share the tunnel with the devices of Mobile Hotspot or Internet
+    /// Connection Sharing; it does anything only in TUN mode.
+    public bool Share { get; set; }
 }
 
 public sealed class TunnelStatus
@@ -70,6 +73,11 @@ public sealed class TunnelStatus
     public string Guard { get; set; } = "";
     public string GuardProblem { get; set; } = "";
     public bool Blocked { get; set; }
+    /// The tunnel is shared, and with which interfaces right now.
+    public bool Share { get; set; }
+    public List<string> ShareTargets { get; set; } = new();
+    /// Why sharing could not be set up, in the person's language.
+    public string ShareProblem { get; set; } = "";
 
     /// One line for people: what is true right now. Only the tunnel needs the
     /// helper, so only a mode that is not ready speaks of it.
@@ -133,6 +141,7 @@ public sealed class Snapshot
     public bool HelperReady { get; set; }
     public bool Test { get; set; }
     public bool Loaded { get; set; }
+    public string ShareNote { get; set; } = "";
 
     public Server? SelectedServer => View.Servers.FirstOrDefault(s => s.Id == View.Selected);
 }

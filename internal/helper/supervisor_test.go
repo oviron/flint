@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/oviron/flint/internal/ingest"
+	"github.com/oviron/flint/internal/say"
 )
 
 // The test binary doubles as the core: with FAKE_CORE set it speaks the core's
@@ -243,14 +246,19 @@ type fakeGuard struct {
 	on        bool
 	full      bool
 	tun       string
+	opts      GuardOptions
 	engageErr error
-	log       []string
+	// looseErr fails an engage of the rules that are not full.
+	looseErr error
+	problem  error
+	log      []string
 }
 
 // guardView is what the fake guard was asked, read at one moment.
 type guardView struct {
 	on, full bool
 	tun      string
+	opts     GuardOptions
 	log      []string
 }
 
@@ -259,18 +267,32 @@ type guardView struct {
 func (g *fakeGuard) view() guardView {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return guardView{on: g.on, full: g.full, tun: g.tun, log: append([]string(nil), g.log...)}
+	return guardView{on: g.on, full: g.full, tun: g.tun, opts: g.opts, log: append([]string(nil), g.log...)}
 }
 
-func (g *fakeGuard) Engage(tun string, _ int, full bool) error {
+func (g *fakeGuard) Engage(opts GuardOptions) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.engageErr != nil {
 		return g.engageErr
 	}
-	g.on, g.full, g.tun = true, full, tun
-	g.log = append(g.log, fmt.Sprintf("engage tun=%q full=%v", tun, full))
+	if g.looseErr != nil && !opts.Full {
+		return g.looseErr
+	}
+	g.on, g.full, g.tun, g.opts = true, opts.Full, opts.TUN, opts
+	entry := fmt.Sprintf("engage tun=%q full=%v", opts.TUN, opts.Full)
+	if opts.Share {
+		entry += fmt.Sprintf(" share=%v", shareLabels(opts.Targets))
+	}
+	g.log = append(g.log, entry)
 	return nil
+}
+
+// ShareProblem makes the fake a ShareReporter.
+func (g *fakeGuard) ShareProblem() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.problem
 }
 
 func (g *fakeGuard) Release() error {
@@ -791,4 +813,343 @@ func TestAGuardRemovedBySomethingElseIsPutBack(t *testing.T) {
 	if g.view().on {
 		t.Fatalf("got %v", g.view().log)
 	}
+}
+
+// shareTarget is a made-up shared interface.
+func shareTarget(name, prefix string) ShareTarget {
+	return ShareTarget{Interface: name, Prefix: netip.MustParsePrefix(prefix)}
+}
+
+// sharing is a guarded supervisor whose system shares on what found returns.
+func sharing(t *testing.T) (*Supervisor, *fakeGuard, *sharedFinder) {
+	t.Helper()
+	s, g := guarded(t)
+	f := &sharedFinder{targets: []ShareTarget{shareTarget("bridge104", "192.168.2.0/24")}}
+	s.DetectShared = f.find
+	return s, g, f
+}
+
+// sharedFinder stands in for the search of shared interfaces.
+type sharedFinder struct {
+	mu      sync.Mutex
+	targets []ShareTarget
+	calls   int
+	during  func()
+	err     error
+}
+
+func (f *sharedFinder) find() ([]ShareTarget, error) {
+	f.mu.Lock()
+	f.calls++
+	targets, during, err := append([]ShareTarget(nil), f.targets...), f.during, f.err
+	f.mu.Unlock()
+	if during != nil {
+		during()
+	}
+	return targets, err
+}
+
+func (f *sharedFinder) set(targets ...ShareTarget) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.targets = targets
+}
+
+func (f *sharedFinder) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+func shared(name string, revision int64) Request {
+	req := protected(name, revision)
+	req.Share = true
+	return req
+}
+
+func TestASharedTunnelEngagesTheGuardWithItsTargets(t *testing.T) {
+	s, g, _ := sharing(t)
+	if err := s.do(shared("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	v := g.view()
+	if !v.opts.Share || v.opts.TUN != "utun9" || !v.opts.Full || len(v.opts.Targets) != 1 || v.opts.Targets[0].Interface != "bridge104" {
+		t.Fatalf("got %+v", v.opts)
+	}
+	st := s.Status()
+	if !st.Share || len(st.ShareTargets) != 1 || st.ShareTargets[0] != "bridge104 (192.168.2.0/24)" || st.ShareProblem != "" {
+		t.Fatalf("got %+v", st)
+	}
+	// Outside the tunnel sharing is nothing.
+	req := shared("first", 2)
+	req.Mode, req.Port = ModeProxy, 17893
+	s.PortFree, s.Listening = func(int) bool { return true }, func(int) bool { return true }
+	if err := s.do(req); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); st.Share || len(st.ShareTargets) != 0 {
+		t.Fatalf("got %+v", st)
+	}
+}
+
+func TestSharingIsKeptThroughTheSelfTest(t *testing.T) {
+	s, g, _ := sharing(t)
+	if err := s.do(shared("cut-by-guard", 1)); err != nil {
+		t.Fatal(err)
+	}
+	v := g.view()
+	if len(v.log) < 2 {
+		t.Fatalf("got %v", v.log)
+	}
+	for _, entry := range v.log {
+		if !strings.Contains(entry, "share=[bridge104 (192.168.2.0/24)]") {
+			t.Fatalf("an engage lost sharing: %v", v.log)
+		}
+	}
+	if st := s.Status(); st.Guard != GuardIPv6 || !st.Share {
+		t.Fatalf("got %+v", st)
+	}
+}
+
+func TestSharedDevicesStayBlockedWhenTheCoreDies(t *testing.T) {
+	s, g, _ := sharing(t)
+	s.RecoverAfter = []time.Duration{}
+	if err := s.do(shared("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	kill(s)
+	waitFor(t, "blocked", func() bool { return s.Status().Blocked })
+	v := g.view()
+	if v.opts.TUN != "" || !v.opts.Full || !v.opts.Share || len(v.opts.Targets) != 1 {
+		t.Fatalf("got %+v", v.opts)
+	}
+	if st := s.Status(); !st.Share || len(st.ShareTargets) != 1 {
+		t.Fatalf("got %+v", st)
+	}
+
+	// Leaving under a full guard keeps the shared devices closed too.
+	s, g, _ = sharing(t)
+	if err := s.do(shared("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	s.Leave()
+	if v := g.view(); v.opts.TUN != "" || !v.opts.Full || !v.opts.Share || len(v.opts.Targets) != 1 || !g.Holding() {
+		t.Fatalf("got %+v", v.opts)
+	}
+}
+
+func TestAShareProblemIsToldInTheLanguageAsked(t *testing.T) {
+	s, g, _ := sharing(t)
+	problem := say.New("the helper is stopping")
+	g.mu.Lock()
+	g.problem = problem
+	g.mu.Unlock()
+	if err := s.do(shared("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); st.ShareProblem != problem.Error() {
+		t.Fatalf("got %+v", st)
+	}
+	ru := s.Answer(Request{Op: OpStatus, Lang: "ru"}).Status
+	if ru.ShareProblem == "" || ru.ShareProblem == problem.Error() || !ru.Share || len(ru.ShareTargets) != 1 {
+		t.Fatalf("got %+v", ru)
+	}
+	// A guard that does not go on is the problem of sharing too.
+	g.mu.Lock()
+	g.problem, g.engageErr = nil, fmt.Errorf("no firewall")
+	g.mu.Unlock()
+	if err := s.do(shared("first", 2)); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); st.ShareProblem != "no firewall" {
+		t.Fatalf("got %+v", st)
+	}
+}
+
+func TestReassertFollowsTheSharedInterfaces(t *testing.T) {
+	s, g, f := sharing(t)
+	s.RecoverAfter = []time.Duration{}
+	// Not shared: nothing is looked for.
+	if err := s.do(protected("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	s.Reassert()
+	if n := f.count(); n != 0 {
+		t.Fatalf("looked %d times without sharing", n)
+	}
+
+	if err := s.do(shared("first", 2)); err != nil {
+		t.Fatal(err)
+	}
+	engaged := len(g.view().log)
+	s.Reassert()
+	if len(g.view().log) != engaged {
+		t.Fatalf("the same interfaces engaged again: %v", g.view().log)
+	}
+	// The system shares on one more.
+	f.set(shareTarget("bridge105", "192.168.3.0/24"), shareTarget("bridge104", "192.168.2.0/24"))
+	s.Reassert()
+	v := g.view()
+	if len(v.log) != engaged+1 || len(v.opts.Targets) != 2 || v.opts.Targets[0].Interface != "bridge104" || v.opts.TUN != "utun9" || !v.opts.Full {
+		t.Fatalf("got %+v, %v", v.opts, v.log)
+	}
+	if st := s.Status(); len(st.ShareTargets) != 2 {
+		t.Fatalf("got %+v", st)
+	}
+	// And stops sharing: the guard lets nobody through.
+	f.set()
+	s.Reassert()
+	if v := g.view(); len(v.opts.Targets) != 0 || !v.opts.Share {
+		t.Fatalf("got %+v", v.opts)
+	}
+	if st := s.Status(); !st.Share || st.ShareTargets == nil || len(st.ShareTargets) != 0 {
+		t.Fatalf("got %+v", st)
+	}
+
+	// Blocked, the targets follow without the device.
+	f.set(shareTarget("bridge104", "192.168.2.0/24"))
+	kill(s)
+	waitFor(t, "blocked", func() bool { return s.Status().Blocked })
+	s.Reassert()
+	if v := g.view(); v.opts.TUN != "" || len(v.opts.Targets) != 1 || !v.opts.Full {
+		t.Fatalf("got %+v", v.opts)
+	}
+}
+
+func TestReassertDropsWhatAnOrderOvertook(t *testing.T) {
+	s, g, f := sharing(t)
+	if err := s.do(shared("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	f.set(shareTarget("bridge105", "192.168.3.0/24"))
+	f.mu.Lock()
+	f.during = func() { s.Stop() }
+	f.mu.Unlock()
+	s.Reassert()
+	if v := g.view(); v.on || v.log[len(v.log)-1] != "release" {
+		t.Fatalf("a stale search engaged the guard: %v", v.log)
+	}
+}
+
+func TestReassertDoesNotHoldTheSupervisorWhileLooking(t *testing.T) {
+	s, _, f := sharing(t)
+	if err := s.do(shared("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	looking, done := make(chan struct{}), make(chan struct{})
+	f.mu.Lock()
+	f.during = func() { close(looking); <-done }
+	f.mu.Unlock()
+	go s.Reassert()
+	<-looking
+	answered := make(chan struct{})
+	go func() { s.Status(); close(answered) }()
+	select {
+	case <-answered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the status waited for the search")
+	}
+	f.mu.Lock()
+	f.during = nil
+	f.mu.Unlock()
+	close(done)
+}
+
+// A search that fails keeps the shared devices where they were, and brings
+// back rules that went missing with what they had.
+func TestReassertKeepsTheTargetsWhenTheSearchFails(t *testing.T) {
+	s, g, f := sharing(t)
+	s.Guard = presentGuard{g}
+	if err := s.do(shared("first", 1)); err != nil {
+		t.Fatal(err)
+	}
+	engaged := len(g.view().log)
+	f.mu.Lock()
+	f.targets, f.err = nil, errors.New("ifconfig failed")
+	f.mu.Unlock()
+	s.Reassert()
+	if v := g.view(); len(v.log) != engaged || len(v.opts.Targets) != 1 {
+		t.Fatalf("a failed search changed the rules: %+v, %v", v.opts, v.log)
+	}
+	if st := s.Status(); len(st.ShareTargets) != 1 {
+		t.Fatalf("got %+v", st)
+	}
+	// The firewall drops the rules meanwhile.
+	g.mu.Lock()
+	g.on, g.full = false, false
+	g.mu.Unlock()
+	s.Reassert()
+	if v := g.view(); !v.on || !v.full || len(v.opts.Targets) != 1 || v.opts.Targets[0].Interface != "bridge104" {
+		t.Fatalf("got %+v, %v", v.opts, v.log)
+	}
+}
+
+// Full rules that cannot be loosened for the test stay, and say why.
+func TestAGuardThatCannotBeLoosenedSaysSo(t *testing.T) {
+	s, g := guarded(t)
+	g.mu.Lock()
+	g.looseErr = errors.New("pf is busy")
+	g.mu.Unlock()
+	if err := s.do(protected("cut-by-guard", 1)); err != nil {
+		t.Fatal(err)
+	}
+	st := s.Status()
+	if st.Guard != GuardFull || st.GuardProblem != "pf is busy" || !g.Holding() {
+		t.Fatalf("got %+v, %v", st, g.view().log)
+	}
+}
+
+// Stop disarms sharing before the core exits (while the tunnel device still
+// exists), keeping the host guard on until Release.
+func TestStopDisarmsSharingBeforeHalt(t *testing.T) {
+	s, g := guarded(t)
+	s.DetectShared = func() ([]ShareTarget, error) {
+		return []ShareTarget{{Interface: "bridge104", Prefix: netip.MustParsePrefix("192.168.2.0/24")}}, nil
+	}
+	req := protected("one", 1)
+	req.Share = true
+	if err := s.do(req); err != nil {
+		t.Fatal(err)
+	}
+	s.Stop()
+	v := g.view()
+	if n := len(v.log); n < 3 || v.log[n-2] != `engage tun="" full=true share=[bridge104 (192.168.2.0/24)]` || v.log[n-1] != "release" {
+		t.Fatalf("log = %v", v.log)
+	}
+	if !v.opts.Share || v.opts.TUN != "" {
+		t.Fatalf("expected fail-closed share before halt, got %+v", v.opts)
+	}
+}
+
+func TestReassertRecoversAfterInitialEngageFailure(t *testing.T) {
+	s, g := guarded(t)
+	g.mu.Lock()
+	g.engageErr = errors.New("pf busy")
+	g.mu.Unlock()
+	s.DetectShared = func() ([]ShareTarget, error) {
+		return []ShareTarget{{Interface: "bridge104", Prefix: netip.MustParsePrefix("192.168.2.0/24")}}, nil
+	}
+	req := protected("one", 1)
+	req.Share = true
+	if err := s.do(req); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); st.Guard != "" || st.GuardProblem == "" {
+		t.Fatalf("expected empty guard on initial failure, got %+v", st)
+	}
+	g.mu.Lock()
+	g.engageErr = nil
+	g.mu.Unlock()
+	s.Reassert()
+	st := s.Status()
+	if st.Guard != GuardFull || st.GuardProblem != "" || len(st.ShareTargets) != 1 {
+		t.Fatalf("expected Reassert to recover full guard and share, got %+v", st)
+	}
+}
+
+func TestStartReassertStopsCleanly(t *testing.T) {
+	s := &Supervisor{}
+	stop := s.StartReassert()
+	stop()
+	stop()
 }

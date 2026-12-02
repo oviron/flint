@@ -366,6 +366,7 @@ final class HeaderView: NSView {
                 parts.append(String(format: L("since %@"), formatter.string(from: since)))
             }
             if status.running, status.guard_ == "full" { parts.append(L("protected")) }
+            if status.running, status.share, !status.shareTargets.isEmpty { parts.append(L("shared")) }
             detail.stringValue = parts.joined(separator: "  ·  ")
         }
 

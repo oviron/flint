@@ -305,6 +305,7 @@ public sealed class Header
             var parts = new List<string> { server };
             if (st.Running && st.Captured && st.Since > 0 && Format.Moment(st.Since) is { } since) parts.Add(L.F("since %@", since));
             if (st.Running && st.Guard == "full") parts.Add(L.T("protected"));
+            if (st.Running && st.Share && st.ShareTargets.Count > 0) parts.Add(L.T("shared"));
             detail.Text = string.Join("  ·  ", parts);
         }
 

@@ -51,12 +51,15 @@ func main() {
 }
 
 type running struct {
-	sup      *helper.Supervisor
-	listener net.Listener
-	logFile  *os.File
+	sup          *helper.Supervisor
+	listener     net.Listener
+	logFile      *os.File
+	stopReassert func()
 }
 
 func (r *running) stop() {
+	// Nothing is put back after the stop has taken it off.
+	r.stopReassert()
 	// The core goes, the guard comes off last and the system proxy is put
 	// back: a helper that stops leaves the network as it found it.
 	r.sup.Stop()
@@ -98,6 +101,9 @@ func start(sid, corePath string, console io.Writer) (*running, error) {
 		UserSID:     sid,
 		Log:         out,
 	}
+	// The system's sharing is turned on and off apart from Flint: a shared
+	// tunnel follows it.
+	r.stopReassert = r.sup.StartReassert()
 	go func() {
 		log.Printf("listening on %s for %s", helper.SocketPath(), sid)
 		if err := r.sup.Serve(listener); err != nil {

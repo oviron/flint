@@ -1,6 +1,8 @@
 package model
 
 import (
+	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -147,5 +149,67 @@ func TestQuitComesAfterQueuedChanges(t *testing.T) {
 	}
 	if len(changes) != 2 || changes[0] != "on" || changes[1] != "off" || e.running {
 		t.Fatalf("got %v, running %v", changes, e.running)
+	}
+}
+
+// Before the first status the share list is already a list: a window decodes
+// the snapshot with it required.
+func TestTheShareListIsNeverNull(t *testing.T) {
+	m := New("en")
+	m.Call = func(bridge.Request) bridge.Reply { return bridge.Reply{} }
+	s := m.Snapshot()
+	if s.Status.ShareTargets == nil {
+		t.Fatal("the share list is nil")
+	}
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"shareTargets":[]`) {
+		t.Fatalf("got %s", raw)
+	}
+}
+
+func TestShareNote(t *testing.T) {
+	idleWant := map[string]string{
+		"darwin":  "Route devices connected through Internet Sharing (Wi-Fi or cable) through TUN, with IPv6 and direct leaks blocked.",
+		"windows": "Route devices connected through Mobile Hotspot or Internet Connection Sharing through TUN, with IPv6 and direct leaks blocked.",
+		"linux":   "Route devices connected through Wi-Fi Hotspot or shared connections through TUN, with IPv6 and direct leaks blocked.",
+	}
+	waitWant := map[string]string{
+		"darwin":  "Waiting for Internet Sharing…",
+		"windows": "Waiting for Mobile Hotspot or Internet Connection Sharing…",
+		"linux":   "Waiting for a hotspot or a shared connection…",
+	}
+	for _, goos := range []string{"darwin", "windows", "linux"} {
+		if got := shareNote("en", goos, bridge.Status{}); got != idleWant[goos] {
+			t.Errorf("idle %s en: %q", goos, got)
+		}
+		if got := shareNote("ru", goos, bridge.Status{}); got == idleWant[goos] || got == "" {
+			t.Errorf("idle %s ru not translated: %q", goos, got)
+		}
+		waiting := bridge.Status{Running: true, Mode: helper.ModeTUN, Share: true}
+		if got := shareNote("en", goos, waiting); got != waitWant[goos] {
+			t.Errorf("wait %s en: %q", goos, got)
+		}
+		if got := shareNote("ru", goos, waiting); got == waitWant[goos] || got == "" {
+			t.Errorf("wait %s ru not translated: %q", goos, got)
+		}
+		active := bridge.Status{Running: true, Mode: helper.ModeTUN, Share: true, ShareTargets: []string{"if0 (192.168.2.0/24)"}}
+		if got := shareNote("en", goos, active); got != "Active: if0 (192.168.2.0/24)" {
+			t.Errorf("active %s en: %q", goos, got)
+		}
+		if got := shareNote("ru", goos, active); got != "Активно: if0 (192.168.2.0/24)" {
+			t.Errorf("active %s ru: %q", goos, got)
+		}
+		problem := bridge.Status{Running: true, Mode: helper.ModeTUN, Share: true, ShareTargets: []string{"if0 (192.168.2.0/24)"}, ShareProblem: "blocked"}
+		if got := shareNote("en", goos, problem); got != "blocked" {
+			t.Errorf("problem %s: %q", goos, got)
+		}
+		// Inert outside TUN mode.
+		proxy := bridge.Status{Running: true, Mode: helper.ModeProxy, Share: true}
+		if got := shareNote("en", goos, proxy); got != idleWant[goos] {
+			t.Errorf("proxy %s: %q", goos, got)
+		}
 	}
 }
