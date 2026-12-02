@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
-    @objc private func saveBackup(_ sender: Any?) {
+    @objc func saveBackup(_ sender: Any?) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Flint backup.json"
         panel.message = L("The backup holds the keys of your servers and the addresses of your subscriptions. Keep it where others cannot read it.")
@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    @objc private func restoreBackup(_ sender: Any?) {
+    @objc func restoreBackup(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.message = L("Everything set up now — servers, subscriptions, policies, settings — is replaced by what the backup holds.")

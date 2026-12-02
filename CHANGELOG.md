@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1] - 2026-12-02
+
+Tabbed Settings across macOS, Windows, and Linux.
+
+- Settings now split into three tabs — **General**, **Network**, and **System** — across all three desktop apps, keeping the selected tab across language/theme changes on Windows and Linux.
+- macOS Settings window is now resizable (`minSize` 480×340), scrolls cleanly per tab on smaller screens, remembers its window frame, fixes multiline label wrapping so long descriptions never clip next to wide fields, and adds the **Backup** controls alongside the File menu items.
+- Edited text fields (local port, login, DNS) commit automatically when switching tabs or closing Settings on macOS, Windows, and Linux.
+
 ## [0.2.0] - 2026-11-29
 
 Flint for Linux.

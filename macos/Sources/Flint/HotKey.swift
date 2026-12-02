@@ -103,7 +103,7 @@ final class HotKeyRecorder: NSButton {
         }
     }
 
-    private func stop() {
+    func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         show()

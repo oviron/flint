@@ -9,7 +9,9 @@ public class Flint.SettingsView : Object, Flint.Page {
 
     unowned MainWindow window;
     Agent agent { get { return window.agent; } }
-    Adw.PreferencesPage page;
+    Gtk.Box root_box;
+    Gtk.StackSwitcher switcher;
+    Gtk.Stack stack;
     Adw.SwitchRow protect;
     Adw.SwitchRow lan;
     Adw.SwitchRow login;
@@ -53,7 +55,9 @@ public class Flint.SettingsView : Object, Flint.Page {
     }
 
     public void close () {
-        page = null;
+        root_box = null;
+        switcher = null;
+        stack = null;
         protect = null;
         lan = null;
         login = null;
@@ -71,20 +75,35 @@ public class Flint.SettingsView : Object, Flint.Page {
     }
 
     public string name { get { return "settings"; } }
-    public Gtk.Widget view { get { return page; } }
+    public Gtk.Widget view { get { return root_box; } }
     public string title { owned get { return L.t ("Settings"); } }
     // As on Windows, the settings are shown without the header of the state.
     public bool shows_status { get { return false; } }
 
     void build () {
-        page = new Adw.PreferencesPage ();
+        root_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        stack = new Gtk.Stack ();
+        stack.vexpand = true;
+        stack.transition_type = Gtk.StackTransitionType.CROSSFADE;
+
+        switcher = new Gtk.StackSwitcher ();
+        switcher.stack = stack;
+        switcher.halign = Gtk.Align.CENTER;
+        switcher.margin_top = 12;
+        switcher.margin_bottom = 4;
+        root_box.append (switcher);
+        root_box.append (stack);
+
+        var general_page = new Adw.PreferencesPage ();
+        var network_page = new Adw.PreferencesPage ();
+        var system_page = new Adw.PreferencesPage ();
 
         // Linux has its own reach: the guard holds this computer's own
         // traffic, and the system proxy is set in GNOME and KDE Plasma only.
         protect = switch_row (L.t ("Let nothing go past Flint"),
             L.t ("In TUN mode nothing leaves this computer past the tunnel, IPv6 included; traffic it forwards for containers and virtual machines is not covered. If the connection breaks, the internet stays off until it is back or you turn it off; in System Proxy mode, which works in GNOME and KDE Plasma, that holds for the apps that follow the system proxy. The local network always works."),
             (on) => apply.begin ("protect", on ? "on" : "off"));
-        page.add (group ({ protect }));
+        network_page.add (group ({ protect }));
 
         // The number is checked here, not clamped: a wrong one is said, not changed.
         port = field (null, 6, Gtk.InputPurpose.DIGITS, (value) => {
@@ -107,14 +126,14 @@ public class Flint.SettingsView : Object, Flint.Page {
             }
         });
         auth_row = field_row (L.t ("Login for other devices"), L.t ("Empty asks for none. This computer is never asked."), auth.entry);
-        page.add (group ({ field_row (L.t ("Local port"), L.t ("HTTP and SOCKS on 127.0.0.1"), port.entry), lan, auth_row }));
+        network_page.add (group ({ field_row (L.t ("Local port"), L.t ("HTTP and SOCKS on 127.0.0.1"), port.entry), lan, auth_row }));
 
         dns = field (null, 24, Gtk.InputPurpose.URL, (value) => {
             if (value != agent.s.view.dns) {
                 apply.begin ("dns", value);
             }
         });
-        page.add (group ({ field_row (L.t ("DNS in TUN mode"), L.t ("Resolves names for what goes through the tunnel."), dns.entry) }));
+        network_page.add (group ({ field_row (L.t ("DNS in TUN mode"), L.t ("Resolves names for what goes through the tunnel."), dns.entry) }));
 
         login = switch_row (L.t ("Launch at Login"), null, (on) => {
             agent.set_login.begin (on, (obj, res) => {
@@ -135,7 +154,7 @@ public class Flint.SettingsView : Object, Flint.Page {
             window.prefs.save ();
             window.icon_name = app_icon (on);
         });
-        page.add (group ({ login, auto_connect, pirate }));
+        general_page.add (group ({ login, auto_connect, pirate }));
 
         update_button = new Gtk.Button ();
         update_button.valign = Gtk.Align.CENTER;
@@ -144,7 +163,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         update_row.use_markup = false;
         update_row.add_suffix (update_button);
         auto_update = switch_row (L.t ("Check for updates automatically"), L.t ("Once a day, on GitHub."), (on) => agent.set_auto_update (on));
-        page.add (group ({ update_row, auto_update }));
+        system_page.add (group ({ update_row, auto_update }));
 
         var backup = group ({
             action_row (L.t ("Save a Backup…"), "document-save-symbolic", save_backup),
@@ -152,7 +171,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         });
         backup.title = L.t ("Backup");
         backup.description = L.t ("The backup holds the keys of your servers and the addresses of your subscriptions. Keep it where others cannot read it.");
-        page.add (backup);
+        system_page.add (backup);
 
         install_helper = new Gtk.Button ();
         install_helper.valign = Gtk.Align.CENTER;
@@ -174,12 +193,30 @@ public class Flint.SettingsView : Object, Flint.Page {
         helper.subtitle = L.t ("Runs TUN with administrator rights and stays on the computer when Flint is gone. Remove it from a computer you leave: turning TUN on installs it again.");
         helper.add_suffix (install_helper);
         helper.add_suffix (remove_helper);
-        page.add (group ({ helper }));
+        system_page.add (group ({ helper }));
 
         var license = action_row (L.t ("License"), "adw-external-link-symbolic", () => open_uri (LICENSE));
         license.subtitle = L.t ("GNU GPL-3.0, without warranty. Powered by mihomo (GPL-3.0).");
         license.tooltip_text = L.t ("Source & License…");
-        page.add (group ({ license, action_row (L.t ("About Flint"), "go-next-symbolic", about) }));
+        system_page.add (group ({ license, action_row (L.t ("About Flint"), "go-next-symbolic", about) }));
+
+        stack.add_titled (general_page, "general", L.t ("General"));
+        stack.add_titled (network_page, "network", L.t ("Network"));
+        stack.add_titled (system_page, "system", L.t ("System"));
+        var target = window.settings_tab;
+        if (target != "general" && target != "network" && target != "system") {
+            target = "general";
+        }
+        stack.visible_child_name = target;
+        stack.notify["visible-child-name"].connect (on_tab_changed);
+    }
+
+    void on_tab_changed () {
+        if (stack == null) {
+            return;
+        }
+        commit_all ();
+        window.settings_tab = stack.visible_child_name ?? "general";
     }
 
     static Adw.PreferencesGroup group (Gtk.Widget[] rows) {
@@ -268,11 +305,15 @@ public class Flint.SettingsView : Object, Flint.Page {
         }
     }
 
-    /// Ctrl+W or another page: what was typed is not lost.
-    public void hidden () {
+    void commit_all () {
         commit (port);
         commit (auth);
         commit (dns);
+    }
+
+    /// Ctrl+W or another page: what was typed is not lost.
+    public void hidden () {
+        commit_all ();
     }
 
     /// One row: what it is, a note under it, and its field; a click on the

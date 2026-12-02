@@ -55,6 +55,7 @@ public sealed class MainWindow : Window
     static readonly string prefsPath = Path.Combine(App.DataDir, "window.json");
 
     public bool ShowsSettings => page == "settings";
+    internal string SettingsTab = "general";
     public WindowPrefs Prefs => prefs;
     public IntPtr Hwnd => new WindowInteropHelper(this).Handle;
 
@@ -154,7 +155,7 @@ public sealed class MainWindow : Window
         // The command line may have changed the lists while the window was aside.
         Activated += (_, _) => Agent.Refresh();
         Closing += (_, _) => SavePrefs();
-        Closed += (_, _) => { current.Hidden(); Agent.Close(); };
+        Closed += (_, _) => { current.Hidden(); Agent.Finish(500); Agent.Close(); };
         Select(startPage ?? "servers");
     }
 
