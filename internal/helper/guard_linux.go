@@ -182,38 +182,44 @@ func disjointPrefixes(lists ...[]string) []string {
 	return out
 }
 
-// Engage loads the rules. With sharing, the rules go first, so nothing is
-// forwarded before they are in place; then the kernel is set up, and if that
-// fails the rules are loaded again with the shared devices blocked. Without
-// sharing, what sharing set up goes first, then the rules.
+// Engage loads the rules. With sharing, the rules that keep the shared
+// devices blocked go first, so nothing is forwarded before they are in
+// place; then the kernel is set up, and only once that worked are the
+// shared devices let into the tunnel. Without sharing, what sharing set up
+// goes first, then the rules.
 func (g *nftGuard) Engage(opts GuardOptions) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	connected := connectedNetworks()
 	if !opts.sharing() {
-		if err := tearDownSharing(); err != nil {
+		if err := tearDownShare(); err != nil {
 			log.Printf("share: %v", err)
 		}
-		if err := loadNft(nftRules(opts, connected)); err != nil {
+		if err := loadRules(nftRules(opts, connected)); err != nil {
 			return err
 		}
 		g.sharing, g.shareProblem = false, nil
 		return nil
 	}
-	if err := loadNft(nftRules(opts, connected)); err != nil {
+	if err := loadRules(nftShareRules(opts, "", connected)); err != nil {
 		return err
 	}
-	g.sharing, g.shareProblem = true, nil
-	if problem := setUpSharing(opts); problem != nil {
-		g.shareProblem = problem
-		if opts.TUN != "" {
-			if err := loadNft(nftShareRules(opts, "", connected)); err != nil {
-				log.Printf("share: the shared devices could not be blocked: %v", err)
-			}
-		}
+	g.sharing = true
+	g.shareProblem = setUpShare(opts)
+	if g.shareProblem == nil && opts.TUN != "" {
+		// The host rules are in place already: a refusal now is a problem
+		// of sharing alone, and the devices stay blocked.
+		g.shareProblem = loadRules(nftRules(opts, connected))
 	}
 	return nil
 }
+
+// What Engage and Release do to the system; replaced in tests.
+var (
+	loadRules     = loadNft
+	setUpShare    = setUpSharing
+	tearDownShare = tearDownSharing
+)
 
 func loadNft(rules string) error {
 	if _, err := nft(rules, "-f", "-"); errors.Is(err, errNoNft) {
@@ -237,7 +243,7 @@ func (g *nftGuard) Release() error {
 	defer g.mu.Unlock()
 	// What sharing set up goes first, also what a helper that died left:
 	// the devices stop being forwarded while the rules still hold them.
-	shareErr := tearDownSharing()
+	shareErr := tearDownShare()
 	if shareErr != nil {
 		log.Printf("share: %v", shareErr)
 	}
