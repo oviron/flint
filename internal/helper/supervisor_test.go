@@ -243,7 +243,9 @@ type fakeGuard struct {
 	on        bool
 	full      bool
 	tun       string
+	opts      GuardOptions
 	engageErr error
+	problem   error
 	log       []string
 }
 
@@ -251,6 +253,7 @@ type fakeGuard struct {
 type guardView struct {
 	on, full bool
 	tun      string
+	opts     GuardOptions
 	log      []string
 }
 
@@ -259,18 +262,29 @@ type guardView struct {
 func (g *fakeGuard) view() guardView {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return guardView{on: g.on, full: g.full, tun: g.tun, log: append([]string(nil), g.log...)}
+	return guardView{on: g.on, full: g.full, tun: g.tun, opts: g.opts, log: append([]string(nil), g.log...)}
 }
 
-func (g *fakeGuard) Engage(tun string, _ int, full bool) error {
+func (g *fakeGuard) Engage(opts GuardOptions) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.engageErr != nil {
 		return g.engageErr
 	}
-	g.on, g.full, g.tun = true, full, tun
-	g.log = append(g.log, fmt.Sprintf("engage tun=%q full=%v", tun, full))
+	g.on, g.full, g.tun, g.opts = true, opts.Full, opts.TUN, opts
+	entry := fmt.Sprintf("engage tun=%q full=%v", opts.TUN, opts.Full)
+	if opts.Share {
+		entry += fmt.Sprintf(" share=%v", shareLabels(opts.Targets))
+	}
+	g.log = append(g.log, entry)
 	return nil
+}
+
+// ShareProblem makes the fake a ShareReporter.
+func (g *fakeGuard) ShareProblem() error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.problem
 }
 
 func (g *fakeGuard) Release() error {

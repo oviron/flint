@@ -21,7 +21,7 @@ import (
 // Version says which requests the installed helper understands. Raise it
 // whenever the helper or the core it runs has to be reinstalled for the app to
 // work: a new rule type, a new server field, a change of this protocol.
-const Version = 13
+const Version = 14
 
 // Operations of Request.Op.
 const (
@@ -167,6 +167,10 @@ type Request struct {
 	// OnlyIfRunning asks apply to change a running core and do nothing if
 	// nothing is running, so a concurrent stop is never undone.
 	OnlyIfRunning bool `json:"onlyIfRunning,omitempty"`
+	// Share lets the devices on the interfaces the system shares its
+	// connection on go through the tunnel, and nowhere else. The tunnel
+	// only: the other modes ignore it.
+	Share bool `json:"share,omitempty"`
 }
 
 // Status is what the supervisor knows to be true right now.
@@ -192,6 +196,15 @@ type Status struct {
 	// guardErr is what GuardProblem is written from, in the language of the
 	// request that asks.
 	guardErr error
+	// Share: the tunnel is shared with the devices on ShareTargets, the
+	// shared interfaces found, as "bridge104 (192.168.2.0/24)". None found
+	// means sharing waits for the system to share its connection.
+	Share        bool     `json:"share,omitempty"`
+	ShareTargets []string `json:"share_targets,omitempty"`
+	// ShareProblem says why the shared devices are kept blocked.
+	ShareProblem string `json:"share_problem,omitempty"`
+	// shareErr is what ShareProblem is written from, as guardErr.
+	shareErr error
 	// Blocked: the core is gone and what Protect asked for holds: the full
 	// guard, so that nothing leaves the host but local traffic, or the system
 	// proxy, so that programs which follow it stay offline. It lasts until

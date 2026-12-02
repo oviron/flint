@@ -38,7 +38,7 @@ func tokenPath() string { return filepath.Join(StateDir(), "pf-token") }
 
 var pfToken = regexp.MustCompile(`Token : (\d+)`)
 
-func (pfGuard) Engage(tun string, coreGID int, full bool) error {
+func (pfGuard) Engage(opts GuardOptions) error {
 	main, err := pfctl("", "-sr")
 	if err != nil {
 		return fmt.Errorf("the firewall does not answer: %v: %s", err, strings.TrimSpace(main))
@@ -46,7 +46,7 @@ func (pfGuard) Engage(tun string, coreGID int, full bool) error {
 	if !strings.Contains(main, `anchor "com.apple/*"`) {
 		return errors.New(`the firewall config of this Mac does not load "com.apple/*" anchors, so the rules would not apply`)
 	}
-	rules := pfRules(tun, coreGID, full, connectedNetworks())
+	rules := pfRules(opts, connectedNetworks())
 	if out, err := pfctl(rules, "-a", pfAnchor, "-f", "-"); err != nil {
 		return fmt.Errorf("the firewall refused the rules: %v: %s", err, strings.TrimSpace(out))
 	}
