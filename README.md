@@ -201,7 +201,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 
 In TUN mode Flint can carry other devices too: a phone, a TV, a console or a car's head unit connected to this computer's own hotspot or connection sharing goes through the tunnel under the same routing policy.
 
-- **Turn it on:** Settings → *Share the tunnel* (next to *DNS in TUN mode*), or `flintctl share on | off`. The setting is kept in every mode but works only in TUN.
+- **Turn it on:** Settings → Network → *Share the tunnel* (next to *DNS in TUN mode*), or `flintctl share on | off`. The setting is kept in every mode but works only in TUN.
 - **Sharing itself is the system's:** Flint does not create hotspots. Turn on the system's sharing separately, before or after Flint connects; Flint notices it within a few seconds and shows the shared interface in Settings and in `flintctl status`.
   - **macOS:** Internet Sharing (System Settings → General → Sharing), over Wi-Fi or a cable.
   - **Windows:** Mobile Hotspot (Settings → Network & internet), or Internet Connection Sharing on an adapter. Flint points the sharing at the tunnel; if it already serves another connection, Flint leaves it alone and says so.
