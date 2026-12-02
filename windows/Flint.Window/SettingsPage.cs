@@ -1,35 +1,50 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace Flint;
 
-/// The few things that are set once: protection, the local port, and what
-/// happens at start. Groups of rows, a name on the left and its control on
-/// the right, as the system's own settings are laid out.
+/// The settings page: three tabs (General, Network, System), each scrolled
+/// inside the page, with groups of rows of a name and its control.
 public sealed class SettingsPage : IPage
 {
     readonly MainWindow window;
     Agent A => window.Agent;
-    readonly ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    readonly StackPanel column = new() { Margin = new Thickness(24, 4, 24, 24), MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly Grid root = new();
+    readonly StackPanel tabs = new() { Orientation = Orientation.Horizontal, MaxWidth = 760, Margin = new Thickness(24, 4, 24, 12), HorizontalAlignment = HorizontalAlignment.Stretch };
+    readonly ScrollViewer scroll = new()
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+    };
+    readonly Dictionary<string, StackPanel> tabPanels = new();
+    readonly Dictionary<string, RadioButton> tabButtons = new();
+    readonly Dictionary<string, double> scrollOffsets = new();
+    readonly List<Action> committers = new();
     // Made anew with the rows: a control is not moved from one row to another.
     CheckBox protect = null!, login = null!, autoConnect = null!, lan = null!, pirateIcon = null!;
     TextBox port = null!, auth = null!, dns = null!;
     Button hotKey = null!, removeHelper = null!, updateButton = null!;
     CheckBox autoUpdate = null!;
     TextBlock updateTitle = null!, updateNote = null!;
-    bool filling, recording, built, saying, removing;
+    bool filling, fillingTabs, recording, built, saying, removing;
     string shownLang = "";
 
     public SettingsPage(MainWindow window)
     {
         this.window = window;
-        scroll.Content = column;
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(tabs, 0);
+        Grid.SetRow(scroll, 1);
+        root.Children.Add(tabs);
+        root.Children.Add(scroll);
     }
 
     void Make()
     {
+        committers.Clear();
         protect = Switch();
         login = Switch();
         autoConnect = Switch();
@@ -76,10 +91,10 @@ public sealed class SettingsPage : IPage
                 await Ui.Say(L.T("The setting was not changed"), L.T("The local port is a whole number from 1024 to 65535."));
                 return;
             }
-            A.SetPort(v);
+            if (v != A.S.View.Port) A.SetPort(v);
         });
-        Commit(auth, A.SetAuth);
-        Commit(dns, A.SetDns);
+        Commit(auth, value => { if (value != A.S.View.Auth) A.SetAuth(value); });
+        Commit(dns, value => { if (value != A.S.View.Dns) A.SetDns(value); });
         hotKey.Click += (_, _) => { recording = true; hotKey.Content = L.T("Press the keys…"); };
         hotKey.PreviewKeyDown += Record;
         hotKey.LostKeyboardFocus += (_, _) => { recording = false; ShowHotKey(); };
@@ -95,9 +110,9 @@ public sealed class SettingsPage : IPage
         box.Unchecked += (_, _) => { if (!filling) turned(false); };
     }
 
-    /// A field is taken when Enter is pressed or the focus leaves it: once for
-    /// what was typed, whichever comes first. What the engine then says is put
-    /// in the field again, and the next value typed is taken anew.
+    /// A field is taken when Enter is pressed, the focus leaves it, a tab is
+    /// switched, or the page closes: once for what was typed. What the engine
+    /// then says is put in the field again, and the next value typed is taken anew.
     void Commit(TextBox box, Action<string> action)
     {
         string? sent = null;
@@ -108,54 +123,115 @@ public sealed class SettingsPage : IPage
             sent = value;
             action(value);
         }
+        committers.Add(Take);
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Take(); e.Handled = true; } };
         box.LostKeyboardFocus += (_, _) => Take();
         box.TextChanged += (_, _) => { if (filling) sent = null; };
     }
 
+    void CommitAll()
+    {
+        foreach (var commit in committers) commit();
+    }
+
+    static StackPanel NewColumn() => new()
+    {
+        Margin = new Thickness(24, 0, 24, 24),
+        MaxWidth = 760,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    };
+
     void Build()
     {
-        column.Children.Clear();
+        tabs.Children.Clear();
+        tabPanels.Clear();
+        tabButtons.Clear();
         recording = false;
         Make();
-        void Add(UIElement e) => Ui.Add(column, e, 14);
-        Add(Group(
-            Row(L.T("Let nothing go past Flint"),
-                L.T("In TUN mode nothing leaves this computer past the tunnel, IPv6 included. If the connection breaks, the internet stays off until it is back or you turn it off; in System Proxy mode that holds for the apps that follow the system proxy. The local network always works."),
-                protect)));
-        Add(Group(
-            Row(L.T("Local port"), L.T("HTTP and SOCKS on 127.0.0.1"), port),
-            Row(L.T("Let the local network use it"), L.T("Other devices at home can point at this computer's address and the port."), lan),
-            Row(L.T("Login for other devices"), L.T("Empty asks for none. This computer is never asked."), auth)));
-        Add(Group(Row(L.T("DNS in TUN mode"), L.T("Resolves names for what goes through the tunnel."), dns)));
-        Add(Group(Row(L.T("Shortcut to connect"), L.T("Works from any app."), hotKey)));
-        Add(Group(
+
+        AutomationProperties.SetName(tabs, L.T("Settings"));
+        var groupName = "settings-tabs" + GetHashCode();
+        void AddTab(string id, string title, StackPanel panel)
+        {
+            tabPanels[id] = panel;
+            var tab = new RadioButton { Content = title, Style = Ui.Style("Tab"), GroupName = groupName };
+            tab.Checked += (_, _) =>
+            {
+                if (fillingTabs) return;
+                SwitchTab(id);
+            };
+            tabButtons[id] = tab;
+            tabs.Children.Add(tab);
+        }
+
+        var general = NewColumn();
+        Ui.Add(general, Group(
             Row(L.T("Launch at Login"), null, login),
             Row(L.T("Connect when Flint starts"), null, autoConnect),
-            Row(L.T("Captain Flint icon"), L.T("Use the pirate icon for the app."), pirateIcon)));
-        Add(Group(
+            Row(L.T("Captain Flint icon"), L.T("Use the pirate icon for the app."), pirateIcon)), 14);
+        Ui.Add(general, Group(Row(L.T("Shortcut to connect"), L.T("Works from any app."), hotKey)), 14);
+
+        var network = NewColumn();
+        Ui.Add(network, Group(
+            Row(L.T("Let nothing go past Flint"),
+                L.T("In TUN mode nothing leaves this computer past the tunnel, IPv6 included. If the connection breaks, the internet stays off until it is back or you turn it off; in System Proxy mode that holds for the apps that follow the system proxy. The local network always works."),
+                protect)), 14);
+        Ui.Add(network, Group(
+            Row(L.T("Local port"), L.T("HTTP and SOCKS on 127.0.0.1"), port),
+            Row(L.T("Let the local network use it"), L.T("Other devices at home can point at this computer's address and the port."), lan),
+            Row(L.T("Login for other devices"), L.T("Empty asks for none. This computer is never asked."), auth)), 14);
+        Ui.Add(network, Group(Row(L.T("DNS in TUN mode"), L.T("Resolves names for what goes through the tunnel."), dns)), 14);
+
+        var system = NewColumn();
+        Ui.Add(system, Group(
             Row(updateTitle, updateNote, updateButton),
-            Row(L.T("Check for updates automatically"), L.T("Once a day, on GitHub."), autoUpdate)));
-        var saveBackup = new Button { Content = L.T("Save a Backup…") };
-        var restoreBackup = new Button { Content = L.T("Restore from a Backup…") };
+            Row(L.T("Check for updates automatically"), L.T("Once a day, on GitHub."), autoUpdate)), 14);
+        var saveBackup = new Button { Content = L.T("Save a Backup…"), Margin = new Thickness(0, 0, 8, 4) };
+        var restoreBackup = new Button { Content = L.T("Restore from a Backup…"), Margin = new Thickness(0, 0, 0, 4) };
         saveBackup.Click += (_, _) => SaveBackup();
         restoreBackup.Click += (_, _) => RestoreBackup();
-        Add(Group(Row(L.T("Backup"),
+        var backupButtons = new WrapPanel { Orientation = Orientation.Horizontal };
+        backupButtons.Children.Add(saveBackup);
+        backupButtons.Children.Add(restoreBackup);
+        Ui.Add(system, Group(StackedRow(L.T("Backup"),
             L.T("The backup holds the keys of your servers and the addresses of your subscriptions. Keep it where others cannot read it."),
-            Ui.Row(8, saveBackup, restoreBackup))));
-        Add(Group(Row(L.T("System helper"),
+            backupButtons)), 14);
+        Ui.Add(system, Group(Row(L.T("System helper"),
             L.T("Runs TUN with administrator rights and stays on the computer when Flint is gone. Remove it from a computer you leave: turning TUN on installs it again."),
-            removeHelper)));
+            removeHelper)), 14);
         var licenseButton = new Button { Content = L.T("Source & License…") };
         licenseButton.Click += (_, _) =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/oviron/flint/blob/main/LICENSE") { UseShellExecute = true }); }
             catch (Exception) { }
         };
-        Add(Group(Row(L.T("License"),
+        Ui.Add(system, Group(Row(L.T("License"),
             L.T("GNU GPL-3.0, without warranty. Powered by mihomo (GPL-3.0) and WireGuard WFP (MIT)."),
-            licenseButton)));
+            licenseButton)), 14);
+
+        AddTab("general", L.T("General"), general);
+        AddTab("network", L.T("Network"), network);
+        AddTab("system", L.T("System"), system);
+
+        if (!tabPanels.ContainsKey(window.SettingsTab)) window.SettingsTab = "general";
+        fillingTabs = true;
+        tabButtons[window.SettingsTab].IsChecked = true;
+        fillingTabs = false;
+        scroll.Content = tabPanels[window.SettingsTab];
+        scroll.ScrollToVerticalOffset(scrollOffsets.TryGetValue(window.SettingsTab, out var offset) ? offset : 0);
         built = true;
+    }
+
+    void SwitchTab(string id)
+    {
+        if (window.SettingsTab == id) return;
+        CommitAll();
+        recording = false;
+        ShowHotKey();
+        scrollOffsets[window.SettingsTab] = scroll.VerticalOffset;
+        window.SettingsTab = id;
+        scroll.Content = tabPanels[id];
+        scroll.ScrollToVerticalOffset(scrollOffsets.TryGetValue(id, out var offset) ? offset : 0);
     }
 
     /// One row: what it is, a note under it when it needs one, and its control.
@@ -174,6 +250,15 @@ public sealed class SettingsPage : IPage
         control.VerticalAlignment = VerticalAlignment.Center;
         Ui.Place(line, control, 1, 16);
         return new Border { Padding = new Thickness(16, 12, 16, 12), MinHeight = 64, Child = line };
+    }
+
+    /// A row whose buttons sit cleanly under its full-width description.
+    static FrameworkElement StackedRow(string title, string note, FrameworkElement footer)
+    {
+        var stack = Ui.Column(8,
+            Ui.Column(3, Ui.Text(title, 14, null, null, wrap: true), Ui.Text(note, 12, null, Ui.Secondary, wrap: true)),
+            footer);
+        return new Border { Padding = new Thickness(16, 12, 16, 12), Child = stack };
     }
 
     /// Rows that belong together, on one rounded panel with lines between them.
@@ -195,12 +280,17 @@ public sealed class SettingsPage : IPage
         };
     }
 
-    public FrameworkElement View => scroll;
+    public FrameworkElement View => root;
     public string Title => L.T("Settings");
     public string Subtitle => "";
     public string Query { set { } }
     public void Shown() { }
-    public void Hidden() { recording = false; }
+
+    public void Hidden()
+    {
+        if (built) CommitAll();
+        recording = false;
+    }
 
     public void Update(bool force)
     {
