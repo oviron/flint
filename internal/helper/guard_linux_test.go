@@ -1,10 +1,12 @@
 package helper
 
 import (
+	"errors"
 	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -169,6 +171,70 @@ func TestNftAcceptsTheRules(t *testing.T) {
 		}
 		if out, err := exec.Command(path, "-c", "-f", file).CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s\n%s", name, err, out, rules)
+		}
+	}
+}
+
+// fakeSystem records what the guard does to the system, in order.
+type fakeSystem struct {
+	log      []string
+	setUp    error
+	loadFail func(rules string) error
+}
+
+func (f *fakeSystem) install(t *testing.T) {
+	t.Helper()
+	load, up, down := loadRules, setUpShare, tearDownShare
+	t.Cleanup(func() { loadRules, setUpShare, tearDownShare = load, up, down })
+	loadRules = func(rules string) error {
+		kind := "host"
+		switch {
+		case strings.Contains(rules, "masquerade"):
+			kind = "open"
+		case strings.Contains(rules, "hook forward"):
+			kind = "closed"
+		}
+		f.log = append(f.log, "load "+kind)
+		if f.loadFail != nil {
+			return f.loadFail(rules)
+		}
+		return nil
+	}
+	setUpShare = func(GuardOptions) error { f.log = append(f.log, "set up"); return f.setUp }
+	tearDownShare = func() error { f.log = append(f.log, "tear down"); return nil }
+}
+
+// The shared devices are let into the tunnel only after the kernel is set up
+// for them; until then, and when that fails, they are blocked.
+func TestTheSharedDevicesAreLetInLast(t *testing.T) {
+	sharing := GuardOptions{TUN: "flint", CoreGID: CoreGID, Full: true, Share: true, Targets: oneTarget}
+	for _, c := range []struct {
+		name     string
+		opts     GuardOptions
+		setUp    error
+		loadFail func(string) error
+		want     []string
+		problem  bool
+		engage   bool
+	}{
+		{name: "fine", opts: sharing, want: []string{"load closed", "set up", "load open"}},
+		{name: "set up failed", opts: sharing, setUp: errors.New("no"), want: []string{"load closed", "set up"}, problem: true},
+		{name: "no tunnel", opts: GuardOptions{CoreGID: CoreGID, Full: true, Share: true, Targets: oneTarget}, want: []string{"load closed", "set up"}},
+		{name: "open refused", opts: sharing, loadFail: func(rules string) error {
+			if strings.Contains(rules, "masquerade") {
+				return errors.New("refused")
+			}
+			return nil
+		}, want: []string{"load closed", "set up", "load open"}, problem: true},
+		{name: "host refused", opts: sharing, loadFail: func(string) error { return errors.New("refused") }, want: []string{"load closed"}, engage: true},
+		{name: "not shared", opts: GuardOptions{TUN: "flint", CoreGID: CoreGID, Full: true}, want: []string{"tear down", "load host"}},
+	} {
+		f := &fakeSystem{setUp: c.setUp, loadFail: c.loadFail}
+		f.install(t)
+		g := &nftGuard{}
+		err := g.Engage(c.opts)
+		if (err != nil) != c.engage || !reflect.DeepEqual(f.log, c.want) || (g.ShareProblem() != nil) != c.problem {
+			t.Errorf("%s: engage %v, did %v, problem %v", c.name, err, f.log, g.ShareProblem())
 		}
 	}
 }

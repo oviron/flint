@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oviron/flint/internal/compile"
@@ -55,8 +56,7 @@ func sharable(name string) bool {
 
 // detectShared finds the interfaces the system shares its connection on: an
 // interface that is up, has an IPv4 network, and is either a Wi-Fi access
-// point or shared by NetworkManager. Without iw or nmcli that test is
-// skipped.
+// point or shared by NetworkManager.
 func detectShared() ([]ShareTarget, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
@@ -76,32 +76,88 @@ func detectShared() ([]ShareTarget, error) {
 		// Nothing to ask the tools about.
 		return nil, nil
 	}
-	access := map[string]bool{}
-	if out, err := tool("iw", "dev"); err == nil {
-		for _, name := range parseIwAccessPoints(out) {
-			access[name] = true
-		}
+	return finder.find(candidates)
+}
+
+// shareFinder asks iw and nmcli which candidates are shared. A test whose
+// tool is not there is skipped. A tool that fails or does not answer in time
+// gives the answer it gave last, and the error: a moment of trouble must not
+// take the rules away from devices that are still shared.
+type shareFinder struct {
+	run func(name string, args ...string) (string, error)
+
+	mu     sync.Mutex
+	access map[string]bool // interfaces in the AP mode, by iw
+	shared map[string]bool // interfaces NetworkManager shares
+}
+
+var finder = &shareFinder{run: tool}
+
+func (f *shareFinder) find(candidates []ShareTarget) ([]ShareTarget, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var failed []error
+	if access, err := f.accessPoints(); err != nil {
+		failed = append(failed, err)
+	} else {
+		f.access = access
 	}
-	var connections map[string]string
-	if out, err := tool("nmcli", "-t", "-f", "DEVICE,CONNECTION", "device", "status"); err == nil {
-		connections = parseNmcliDevices(out)
+	if shared, err := f.sharedByNetworkManager(candidates); err != nil {
+		failed = append(failed, err)
+	} else {
+		f.shared = shared
 	}
 	var found []ShareTarget
 	for _, t := range candidates {
-		if access[t.Interface] {
+		if f.access[t.Interface] || f.shared[t.Interface] {
 			found = append(found, t)
-			continue
 		}
+	}
+	return sortTargets(found), errors.Join(failed...)
+}
+
+func (f *shareFinder) accessPoints() (map[string]bool, error) {
+	access := map[string]bool{}
+	out, err := f.run("iw", "dev")
+	if errors.Is(err, errToolAbsent) {
+		return access, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("iw dev: %w", err)
+	}
+	for _, name := range parseIwAccessPoints(out) {
+		access[name] = true
+	}
+	return access, nil
+}
+
+func (f *shareFinder) sharedByNetworkManager(candidates []ShareTarget) (map[string]bool, error) {
+	shared := map[string]bool{}
+	out, err := f.run("nmcli", "-t", "-f", "DEVICE,CONNECTION", "device", "status")
+	if errors.Is(err, errToolAbsent) {
+		return shared, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("nmcli device status: %w", err)
+	}
+	connections := parseNmcliDevices(out)
+	for _, t := range candidates {
 		conn, ok := connections[t.Interface]
 		if !ok {
 			continue
 		}
-		if out, err := tool("nmcli", "-g", "ipv4.method", "connection", "show", conn); err == nil && strings.TrimSpace(out) == "shared" {
-			found = append(found, t)
+		method, err := f.run("nmcli", "-g", "ipv4.method", "connection", "show", conn)
+		if err != nil {
+			return nil, fmt.Errorf("nmcli connection show: %w", err)
 		}
+		shared[t.Interface] = strings.TrimSpace(method) == "shared"
 	}
-	return sortTargets(found), nil
+	return shared, nil
 }
+
+// errToolAbsent is a tool that is not installed, or has nothing to ask: no
+// Wi-Fi in the kernel for iw, NetworkManager not running for nmcli.
+var errToolAbsent = errors.New("the tool is not there")
 
 // firstIPv4 is the masked network of the first IPv4 address of a list.
 func firstIPv4(addrs []net.Addr) (netip.Prefix, bool) {
@@ -124,11 +180,23 @@ func firstIPv4(addrs []net.Addr) (netip.Prefix, bool) {
 func tool(name string, args ...string) (string, error) {
 	path, err := lookSbin(name)
 	if err != nil {
-		return "", err
+		return "", errToolAbsent
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, path, args...).Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && ctx.Err() == nil {
+		// nmcli says 8 when NetworkManager does not run; iw says so when the
+		// kernel has no Wi-Fi.
+		if name == "nmcli" && exit.ExitCode() == 8 || name == "iw" && strings.Contains(string(exit.Stderr), "nl80211 not found") {
+			return "", errToolAbsent
+		}
+		return "", fmt.Errorf("%v: %s", err, strings.TrimSpace(string(exit.Stderr)))
+	}
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("no answer in time: %w", ctx.Err())
+	}
 	return string(out), err
 }
 
@@ -192,17 +260,17 @@ var procSys = "/proc/sys"
 
 // sysctlFile keeps the values the helper changed, as they were before, so
 // that they are put back after the helper itself died.
-func sysctlFile() string { return filepath.Join(StateDir(), "share-sysctl.json") }
+// It is replaced in tests.
+var sysctlFile = func() string { return filepath.Join(StateDir(), "share-sysctl.json") }
 
-// forwardingPath is the setting that lets IPv4 pass between interfaces.
-func forwardingPath() string { return filepath.Join(procSys, "net", "ipv4", "ip_forward") }
-
-// rpFilterPath is the check of the reverse path on one interface.
-func rpFilterPath(iface string) (string, error) {
+// confPath is a setting of IPv4 on one interface. Forwarding is turned on
+// for the interfaces of sharing alone, not for all: the global switch would
+// also change it for the bridges of containers and virtual machines.
+func confPath(iface, name string) (string, error) {
 	if iface == "" || iface == "." || iface == ".." || strings.ContainsAny(iface, "/\x00") {
 		return "", fmt.Errorf("%q is not a name of an interface", iface)
 	}
-	return filepath.Join(procSys, "net", "ipv4", "conf", iface, "rp_filter"), nil
+	return filepath.Join(procSys, "net", "ipv4", "conf", iface, name), nil
 }
 
 // sysctls are the settings of the kernel sharing changed, kept in a file.
@@ -303,13 +371,11 @@ func setUpSharing(opts GuardOptions) error {
 	if err != nil {
 		return say.Errorf("IPv4 forwarding could not be turned on: %w", err)
 	}
-	want := map[string]bool{forwardingPath(): true}
-	var problem error
-	if err := saved.set(forwardingPath(), "1"); err != nil {
-		problem = say.Errorf("IPv4 forwarding could not be turned on: %w", err)
-	}
-	// A strict check drops what the rule below sends to another table: the
-	// way back to a shared device is not through the device of the tunnel.
+	// Forwarding is decided by the interface a packet comes in on: the
+	// shared one on the way out, the tunnel on the way back. A strict check
+	// of the reverse path drops what the rule below sends to another table:
+	// the way back to a shared device is not through the device of the
+	// tunnel.
 	ifaces := make([]string, 0, len(opts.Targets)+1)
 	for _, t := range opts.Targets {
 		ifaces = append(ifaces, t.Interface)
@@ -317,18 +383,32 @@ func setUpSharing(opts GuardOptions) error {
 	if opts.TUN != "" {
 		ifaces = append(ifaces, opts.TUN)
 	}
+	want := map[string]bool{}
+	var forwarding, reverse error
 	for _, iface := range ifaces {
-		path, err := rpFilterPath(iface)
+		path, err := confPath(iface, "forwarding")
+		if err == nil {
+			want[path] = true
+			err = saved.set(path, "1")
+		}
+		if err != nil && forwarding == nil {
+			forwarding = say.Errorf("IPv4 forwarding could not be turned on: %w", err)
+		}
+		path, err = confPath(iface, "rp_filter")
 		if err == nil {
 			want[path] = true
 			err = saved.set(path, "2")
 		}
-		if err != nil && problem == nil {
-			problem = say.Errorf("the reverse path check on %s could not be relaxed: %w", iface, err)
+		if err != nil && reverse == nil {
+			reverse = say.Errorf("the reverse path check on %s could not be relaxed: %w", iface, err)
 		}
 	}
 	if err := saved.restore(want); err != nil {
 		log.Printf("share: %v", err)
+	}
+	problem := forwarding
+	if problem == nil {
+		problem = reverse
 	}
 	if problem != nil || opts.TUN == "" {
 		if err := setShareRules(nil); err != nil {
@@ -367,7 +447,8 @@ func tearDownSharing() error {
 // of Flint's: rules that are there already stay, so the traffic does not
 // stop for a moment.
 func setShareRules(ifaces []string) error {
-	out, err := ip("", "-4", "-j", "rule", "show")
+	// -N: tables by number, whatever rt_tables calls them.
+	out, err := ip("", "-4", "-N", "-j", "rule", "show")
 	if err != nil {
 		if len(ifaces) == 0 && errors.Is(err, exec.ErrNotFound) {
 			// Without ip the helper added none.
@@ -383,25 +464,57 @@ func setShareRules(ifaces []string) error {
 	return err
 }
 
-// shareRuleIfaces picks from `ip -j rule show` the interfaces the share rules
-// are for: at LinuxShareRuleIndex, coming in on an interface, looking up the
-// table of the tunnel.
+// shareRuleIfaces picks from `ip -4 -N -j rule show` the interfaces the
+// share rules are for (shareRuleIif).
 func shareRuleIfaces(listing string) []string {
-	var rules []struct {
-		Priority int    `json:"priority"`
-		Table    string `json:"table"`
-		Iif      string `json:"iif"`
-	}
+	var rules []map[string]json.RawMessage
 	if json.Unmarshal([]byte(listing), &rules) != nil {
 		return nil
 	}
 	var out []string
 	for _, rule := range rules {
-		if rule.Priority == LinuxShareRuleIndex && rule.Table == strconv.Itoa(compile.LinuxRouteTable) && rule.Iif != "" {
-			out = append(out, rule.Iif)
+		var priority int
+		if json.Unmarshal(rule["priority"], &priority) != nil || priority != LinuxShareRuleIndex {
+			continue
+		}
+		if iif, ok := shareRuleIif(rule); ok {
+			out = append(out, iif)
 		}
 	}
 	return out
+}
+
+// otherSelectors are the keys of `ip -j rule show` a rule for a shared
+// device never has: a rule with any of them is someone else's.
+var otherSelectors = []string{
+	"not", "fwmark", "fwmask", "sport", "dport", "ipproto", "oif", "dst", "dstlen", "srclen",
+	"tos", "dsfield", "uidrange", "l3mdev", "goto", "nop", "action", "realms", "tun_id",
+	"suppress_prefixlen", "suppress_ifgroup", "flowlabel", "flowlabel_mask",
+}
+
+// shareRuleIif is the interface of a rule in the shape setShareRules makes,
+// "iif <interface> lookup 49251" and nothing else; ok is false for any other
+// shape. The table is read as a number (ip -N).
+func shareRuleIif(rule map[string]json.RawMessage) (iif string, ok bool) {
+	for _, key := range otherSelectors {
+		if _, has := rule[key]; has {
+			return "", false
+		}
+	}
+	if raw, has := rule["src"]; has {
+		var src string
+		if json.Unmarshal(raw, &src) != nil || src != "all" {
+			return "", false
+		}
+	}
+	var table string
+	if json.Unmarshal(rule["table"], &table) != nil || table != strconv.Itoa(compile.LinuxRouteTable) {
+		return "", false
+	}
+	if json.Unmarshal(rule["iif"], &iif) != nil || iif == "" {
+		return "", false
+	}
+	return iif, true
 }
 
 // shareRuleBatch is the `ip -batch` script that turns the rules for have into
