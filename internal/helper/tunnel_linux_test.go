@@ -26,3 +26,34 @@ func TestOnlyTheRulesOfTheCoreAreCleared(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestOnlyTheRulesOfTheSharedDevicesAreClearedBesideTheCore(t *testing.T) {
+	// A rule for a shared device is cleared with the core's.
+	share := `[{"priority":9250,"src":"all","iif":"wlp2s0","table":"49251"},
+{"priority":9251,"src":"all","dst":"198.18.0.0","dstlen":30,"table":"49251"}]`
+	if got := ourRules(share); !reflect.DeepEqual(got, []int{9250, 9251}) {
+		t.Fatalf("got %v", got)
+	}
+	// Another table at that priority is someone else's.
+	other := `[{"priority":9250,"src":"all","iif":"wlp2s0","table":"100"}]`
+	if got := ourRules(other); len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+	// So is a rule that comes in on no interface.
+	whole := `[{"priority":9250,"src":"all","table":"49251"}]`
+	if got := ourRules(whole); len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+	// A rule of someone else at the priority keeps ours there too: a rule is
+	// removed by its priority alone.
+	mixed := `[{"priority":9250,"src":"all","iif":"wlp2s0","table":"49251"},
+{"priority":9250,"src":"10.8.0.0","srclen":16,"table":"100"}]`
+	if got := ourRules(mixed); len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+	// Nothing below it is touched.
+	below := `[{"priority":9249,"src":"all","iif":"wlp2s0","table":"49251"}]`
+	if got := ourRules(below); len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+}
