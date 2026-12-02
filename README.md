@@ -206,7 +206,7 @@ In TUN mode Flint can carry other devices too: a phone, a TV, a console or a car
   - **macOS:** Internet Sharing (System Settings → General → Sharing), over Wi-Fi or a cable.
   - **Windows:** Mobile Hotspot (Settings → Network & internet), or Internet Connection Sharing on an adapter. Flint points the sharing at the tunnel; if it already serves another connection, Flint leaves it alone and says so.
   - **Linux:** a Wi-Fi hotspot, or a NetworkManager connection whose IPv4 method is *Shared to other computers* (`shared`).
-- **No leaks:** shared devices reach the internet only through the tunnel, never directly or through the uplink's router and DNS. Their IPv6 is dropped and their DNS is answered inside the tunnel. With *Let nothing go past Flint* on, they stay offline while the core is down, until the tunnel is back or Flint is turned off. With Flint off, the system's sharing works as it did before.
+- **No leaks:** shared devices reach the internet only through the tunnel, never directly or through the uplink's router and DNS. Their IPv6 is dropped, and DNS queries that go into the tunnel are answered by the tunnel's DNS; queries to the hotspot's own address are answered by this computer's resolver. With *Let nothing go past Flint* on, they stay offline while the core is down, until the tunnel is back or Flint is turned off. With Flint off, the system's sharing works as it did before.
 - **Fits over Wi-Fi and mobile links:** while sharing, the tunnel's MTU is 1380, and on macOS and Linux TCP MSS from shared devices is clamped to 1340.
 - **Only what the system shares:** bridges of containers and virtual machines (Docker, Podman, libvirt, OrbStack, WSL and Hyper-V) and other VPN interfaces are left untouched.
 

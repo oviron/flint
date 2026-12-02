@@ -58,7 +58,9 @@ menu of Windows and Linux (`internal/tray`).
   sharing and the shared interfaces the helper finds every 3 s) and is
   declarative on every system: `Engage` brings the rules, forwarding and the
   system's sharing to what the options say, and `Release` undoes what Flint
-  set from the state it wrote under `StateDir()`, also after a crash. While
+  set from the state it wrote under `StateDir()`, also after a crash (on
+  macOS it turns IPv4 forwarding back off only if it turned it on and
+  Internet Sharing is no longer active). While
   the core runs, shared devices leave only through the tunnel, with
   protection or without; with it they stay blocked while the core is down.
   A problem of the sharing alone does not fail the guard: the shared devices
