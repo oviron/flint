@@ -1,6 +1,9 @@
 package wfp
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTheForwardingGUIDsAreTheSDKs(t *testing.T) {
 	for _, c := range []struct {
@@ -15,7 +18,7 @@ func TestTheForwardingGUIDsAreTheSDKs(t *testing.T) {
 		{"FWPM_CONDITION_IP_PHYSICAL_ARRIVAL_INTERFACE", cFWPM_CONDITION_IP_PHYSICAL_ARRIVAL_INTERFACE.String(), "{da50d5c8-fa0d-4c89-b032-6e62136d1e96}"},
 		{"FWPM_CONDITION_IP_PHYSICAL_NEXTHOP_INTERFACE", cFWPM_CONDITION_IP_PHYSICAL_NEXTHOP_INTERFACE.String(), "{f09bd5ce-5150-48be-b098-c25152fb1f92}"},
 	} {
-		if c.got != c.want {
+		if !strings.EqualFold(c.got, c.want) {
 			t.Errorf("%s = %s, want %s", c.name, c.got, c.want)
 		}
 	}
