@@ -34,6 +34,10 @@ type Rules struct {
 	// LocalV4 and LocalV6 are where traffic may go without the tunnel.
 	LocalV4 []netip.Prefix
 	LocalV6 []netip.Prefix
+	// ShareLUIDs are the interfaces the host shares its connection on. What
+	// arrives on them is forwarded into the tunnel device and nowhere else,
+	// and not at all while there is no device; their IPv6 is not forwarded.
+	ShareLUIDs []uint64
 }
 
 // Guard holds one set of rules at a time.
@@ -236,8 +240,66 @@ func install(session uintptr, r Rules) error {
 		return err
 	}
 
+	for _, f := range shareFilters(r) {
+		if err := addForward(session, bo, f); err != nil {
+			return err
+		}
+	}
+
 	// The rest is refused: IPv6 always, IPv4 under the full guard.
 	return add(session, bo, "Block the rest", layers, 0, cFWP_ACTION_BLOCK, nil)
+}
+
+// forwardFilter is one filter of the forwarding layers: packets that arrive
+// on one interface and, when nexthop is set, leave on another.
+type forwardFilter struct {
+	name    string
+	layer   windows.GUID
+	weight  uint8
+	action  wtFwpActionType
+	arrival uint64
+	nexthop uint64 // 0: any
+}
+
+// shareFilters are the filters that keep the shared devices in the tunnel:
+// to and from the tunnel device they pass, the rest they send is dropped.
+func shareFilters(r Rules) []forwardFilter {
+	var out []forwardFilter
+	for _, share := range r.ShareLUIDs {
+		if r.TunLUID != 0 {
+			out = append(out,
+				forwardFilter{"Permit shared devices into the tunnel", cFWPM_LAYER_IPFORWARD_V4, 15, cFWP_ACTION_PERMIT, share, r.TunLUID},
+				forwardFilter{"Permit the tunnel to shared devices", cFWPM_LAYER_IPFORWARD_V4, 15, cFWP_ACTION_PERMIT, r.TunLUID, share})
+		}
+		out = append(out,
+			forwardFilter{"Block the rest of shared devices (IPv4)", cFWPM_LAYER_IPFORWARD_V4, 0, cFWP_ACTION_BLOCK, share, 0},
+			forwardFilter{"Block the rest of shared devices (IPv6)", cFWPM_LAYER_IPFORWARD_V6, 0, cFWP_ACTION_BLOCK, share, 0})
+	}
+	return out
+}
+
+// addForward adds one forwarding filter. The forwarding layers know the
+// arrival and next-hop interfaces only as the physical ones; the adapters of
+// Mobile Hotspot and of the tunnel are physical to Windows. The LUIDs the
+// conditions point at are copies kept alive until the filter is added.
+func addForward(session uintptr, bo *baseObjects, f forwardFilter) error {
+	sLUID, tLUID := f.arrival, f.nexthop
+	conditions := []wtFwpmFilterCondition0{{
+		fieldKey:       cFWPM_CONDITION_IP_PHYSICAL_ARRIVAL_INTERFACE,
+		matchType:      cFWP_MATCH_EQUAL,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_UINT64, value: uintptr(unsafe.Pointer(&sLUID))},
+	}}
+	if tLUID != 0 {
+		conditions = append(conditions, wtFwpmFilterCondition0{
+			fieldKey:       cFWPM_CONDITION_IP_PHYSICAL_NEXTHOP_INTERFACE,
+			matchType:      cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{_type: cFWP_UINT64, value: uintptr(unsafe.Pointer(&tLUID))},
+		})
+	}
+	err := add(session, bo, f.name, []windows.GUID{f.layer}, f.weight, f.action, conditions)
+	runtime.KeepAlive(&sLUID)
+	runtime.KeepAlive(&tLUID)
+	return err
 }
 
 func add(session uintptr, bo *baseObjects, name string, layers []windows.GUID, weight uint8, action wtFwpActionType, conditions []wtFwpmFilterCondition0) error {

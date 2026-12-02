@@ -241,6 +241,8 @@ public sealed class Agent
         s.Status.Mode ??= "";
         s.Status.Guard ??= "";
         s.Status.GuardProblem ??= "";
+        s.Status.ShareTargets ??= new();
+        s.Status.ShareProblem ??= "";
         s.Delays ??= new();
         s.History ??= new();
         s.Updating ??= new();
@@ -313,6 +315,7 @@ public sealed class Agent
     public void SetLan(bool on) { if (on != S.View.Lan) _ = Change(new Request { Op = "lan", Text = on ? "on" : "off" }); }
     public void SetAuth(string auth) { if (auth != S.View.Auth) _ = Change(new Request { Op = "auth", Text = auth }); }
     public void SetDns(string dns) { if (dns != S.View.Dns) _ = Change(new Request { Op = "dns", Text = dns }); }
+    public void SetShare(bool on) { if (on != S.View.Share) _ = Change(new Request { Op = "share", Text = on ? "on" : "off" }); }
     public void SetProtect(bool on) => _ = Change(new Request { Op = "protect", Text = on ? "on" : "off" });
     public void SetAutoConnect(bool on) => _ = Do(new Request { Op = "autoConnect", Text = on ? "on" : "off" });
     public void CloseConnection(string id) => _ = Aside(new Request { Op = "close", Name = id });
