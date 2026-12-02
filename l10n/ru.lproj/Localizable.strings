@@ -5,6 +5,7 @@
 "%d ms" = "%d мс";
 "%d s" = "%d с";
 "About Flint" = "О программе Flint";
+"Active: %@" = "Активно: %@";
 "Add a policy" = "Добавить политику";
 "Add a Subscription" = "Добавить подписку";
 "Add a Subscription…" = "Добавить подписку…";
@@ -146,6 +147,9 @@
 "Restore from a Backup…" = "Восстановить из копии…";
 "Restore" = "Восстановить";
 "Resume" = "Продолжить";
+"Route devices connected through Internet Sharing (Wi-Fi or cable) through TUN, with IPv6 and direct leaks blocked." = "Пускать через TUN устройства, подключённые через общий доступ к интернету (по Wi-Fi или кабелю); IPv6 и прямые утечки закрыты.";
+"Route devices connected through Mobile Hotspot or Internet Connection Sharing through TUN, with IPv6 and direct leaks blocked." = "Пускать через TUN устройства, подключённые через мобильный хот-спот или общий доступ к подключению к интернету; IPv6 и прямые утечки закрыты.";
+"Route devices connected through Wi-Fi Hotspot or shared connections through TUN, with IPv6 and direct leaks blocked." = "Пускать через TUN устройства, подключённые через точку доступа Wi-Fi или общее подключение; IPv6 и прямые утечки закрыты.";
 "Routing" = "Маршрутизация";
 "Routing: which connections go through the server." = "Маршрутизация: какие соединения идут через сервер.";
 "Rule" = "Правило";
@@ -163,6 +167,8 @@
 "Servers" = "Серверы";
 "Settings" = "Настройки";
 "Settings…" = "Настройки…";
+"Share the tunnel" = "Делиться туннелем";
+"shared" = "раздача";
 "Shortcut to connect" = "Сочетание для подключения";
 "Show QR Code…" = "Показать QR-код…";
 "since %@" = "с %@";
@@ -232,6 +238,9 @@
 "user:password" = "логин:пароль";
 "Version %@ is out. Updating restarts Flint." = "Вышла версия %@. При обновлении Flint перезапустится.";
 "View" = "Вид";
+"Waiting for a hotspot or a shared connection…" = "Ждём точку доступа или общее подключение…";
+"Waiting for Internet Sharing…" = "Ждём включения общего доступа к интернету…";
+"Waiting for Mobile Hotspot or Internet Connection Sharing…" = "Ждём мобильный хот-спот или общий доступ к подключению…";
 "Window" = "Окно";
 "Works from any app." = "Работает из любой программы.";
 "yesterday" = "вчера";
