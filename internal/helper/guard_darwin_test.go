@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -54,11 +53,9 @@ func TestTheFirewallAcceptsTheRules(t *testing.T) {
 		Targets: []ShareTarget{shareTarget("bridge104", "192.168.2.0/24")}}, "", nil), true}
 	for name, v := range variants {
 		rules := v.rules
-		file := filepath.Join(t.TempDir(), "rules")
-		if err := os.WriteFile(file, []byte(rules), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		out, err := exec.Command("/sbin/pfctl", "-vnf", file).CombinedOutput()
+		cmd := exec.Command("/sbin/pfctl", "-vnf", "-")
+		cmd.Stdin = strings.NewReader(rules)
+		out, err := cmd.CombinedOutput()
 		var exit *exec.ExitError
 		if err != nil && !errors.As(err, &exit) || strings.Contains(string(out), "Operation not permitted") {
 			t.Skipf("pfctl cannot be run here: %v: %s", err, out)
@@ -68,6 +65,13 @@ func TestTheFirewallAcceptsTheRules(t *testing.T) {
 		}
 		if v.full != strings.Contains(string(out), guardLabel) {
 			t.Errorf("%s: the label that marks a full guard is where it should not be:\n%s", name, out)
+		}
+		// pf reads every state of a shared device as bound to its interface:
+		// a floating one would let it out past the tagged block.
+		for _, l := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(l, "pass") && (strings.Contains(l, shareTag) || strings.Contains(l, "port = 67")) && !strings.Contains(l, "keep state (if-bound)") {
+				t.Errorf("%s: a floating state for shared devices: %s", name, l)
+			}
 		}
 	}
 }
@@ -145,12 +149,12 @@ func TestTheRulesOfASharedGuard(t *testing.T) {
 			want = append(want,
 				fmt.Sprintf("block drop in quick on %s inet6 from any to ! fe80::/10", tg.Interface),
 				fmt.Sprintf("pass in quick on %s inet from %s to (%s) flags any", tg.Interface, tg.Prefix, tg.Interface),
-				fmt.Sprintf("pass in quick on %s inet proto udp from any port 68 to any port 67 keep state", tg.Interface),
-				fmt.Sprintf("pass in quick on %s inet from %s to any tag FLINT_SHARE keep state", tg.Interface, tg.Prefix),
+				fmt.Sprintf("pass in quick on %s inet proto udp from any port 68 to { (%s), 255.255.255.255 } port 67 keep state (if-bound)", tg.Interface, tg.Interface),
+				fmt.Sprintf("pass in quick on %s inet from %s to any tag FLINT_SHARE keep state (if-bound)", tg.Interface, tg.Prefix),
 				fmt.Sprintf("block drop in quick on %s inet all", tg.Interface))
 		}
 		if opts.TUN != "" {
-			want = append(want, "pass out quick on utun9 inet tagged FLINT_SHARE keep state")
+			want = append(want, "pass out quick on utun9 inet tagged FLINT_SHARE keep state (if-bound)")
 		}
 		want = append(want, "block drop out quick inet tagged FLINT_SHARE")
 		if got := strings.Join(lines[:len(want)], "\n"); got != strings.Join(want, "\n") {

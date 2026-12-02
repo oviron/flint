@@ -3,6 +3,7 @@ package helper
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -47,21 +48,21 @@ func TestBridgeMembers(t *testing.T) {
 }
 
 func TestTheSettingsOfInternetSharing(t *testing.T) {
-	for raw, want := range map[string]struct {
-		on      bool
-		devices []string
+	for _, c := range []struct {
+		enabled, devices string
+		on               bool
+		list             []string
 	}{
-		`{"NAT":{"Enabled":1,"SharingDevices":["en5"]}}`:          {true, []string{"en5"}},
-		`{"NAT":{"Enabled":true,"SharingDevices":["en5","en7"]}}`: {true, []string{"en5", "en7"}},
-		`{"NAT":{"Enabled":0,"SharingDevices":[]}}`:               {false, []string{}},
-		`{"NAT":{"AirPort":{"Enabled":1},"Enabled":0}}`:           {false, nil},
-		`not json`: {false, nil},
-		`{"NAT":{"Enabled":1,"PrimaryInterface":{"Device":"en0"}}}`:      {true, nil},
-		`{"NAT":{"Enabled":false,"SharingDevices":["en5"],"Other":"x"}}`: {false, []string{"en5"}},
+		{"1\n", `["en5"]`, true, []string{"en5"}},
+		{"true", `["en5","en7"]`, true, []string{"en5", "en7"}},
+		{"0", `[]`, false, []string{}},
+		{"false", `["en5"]`, false, []string{"en5"}},
+		{"", "", false, nil},
+		{"yes", "not json", false, nil},
 	} {
-		on, devices := parseNATPlist([]byte(raw))
-		if on != want.on || !reflect.DeepEqual(devices, want.devices) {
-			t.Errorf("%s: got %v %v", raw, on, devices)
+		on, list := parseNATPlist(c.enabled, []byte(c.devices))
+		if on != c.on || !reflect.DeepEqual(list, c.list) {
+			t.Errorf("%q %q: got %v %v", c.enabled, c.devices, on, list)
 		}
 	}
 	n := &natSharing{enabled: true, devices: []string{"en5"}}
@@ -122,6 +123,69 @@ func TestForwardingOnBeforeIsLeftAlone(t *testing.T) {
 	}
 	if _, err := os.Stat(forwardingFile()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a value not changed was kept: %v", err)
+	}
+}
+
+// The settings file as the system keeps it: binary, with a password as
+// data, which JSON cannot carry.
+func TestReadingTheSettingsFile(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/plutil"); err != nil {
+		t.Skip("no plutil here")
+	}
+	for name, c := range map[string]struct {
+		enabled, devices string
+		on               bool
+		list             []string
+	}{
+		"integer": {"<integer>1</integer>", "<array><string>en5</string></array>", true, []string{"en5"}},
+		"boolean": {"<true/>", "<array><string>en5</string><string>en7</string></array>", true, []string{"en5", "en7"}},
+		"off":     {"<integer>0</integer>", "<array/>", false, []string{}},
+		"no list": {"<integer>1</integer>", "", true, nil},
+	} {
+		devices := ""
+		if c.devices != "" {
+			devices = "<key>SharingDevices</key>" + c.devices
+		}
+		xml := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>NAT</key><dict>
+<key>AirPort</key><dict><key>Enabled</key><integer>0</integer><key>NetworkPassword</key><data></data></dict>
+<key>Enabled</key>` + c.enabled + devices + `
+</dict></dict></plist>`
+		path := filepath.Join(t.TempDir(), "com.apple.nat.plist")
+		if err := os.WriteFile(path, []byte(xml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("/usr/bin/plutil", "-convert", "binary1", path).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", name, err, out)
+		}
+		n := readNAT(path)
+		if n == nil || n.enabled != c.on || !reflect.DeepEqual(n.devices, c.list) {
+			t.Errorf("%s: got %+v", name, n)
+		}
+	}
+	if readNAT(filepath.Join(t.TempDir(), "none")) != nil {
+		t.Error("a missing file must read as no settings")
+	}
+}
+
+// Not knowing whether the system shares, forwarding is left as it is and the
+// file waits for the next try.
+func TestForwardingIsKeptWhenTheSearchFails(t *testing.T) {
+	current := forwarding(t, "0", nil)
+	if err := ensureForwarding(); err != nil {
+		t.Fatal(err)
+	}
+	findShared = func() ([]ShareTarget, error) { return nil, errors.New("ifconfig failed") }
+	if err := restoreForwarding(); err == nil || *current != "1" {
+		t.Fatalf("forwarding %s, %v", *current, err)
+	}
+	if _, err := os.Stat(forwardingFile()); err != nil {
+		t.Fatalf("the file went: %v", err)
+	}
+	findShared = func() ([]ShareTarget, error) { return nil, nil }
+	if err := restoreForwarding(); err != nil || *current != "0" {
+		t.Fatalf("forwarding %s, %v", *current, err)
 	}
 }
 
