@@ -1,6 +1,8 @@
 package model
 
 import (
+	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -147,5 +149,23 @@ func TestQuitComesAfterQueuedChanges(t *testing.T) {
 	}
 	if len(changes) != 2 || changes[0] != "on" || changes[1] != "off" || e.running {
 		t.Fatalf("got %v, running %v", changes, e.running)
+	}
+}
+
+// Before the first status the share list is already a list: a window decodes
+// the snapshot with it required.
+func TestTheShareListIsNeverNull(t *testing.T) {
+	m := New("en")
+	m.Call = func(bridge.Request) bridge.Reply { return bridge.Reply{} }
+	s := m.Snapshot()
+	if s.Status.ShareTargets == nil {
+		t.Fatal("the share list is nil")
+	}
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"shareTargets":[]`) {
+		t.Fatalf("got %s", raw)
 	}
 }

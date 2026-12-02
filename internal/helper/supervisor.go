@@ -351,6 +351,7 @@ func (s *Supervisor) run(req Request) error {
 		LAN:       req.LAN,
 		Auth:      req.Auth,
 		RemoteDNS: req.DNS,
+		Share:     tunnel && req.Share,
 	})
 	if err != nil {
 		return err

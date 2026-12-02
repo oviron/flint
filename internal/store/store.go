@@ -51,6 +51,9 @@ type State struct {
 	Auth string `json:"auth,omitempty"`
 	// DNS resolves names under the tunnel; empty is the default resolver.
 	DNS string `json:"dns,omitempty"`
+	// Share lets the devices the system shares its connection with go
+	// through the tunnel; the tunnel only.
+	Share bool `json:"share,omitempty"`
 	// AutoConnect: the app turns the tunnel on when it starts.
 	AutoConnect bool `json:"autoConnect,omitempty"`
 	// Unprotected turns the full guard off: traffic may then leave past the

@@ -34,13 +34,16 @@ const usage = `usage:
   flintctl port N                           the loopback port for HTTP and SOCKS
   flintctl protect on | off                 whether traffic may leave past the tunnel, also when the core dies
   flintctl lan on | off                     let other devices on the local network use the port
+  flintctl share on | off                   in TUN mode, send the devices the system shares its connection with
+                                              (Internet Sharing, a hotspot) through the tunnel
   flintctl auth < FILE                      user:password other devices give (empty line: none)
   flintctl dns [ADDRESS]                    the resolver in TUN mode: an IP, https://… or tls://… (none: default)
   flintctl connections | close ID           list the open connections, or close one
   flintctl exit                             ask through the running server what address sites see
   flintctl delay [SERVER...]                measure servers one by one: a connection and a small request
   flintctl helper install | uninstall       set up or remove the privileged helper (run with sudo)
-  flintctl config -tun | -local-port N      print the config the core would run (it contains credentials)
+  flintctl config -tun [-share] | -local-port N
+                                            print the config the core would run (it contains credentials)
   flintctl version                          print the version
 `
 
@@ -95,6 +98,12 @@ func main() {
 				return errors.New("usage: flintctl lan on | off")
 			}
 			return app.SetLAN(st, args[0] == "on")
+		},
+		"share": func(st *store.Store, args []string) error {
+			if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
+				return errors.New("usage: flintctl share on | off")
+			}
+			return app.SetShare(st, args[0] == "on")
 		},
 		// The password is read from stdin so that it stays out of the
 		// process list and the shell history.
@@ -319,6 +328,7 @@ func current(st *store.Store, args []string, command string) ([]byte, string, er
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	port := flags.Int("local-port", 0, "loopback port of the HTTP/SOCKS listener")
 	tun := flags.Bool("tun", false, "capture the traffic of the whole host")
+	share := flags.Bool("share", false, "with -tun: the device MTU for sharing the tunnel")
 	if err := flags.Parse(args); err != nil {
 		return nil, "", err
 	}
@@ -340,10 +350,13 @@ func current(st *store.Store, args []string, command string) ([]byte, string, er
 	if err != nil {
 		return nil, "", err
 	}
-	config, err := compile.Config(compile.Input{Server: entry.Server, Policy: pol, LocalPort: *port, TUN: *tun, OS: runtime.GOOS, RemoteDNS: state.DNS})
+	config, err := compile.Config(compile.Input{Server: entry.Server, Policy: pol, LocalPort: *port, TUN: *tun, OS: runtime.GOOS, RemoteDNS: state.DNS, Share: *share && *tun})
 	summary := fmt.Sprintf("server %s, policy %s", entry.Name, pol.Name)
 	if *tun {
 		summary += ", TUN"
+	}
+	if *tun && *share {
+		summary += ", sharing"
 	}
 	if *port != 0 {
 		summary += fmt.Sprintf(", 127.0.0.1:%d", *port)

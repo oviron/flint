@@ -89,14 +89,14 @@ func main() {
 		sup.Shutdown(runtime.GOOS == "linux")
 		os.Exit(0)
 	}()
-	if runtime.GOOS == "linux" {
-		// A reload of nftables may drop every table, this one too.
-		go func() {
-			for range time.Tick(5 * time.Second) {
-				sup.Reassert()
-			}
-		}()
-	}
+	// A reload of nftables may drop every table, this one too; and the
+	// system's sharing is turned on and off apart from Flint, so a shared
+	// tunnel follows it.
+	go func() {
+		for range time.Tick(3 * time.Second) {
+			sup.Reassert()
+		}
+	}()
 	log.Printf("listening on %s for uid %d", path, *uid)
 	err = sup.Serve(helper.OnlyFor(listener, *uid))
 	select {

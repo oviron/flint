@@ -59,6 +59,12 @@ type Status struct {
 	GuardProblem string `json:"guardProblem"`
 	// Blocked: the tunnel is gone and the guard holds the host closed.
 	Blocked bool `json:"blocked"`
+	// Share: the tunnel is shared with the devices on ShareTargets, the
+	// shared interfaces found; none found means it waits for the system to
+	// share its connection. ShareProblem says why they are kept blocked.
+	Share        bool     `json:"share"`
+	ShareTargets []string `json:"shareTargets"`
+	ShareProblem string   `json:"shareProblem"`
 }
 
 // Reply answers a Request.
@@ -85,7 +91,8 @@ type Reply struct {
 // only: the other modes run in the app itself.
 func toStatus(s helper.Status, h helper.HelperState) *Status {
 	out := &Status{Installed: h.Installed, Outdated: h.Outdated, Running: s.Running, Captured: s.Captured, Server: s.Server,
-		Policy: s.Policy, Mode: s.Mode, Port: s.Port, LAN: s.LAN, Guard: s.Guard, GuardProblem: s.GuardProblem, Blocked: s.Blocked}
+		Policy: s.Policy, Mode: s.Mode, Port: s.Port, LAN: s.LAN, Guard: s.Guard, GuardProblem: s.GuardProblem, Blocked: s.Blocked,
+		Share: s.Share, ShareTargets: append([]string{}, s.ShareTargets...), ShareProblem: s.ShareProblem}
 	if !s.Since.IsZero() {
 		out.Since = s.Since.Unix()
 	}
@@ -256,6 +263,10 @@ func Handle(req Request) (out Reply) {
 		}
 	case "lan":
 		if err := app.SetLAN(st, req.Text == "on"); err != nil {
+			return fail(err)
+		}
+	case "share":
+		if err := app.SetShare(st, req.Text == "on"); err != nil {
 			return fail(err)
 		}
 	case "auth":
