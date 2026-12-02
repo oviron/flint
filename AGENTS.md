@@ -53,11 +53,23 @@ menu of Windows and Linux (`internal/tray`).
   helper accepts only the server shape `ingest` produces and rules `policy`
   produces. A new server field or rule type has to be added to those checks.
 - "On" means the tunnel device exists, not that the core accepted a config.
+- Sharing the tunnel (`Share`) works in `tun` only; elsewhere it is kept but
+  inert, like DNS. The guard takes `GuardOptions` (the device, protection,
+  sharing and the shared interfaces the helper finds every 3 s) and is
+  declarative on every system: `Engage` brings the rules, forwarding and the
+  system's sharing to what the options say, and `Release` undoes what Flint
+  set from the state it wrote under `StateDir()`, also after a crash. While
+  the core runs, shared devices leave only through the tunnel, with
+  protection or without; with it they stay blocked while the core is down.
+  A problem of the sharing alone does not fail the guard: the shared devices
+  are blocked and `ShareReporter` says why.
+- A change to the helper's protocol or guard raises `helper.Version` (now
+  14), so the apps ask to install the helper again.
 - While connected, a change made through `app.change` (the chosen server and
-  policy, mode, port, LAN, auth, DNS, protection) is kept only after what runs
-  has taken it: an edit the core refuses, such as a port another program
-  holds, is not written, or the next change of anything would apply it
-  unasked. The rules of the policy in use (`WritePolicy`) go the same way.
+  policy, mode, port, LAN, auth, DNS, protection, sharing) is kept only after
+  what runs has taken it: an edit the core refuses, such as a port another
+  program holds, is not written, or the next change of anything would apply
+  it unasked. The rules of the policy in use (`WritePolicy`) go the same way.
   Settings of the app alone, such as connecting at launch, are written
   directly.
 - Every step that changes what runs and what is kept holds the store
@@ -78,6 +90,8 @@ menu of Windows and Linux (`internal/tray`).
   code. The Linux parts are here too: the nftables guard (`table inet
   flint`), the system proxy of GNOME and KDE, which the app sets as the user,
   and the check of who connects to the socket (`SO_PEERCRED`).
+  `share_*.go` find the interfaces the system shares its connection on
+  and, per system, turn on forwarding, ICS and the routing rules for them.
 - `internal/store` — state on disk (`~/.config/flint` on Linux); `$FLINT_HOME`
   overrides the directory and marks the windows as a test, and a file named
   `portable` beside the program puts it in `data\` next to it.
