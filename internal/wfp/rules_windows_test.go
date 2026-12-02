@@ -31,13 +31,17 @@ func TestTheSharedDevicesGoIntoTheTunnelOnly(t *testing.T) {
 		want  []want
 	}{
 		{"not shared", Rules{TunLUID: tun}, nil},
-		{"one, with the tunnel", Rules{TunLUID: tun, ShareLUIDs: []uint64{a}}, []want{
+		{"one, sharing not up yet", Rules{TunLUID: tun, ShareLUIDs: []uint64{a}}, []want{
+			{"v4", 0, false, a, 0},
+			{"v6", 0, false, a, 0},
+		}},
+		{"one, with the tunnel", Rules{TunLUID: tun, ShareLUIDs: []uint64{a}, ShareAllow: true}, []want{
 			{"v4", 15, true, a, tun},
 			{"v4", 15, true, tun, a},
 			{"v4", 0, false, a, 0},
 			{"v6", 0, false, a, 0},
 		}},
-		{"two, with the tunnel gone", Rules{ShareLUIDs: []uint64{a, b}}, []want{
+		{"two, with the tunnel gone", Rules{ShareLUIDs: []uint64{a, b}, ShareAllow: true}, []want{
 			{"v4", 0, false, a, 0},
 			{"v6", 0, false, a, 0},
 			{"v4", 0, false, b, 0},
