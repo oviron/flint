@@ -166,11 +166,12 @@ public class Flint.Importer : Object {
         });
     }
 
-    /// Reports any import or subscription failures; clean imports stay quiet.
+    /// Reports any import or subscription failures or warnings; clean imports stay quiet.
     public static void report_import (Reply reply, string not_done, int max_entries = 8) {
         var imported = reply.imported != null ? reply.imported.imported.length : 0;
         var failed = reply.imported != null ? reply.imported.failed : new GenericArray<Failure> ();
-        if (reply.ok && failed.length == 0) {
+        var warnings = reply.imported != null ? reply.imported.warnings : new GenericArray<ImportWarning> ();
+        if (reply.ok && failed.length == 0 && warnings.length == 0) {
             return;
         }
         string[] lines = {};
@@ -181,9 +182,18 @@ public class Flint.Importer : Object {
         for (int i = 0; i < limit; i++) {
             lines += L.f ("Entry %d: %@", failed[i].entry, failed[i].reason);
         }
-        var title = reply.ok && (imported > 0 || max_entries > 0)
-            ? L.f ("Imported %d, not imported %d", imported, failed.length)
-            : not_done;
+        var warn_limit = max_entries > 0 ? int.min ((int) warnings.length, max_entries) : (int) warnings.length;
+        for (int i = 0; i < warn_limit; i++) {
+            lines += "%s: %s".printf (warnings[i].name, warnings[i].reason);
+        }
+        string title;
+        if (reply.ok && failed.length == 0) {
+            title = L.f ("Imported %d", imported);
+        } else {
+            title = reply.ok && (imported > 0 || max_entries > 0)
+                ? L.f ("Imported %d, not imported %d", imported, failed.length)
+                : not_done;
+        }
         Ui.say.begin (title, string.joinv ("\n\n", lines));
     }
 }

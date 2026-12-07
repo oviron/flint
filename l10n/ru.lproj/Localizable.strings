@@ -83,6 +83,7 @@
 "Import a Policy…" = "Импортировать политику…";
 "Import from Clipboard" = "Импорт из буфера обмена";
 "Import from File…" = "Импорт из файла…";
+"Imported %d" = "Импортировано: %d";
 "Imported %d, not imported %d" = "Импортировано: %d, не импортировано: %d";
 "In TUN mode nothing leaves this computer past the tunnel, IPv6 included. If the connection breaks, the internet stays off until it is back or you turn it off; in System Proxy mode that holds for the apps that follow the system proxy. The local network always works." = "В режиме TUN с этого компьютера ничего не уходит мимо туннеля, включая IPv6. Если соединение оборвётся, интернета не будет, пока оно не вернётся или вы его не выключите; в режиме системного прокси это касается программ, которые его слушаются. Локальная сеть работает всегда.";
 "In TUN mode nothing leaves this Mac past the tunnel, IPv6 included. If the connection breaks, the internet stays off until it is back or you turn it off; in System Proxy mode that holds for the apps that follow the system proxy. The local network always works." = "В режиме TUN с этого Mac ничего не уходит мимо туннеля, включая IPv6. Если соединение оборвётся, интернета не будет, пока оно не вернётся или вы его не выключите; в режиме системного прокси это касается программ, которые его слушаются. Локальная сеть работает всегда.";

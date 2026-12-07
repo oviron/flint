@@ -501,12 +501,20 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
             Model.shared.addSubscription(name: name.stringValue, address: address.stringValue) { result, error in
                 guard let self else { return }
                 let failed = result?.failed ?? []
-                if error == nil, failed.isEmpty { return }
+                let warnings = result?.warnings ?? []
+                if error == nil, failed.isEmpty, warnings.isEmpty { return }
                 var lines = failed.prefix(8).map { String(format: L("Entry %d: %@"), $0.entry, $0.reason) }
+                lines += warnings.prefix(8).map { "\($0.name): \($0.reason)" }
                 if let error { lines.insert(error, at: 0) }
-                let title = error == nil
-                    ? String(format: L("Imported %d, not imported %d"), result?.imported.count ?? 0, failed.count)
-                    : L("The subscription was not added")
+                let imported = result?.imported.count ?? 0
+                let title: String
+                if let _ = error {
+                    title = L("The subscription was not added")
+                } else if !failed.isEmpty {
+                    title = String(format: L("Imported %d, not imported %d"), imported, failed.count)
+                } else {
+                    title = String(format: L("Imported %d"), imported)
+                }
                 self.report(title: title, text: lines.joined(separator: "\n\n"))
             }
         }
@@ -627,13 +635,22 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
             guard let self else { return }
             let imported = result?.imported.count ?? 0
             let failed = result?.failed ?? []
+            let warnings = result?.warnings ?? []
             // A clean import needs no dialog: the new rows are the answer.
-            if failed.isEmpty, error == nil { return }
+            if failed.isEmpty, warnings.isEmpty, error == nil { return }
             var lines = failed.map { String(format: L("Entry %d: %@"), $0.entry, $0.reason) }
-            if failed.isEmpty, let error { lines = [error] }
-            let title = imported > 0
-                ? String(format: L("Imported %d, not imported %d"), imported, failed.count)
-                : L("Nothing was imported")
+            lines += warnings.map { "\($0.name): \($0.reason)" }
+            if failed.isEmpty, warnings.isEmpty, let error { lines = [error] }
+            let title: String
+            if !failed.isEmpty {
+                title = imported > 0
+                    ? String(format: L("Imported %d, not imported %d"), imported, failed.count)
+                    : L("Nothing was imported")
+            } else if error != nil {
+                title = L("Nothing was imported")
+            } else {
+                title = String(format: L("Imported %d"), imported)
+            }
             self.report(title: title, text: lines.joined(separator: "\n\n"))
         }
     }

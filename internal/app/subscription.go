@@ -437,7 +437,11 @@ next:
 	for _, server := range servers {
 		e := state.Put(sub.Name, server)
 		fresh[e.ID] = true
-		result.Imported = append(result.Imported, Server{ID: e.ID, Name: e.Name, Group: e.Group, Protocol: protocol(e.Proxy)})
+		w := ingest.CipherWarning(e.Proxy)
+		result.Imported = append(result.Imported, Server{ID: e.ID, Name: e.Name, Group: e.Group, Protocol: protocol(e.Proxy), Warning: w})
+		if w != "" {
+			result.Warnings = append(result.Warnings, Warning{Name: e.Name, Reason: w})
+		}
 	}
 	kept := state.Servers[:0]
 	for _, e := range state.Servers {

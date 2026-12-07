@@ -484,11 +484,15 @@ public sealed class ServersPage : IPage
         var reply = await A.Do(new Request { Op = "import", Text = text }, quiet: true);
         int imported = reply.Imported?.Imported?.Count ?? 0;
         var failed = reply.Imported?.Failed ?? new();
+        var warnings = reply.Imported?.Warnings ?? new();
         // A clean import needs no dialog: the new rows are the answer.
-        if (failed.Count == 0 && string.IsNullOrEmpty(reply.Error)) return;
+        if (failed.Count == 0 && warnings.Count == 0 && string.IsNullOrEmpty(reply.Error)) return;
         var lines = failed.Select(f => L.F("Entry %d: %@", f.Entry, f.Reason)).ToList();
-        if (failed.Count == 0 && reply.Error != null) lines = new List<string> { reply.Error };
-        var title = imported > 0 ? L.F("Imported %d, not imported %d", imported, failed.Count) : L.T("Nothing was imported");
+        lines.AddRange(warnings.Select(w => $"{w.Name}: {w.Reason}"));
+        if (failed.Count == 0 && warnings.Count == 0 && reply.Error != null) lines = new List<string> { reply.Error };
+        var title = failed.Count > 0
+            ? (imported > 0 ? L.F("Imported %d, not imported %d", imported, failed.Count) : L.T("Nothing was imported"))
+            : (!string.IsNullOrEmpty(reply.Error) ? L.T("Nothing was imported") : L.F("Imported %d", imported));
         await Ui.Say(title, string.Join("\n\n", lines));
     }
 
@@ -534,10 +538,15 @@ public sealed class ServersPage : IPage
         if (!await Dialogs.Show(dialog)) return;
         var reply = await A.Subscription(new Request { Op = "subAdd", Name = name.Text, Text = address.Text });
         var failed = reply.Imported?.Failed ?? new();
-        if (string.IsNullOrEmpty(reply.Error) && failed.Count == 0) return;
+        var warnings = reply.Imported?.Warnings ?? new();
+        if (string.IsNullOrEmpty(reply.Error) && failed.Count == 0 && warnings.Count == 0) return;
         var lines = failed.Take(8).Select(f => L.F("Entry %d: %@", f.Entry, f.Reason)).ToList();
+        lines.AddRange(warnings.Take(8).Select(w => $"{w.Name}: {w.Reason}"));
         if (!string.IsNullOrEmpty(reply.Error)) lines.Insert(0, reply.Error!);
-        var title = string.IsNullOrEmpty(reply.Error) ? L.F("Imported %d, not imported %d", reply.Imported?.Imported?.Count ?? 0, failed.Count) : L.T("The subscription was not added");
+        int imported = reply.Imported?.Imported?.Count ?? 0;
+        var title = !string.IsNullOrEmpty(reply.Error)
+            ? L.T("The subscription was not added")
+            : (failed.Count > 0 ? L.F("Imported %d, not imported %d", imported, failed.Count) : L.F("Imported %d", imported));
         await Ui.Say(title, string.Join("\n\n", lines));
     }
 

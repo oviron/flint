@@ -548,3 +548,33 @@ func vmessLink(text string) (Server, error) {
 	}
 	return Server{Name: linkName(name, p), Proxy: p}, nil
 }
+
+// CipherWarning returns a non-blocking warning when a proxy uses AES-128,
+// VMess "auto", or a legacy stream cipher, and "" otherwise.
+func CipherWarning(proxy map[string]any) string {
+	kind, _ := proxy["type"].(string)
+	cipher, _ := proxy["cipher"].(string)
+	c := strings.ToLower(strings.TrimSpace(cipher))
+	if c == "" && kind != "vmess" {
+		return ""
+	}
+	switch kind {
+	case "ss":
+		switch c {
+		case "aes-256-gcm", "2022-blake3-aes-256-gcm",
+			"chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
+			"2022-blake3-chacha20-poly1305":
+			return ""
+		}
+		return fmt.Sprintf("weak cipher %q; prefer aes-256-gcm, 2022-blake3-aes-256-gcm, chacha20-poly1305, or VLESS + TLS/REALITY", cipher)
+	case "vmess":
+		if c == "" {
+			cipher = "auto"
+			c = "auto"
+		}
+		if c == "auto" || strings.HasPrefix(c, "aes-128-") || c == "none" {
+			return fmt.Sprintf("weak VMess cipher %q; prefer aes-256-gcm, chacha20-poly1305, or VLESS + TLS/REALITY", cipher)
+		}
+	}
+	return ""
+}

@@ -2,9 +2,14 @@ module github.com/oviron/flint
 
 go 1.26.0
 
-// Keep runtime GODEBUG defaults at the go1.20 level upstream mihomo declares,
-// as libmihomo-android does, so the core behaves the same on both.
-godebug default=go1.20
+// Enable modern hybrid PQ TLS and drop TLS SHA-1 / weak RSA defaults.
+godebug (
+	tlsmlkem=1
+	tlssecpmlkem=1
+	tlssha1=0
+	rsa1024min=1
+	x509sha256skid=1
+)
 
 require (
 	github.com/godbus/dbus/v5 v5.2.2

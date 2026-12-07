@@ -199,6 +199,9 @@ func cmdImport(st *store.Store, args []string) error {
 		// The line itself is not echoed: it holds credentials.
 		fmt.Fprintf(os.Stderr, "entry %d: not imported: %s\n", failure.Entry, failure.Reason)
 	}
+	for _, w := range result.Warnings {
+		fmt.Fprintf(os.Stderr, "warning: %s: %s\n", w.Name, w.Reason)
+	}
 	if err != nil {
 		return err
 	}
@@ -255,6 +258,9 @@ func cmdSub(st *store.Store, args []string) error {
 		fmt.Printf("servers read: %d, entries not read: %d\n", len(result.Imported), len(result.Failed))
 		for _, f := range result.Failed {
 			fmt.Printf("  entry %d: %s\n", f.Entry, f.Reason)
+		}
+		for _, w := range result.Warnings {
+			fmt.Fprintf(os.Stderr, "  warning: %s: %s\n", w.Name, w.Reason)
 		}
 		return err
 	}

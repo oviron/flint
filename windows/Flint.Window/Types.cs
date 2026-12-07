@@ -176,10 +176,17 @@ public sealed class Failure
     public string Reason { get; set; } = "";
 }
 
+public sealed class ImportWarning
+{
+    public string Name { get; set; } = "";
+    public string Reason { get; set; } = "";
+}
+
 public sealed class ImportResult
 {
     public List<Server> Imported { get; set; } = new();
     public List<Failure> Failed { get; set; } = new();
+    public List<ImportWarning> Warnings { get; set; } = new();
 }
 
 /// A policy opened by the engine for reading or editing.

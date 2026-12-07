@@ -160,6 +160,36 @@ proxy-groups: []
 	}
 }
 
+func TestCipherWarning(t *testing.T) {
+	weak := []map[string]any{
+		{"type": "ss", "cipher": "aes-128-gcm"},
+		{"type": "ss", "cipher": "aes-128-cfb"},
+		{"type": "ss", "cipher": "2022-blake3-aes-128-gcm"},
+		{"type": "ss", "cipher": "rc4-md5"},
+		{"type": "vmess", "cipher": "auto"},
+		{"type": "vmess", "cipher": "aes-128-gcm"},
+		{"type": "vmess", "cipher": ""},
+	}
+	for _, p := range weak {
+		if w := CipherWarning(p); w == "" {
+			t.Errorf("expected warning for %v", p)
+		}
+	}
+	strong := []map[string]any{
+		{"type": "ss", "cipher": "aes-256-gcm"},
+		{"type": "ss", "cipher": "2022-blake3-aes-256-gcm"},
+		{"type": "ss", "cipher": "chacha20-ietf-poly1305"},
+		{"type": "vmess", "cipher": "aes-256-gcm"},
+		{"type": "vmess", "cipher": "chacha20-poly1305"},
+		{"type": "vless"},
+	}
+	for _, p := range strong {
+		if w := CipherWarning(p); w != "" {
+			t.Errorf("unexpected warning for %v: %s", p, w)
+		}
+	}
+}
+
 // A refusal reads in the language of the app, field by field.
 func TestRefusalInRussian(t *testing.T) {
 	say.SetLanguage("ru")
