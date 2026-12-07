@@ -13,6 +13,7 @@ package update
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -38,6 +39,10 @@ const Repo = "oviron/flint"
 // PublicKey is the project's Ed25519 key, base64, that signs the sums of
 // every release. The private half stays in the maintainer's keychain.
 const PublicKey = "HnFXzGzU8cO/aOglkDdKzBJ42mI7a3aZ7RjgdRx5P84="
+
+// MLDSA65PublicKey is the project's ML-DSA-65 public key, base64, paired with
+// PublicKey for hybrid post-quantum release verification.
+const MLDSA65PublicKey = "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"
 
 // Every is how often an automatic check runs.
 const Every = 24 * time.Hour
@@ -93,8 +98,9 @@ type Updater struct {
 	Changed func()
 
 	// api is the GitHub API, a test server in tests.
-	api string
-	key ed25519.PublicKey
+	api   string
+	key   ed25519.PublicKey
+	mldsa *mldsa.PublicKey
 
 	mu    sync.Mutex
 	state State
@@ -121,6 +127,13 @@ func (u *Updater) Start() {
 	if u.key == nil {
 		if k, err := base64.StdEncoding.DecodeString(PublicKey); err == nil && len(k) == ed25519.PublicKeySize {
 			u.key = k
+		}
+	}
+	if u.mldsa == nil {
+		if k, err := base64.StdEncoding.DecodeString(MLDSA65PublicKey); err == nil {
+			if pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), k); err == nil {
+				u.mldsa = pk
+			}
 		}
 	}
 	if b, err := os.ReadFile(u.path()); err == nil {
@@ -267,6 +280,15 @@ func (u *Updater) sums(ctx context.Context, r release) ([]byte, error) {
 	}
 	if !signed(u.key, sumsText, sigText) {
 		return nil, errUnsigned
+	}
+	if pqSig := r.find("SHA256SUMS.mldsa65.sig"); pqSig != nil {
+		pqSigText, err := u.get(ctx, pqSig.URL, 16<<10)
+		if err != nil {
+			return nil, err
+		}
+		if !mldsaSigned(u.mldsa, sumsText, pqSigText) {
+			return nil, errUnsigned
+		}
 	}
 	return sumsText, nil
 }
@@ -463,6 +485,15 @@ func (u *Updater) fetch(ctx context.Context, r release, name string) (string, er
 func signed(key ed25519.PublicKey, sums, sig []byte) bool {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
 	return len(key) == ed25519.PublicKeySize && err == nil && ed25519.Verify(key, sums, raw)
+}
+
+// mldsaSigned reports whether sig, base64, is key's ML-DSA-65 signature of sums.
+func mldsaSigned(key *mldsa.PublicKey, sums, sig []byte) bool {
+	if key == nil {
+		return false
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sig)))
+	return err == nil && mldsa.Verify(key, sums, raw, nil) == nil
 }
 
 // hashOf is the SHA-256, in hex, the sums give the named file.

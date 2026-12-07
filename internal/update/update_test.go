@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -243,5 +244,36 @@ func TestPublicKeyReads(t *testing.T) {
 	k, err := base64.StdEncoding.DecodeString(PublicKey)
 	if err != nil || len(k) != ed25519.PublicKeySize {
 		t.Fatalf("PublicKey is not an Ed25519 key: %v", err)
+	}
+	pqRaw, err := base64.StdEncoding.DecodeString(MLDSA65PublicKey)
+	if err != nil {
+		t.Fatalf("MLDSA65PublicKey base64: %v", err)
+	}
+	if _, err := mldsa.NewPublicKey(mldsa.MLDSA65(), pqRaw); err != nil {
+		t.Fatalf("MLDSA65PublicKey is not an ML-DSA-65 key: %v", err)
+	}
+}
+
+func TestHybridMLDSA65Verification(t *testing.T) {
+	pqPriv, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums := []byte(strings.Repeat("a", 64) + "  Flint-0.4.0.zip\n")
+	pqSig, err := pqPriv.Sign(nil, sums, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pqSigB64 := []byte(base64.StdEncoding.EncodeToString(pqSig) + "\n")
+	if !mldsaSigned(pqPriv.PublicKey(), sums, pqSigB64) {
+		t.Fatal("valid ML-DSA-65 signature rejected")
+	}
+	if mldsaSigned(pqPriv.PublicKey(), append(sums, 'x'), pqSigB64) {
+		t.Fatal("tampered sums accepted")
+	}
+	badSig := append([]byte(nil), pqSigB64...)
+	badSig[0] ^= 1
+	if mldsaSigned(pqPriv.PublicKey(), sums, badSig) {
+		t.Fatal("tampered ML-DSA-65 signature accepted")
 	}
 }

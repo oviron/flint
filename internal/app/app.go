@@ -254,7 +254,7 @@ func On(st *store.Store) (helper.Status, error) {
 	if err != nil {
 		return helper.Status{}, err
 	}
-	return apply(st, state)
+	return apply(st, state, false)
 }
 
 // hold holds the store while the tunnel is turned on. Turning on reads the
@@ -269,16 +269,16 @@ func hold(st *store.Store) (release func()) {
 }
 
 // apply runs what state chooses.
-func apply(st *store.Store, state store.State) (helper.Status, error) {
+func apply(st *store.Store, state store.State, onlyIfRunning bool) (helper.Status, error) {
 	pol, err := st.Policy(state.Policy)
 	if err != nil {
 		return helper.Status{}, err
 	}
-	return run(state, pol)
+	return run(state, pol, onlyIfRunning)
 }
 
 // run runs what state chooses, by the rules of pol.
-func run(state store.State, pol policy.Policy) (helper.Status, error) {
+func run(state store.State, pol policy.Policy, onlyIfRunning bool) (helper.Status, error) {
 	if state.Selected == "" {
 		return helper.Status{}, say.New("no server is selected")
 	}
@@ -287,17 +287,18 @@ func run(state store.State, pol policy.Policy) (helper.Status, error) {
 		return helper.Status{}, err
 	}
 	return callHelper(helper.Request{
-		Op:       helper.OpApply,
-		Revision: time.Now().UnixNano(),
-		Server:   entry.Server,
-		Policy:   pol.Name,
-		Rules:    pol.Rules,
-		Protect:  !state.Unprotected,
-		Mode:     mode(state),
-		Port:     state.LocalPort(),
-		LAN:      state.LAN,
-		Auth:     state.Auth,
-		DNS:      state.DNS,
+		Op:            helper.OpApply,
+		Revision:      time.Now().UnixNano(),
+		Server:        entry.Server,
+		Policy:        pol.Name,
+		Rules:         pol.Rules,
+		Protect:       !state.Unprotected,
+		OnlyIfRunning: onlyIfRunning,
+		Mode:          mode(state),
+		Port:          state.LocalPort(),
+		LAN:           state.LAN,
+		Auth:          state.Auth,
+		DNS:           state.DNS,
 	}, 90*time.Second)
 }
 
@@ -321,6 +322,9 @@ func change(st *store.Store, edit func(*store.State) error) error {
 		return err
 	}
 	defer release()
+	if !helper.HasLocalSupervisor() && helper.LocalRunning(st.CoreDir()) {
+		return say.New("the running app holds the connection; change the setting in the app")
+	}
 	if !running() {
 		return st.Update(edit)
 	}
@@ -338,7 +342,7 @@ func change(st *store.Store, edit func(*store.State) error) error {
 		return err
 	}
 	defer drop()
-	if _, err := apply(st, state); err != nil {
+	if _, err := apply(st, state, true); err != nil {
 		return err
 	}
 	if err := st.Update(edit); err != nil {

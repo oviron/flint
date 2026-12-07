@@ -79,6 +79,8 @@ sign-release:
 	gh release download $(TAG) -R oviron/flint -p SHA256SUMS -D dist/sign --clobber
 	gh attestation verify dist/sign/SHA256SUMS -R oviron/flint \
 		--signer-workflow oviron/flint/.github/workflows/release.yml --source-ref refs/tags/$(TAG)
+	rm -f dist/sign/SHA256SUMS.sig dist/sign/SHA256SUMS.mldsa65.sig
 	@FLINT_SIGNING_KEY="$$(security find-generic-password -a flint -s 'Flint release signing key' -w 2>/dev/null || security find-generic-password -a flclash-desktop -s 'FlClash release signing key' -w)" \
+		FLINT_MLDSA65_KEY="$$(security find-generic-password -a flint -s 'Flint release ML-DSA-65 signing key' -w)" \
 		go run ./cmd/sign-release dist/sign/SHA256SUMS
-	gh release upload $(TAG) -R oviron/flint --clobber dist/sign/SHA256SUMS.sig
+	gh release upload $(TAG) -R oviron/flint --clobber dist/sign/SHA256SUMS.sig dist/sign/SHA256SUMS.mldsa65.sig

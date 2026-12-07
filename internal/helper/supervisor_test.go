@@ -792,3 +792,15 @@ func TestAGuardRemovedBySomethingElseIsPutBack(t *testing.T) {
 		t.Fatalf("got %v", g.view().log)
 	}
 }
+
+func TestOnlyIfRunningDoesNotStartStoppedCore(t *testing.T) {
+	s := supervisor(t, true)
+	req := request("first", 10)
+	req.OnlyIfRunning = true
+	if err := s.do(req); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); st.Running {
+		t.Fatalf("OnlyIfRunning started a stopped core: %+v", st)
+	}
+}
