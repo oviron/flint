@@ -320,3 +320,22 @@ func TestRefusedPolicyIsNotKept(t *testing.T) {
 		t.Fatalf("kept %q", text)
 	}
 }
+
+func TestImportWeakCipherWarningNonBlocking(t *testing.T) {
+	st := open(t)
+	ssWeak := "ss://" + "YWVzLTEyOC1nY206cGFzcw" + "@s.example:8388#weak-ss\n"
+	ssStrong := "ss://" + "YWVzLTI1Ni1nY206cGFzcw" + "@s2.example:8388#strong-ss\n"
+	res, err := Import(st, "default", ssWeak+ssStrong)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Imported) != 2 || len(res.Failed) != 0 {
+		t.Fatalf("expected 2 imported and 0 failed, got %+v", res)
+	}
+	if len(res.Warnings) != 1 || res.Warnings[0].Name != "weak-ss" {
+		t.Fatalf("expected 1 warning for weak-ss, got %+v", res.Warnings)
+	}
+	if res.Imported[0].Warning == "" || res.Imported[1].Warning != "" {
+		t.Fatalf("unexpected per-server warnings: %+v", res.Imported)
+	}
+}

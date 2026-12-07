@@ -482,21 +482,14 @@ public sealed class ServersPage : IPage
             return;
         }
         var reply = await A.Do(new Request { Op = "import", Text = text }, quiet: true);
-        int imported = reply.Imported?.Imported?.Count ?? 0;
-        var failed = reply.Imported?.Failed ?? new();
-        // A clean import needs no dialog: the new rows are the answer.
-        if (failed.Count == 0 && string.IsNullOrEmpty(reply.Error)) return;
-        var lines = failed.Select(f => L.F("Entry %d: %@", f.Entry, f.Reason)).ToList();
-        if (failed.Count == 0 && reply.Error != null) lines = new List<string> { reply.Error };
-        var title = imported > 0 ? L.F("Imported %d, not imported %d", imported, failed.Count) : L.T("Nothing was imported");
-        await Ui.Say(title, string.Join("\n\n", lines));
+        await ReportImport(reply, L.T("Nothing was imported"), maxEntries: 0);
     }
 
     async void UpdateSubscription(string name)
     {
         if (A.S.Updating.Contains(name)) return;
         var reply = await A.Subscription(new Request { Op = "subUpdate", Name = name });
-        if (!string.IsNullOrEmpty(reply.Error)) await Ui.Say(L.F("The subscription “%@” was not updated", name), reply.Error!);
+        await ReportImport(reply, L.F("The subscription “%@” was not updated", name));
     }
 
     // The fields take the width of the dialog, as its text does.
@@ -533,11 +526,23 @@ public sealed class ServersPage : IPage
         };
         if (!await Dialogs.Show(dialog)) return;
         var reply = await A.Subscription(new Request { Op = "subAdd", Name = name.Text, Text = address.Text });
+        await ReportImport(reply, L.T("The subscription was not added"));
+    }
+
+    async Task ReportImport(Reply reply, string notDone, int maxEntries = 8)
+    {
+        int imported = reply.Imported?.Imported?.Count ?? 0;
         var failed = reply.Imported?.Failed ?? new();
-        if (string.IsNullOrEmpty(reply.Error) && failed.Count == 0) return;
-        var lines = failed.Take(8).Select(f => L.F("Entry %d: %@", f.Entry, f.Reason)).ToList();
+        var warnings = reply.Imported?.Warnings ?? new();
+        if (string.IsNullOrEmpty(reply.Error) && failed.Count == 0 && warnings.Count == 0) return;
+        var shownFailed = maxEntries > 0 ? failed.Take(maxEntries) : failed;
+        var shownWarnings = maxEntries > 0 ? warnings.Take(maxEntries) : warnings;
+        var lines = shownFailed.Select(f => L.F("Entry %d: %@", f.Entry, f.Reason)).ToList();
+        lines.AddRange(shownWarnings.Select(w => $"{w.Name}: {w.Reason}"));
         if (!string.IsNullOrEmpty(reply.Error)) lines.Insert(0, reply.Error!);
-        var title = string.IsNullOrEmpty(reply.Error) ? L.F("Imported %d, not imported %d", reply.Imported?.Imported?.Count ?? 0, failed.Count) : L.T("The subscription was not added");
+        var title = !string.IsNullOrEmpty(reply.Error)
+            ? notDone
+            : (failed.Count > 0 ? ((imported > 0 || maxEntries > 0) ? L.F("Imported %d, not imported %d", imported, failed.Count) : notDone) : L.F("Imported %d", imported));
         await Ui.Say(title, string.Join("\n\n", lines));
     }
 
@@ -558,7 +563,7 @@ public sealed class ServersPage : IPage
         if (!await Dialogs.Show(dialog)) return;
         int.TryParse(every.Text.Trim(), out var hours);
         var reply = await A.Subscription(new Request { Op = "subEdit", Name = name, Text = address.Text, Agent = agent.Text, Every = hours.ToString(), Skip = skip.Text });
-        if (!string.IsNullOrEmpty(reply.Error)) await Ui.Say(L.F("The subscription “%@” was not updated", name), reply.Error!);
+        await ReportImport(reply, L.F("The subscription “%@” was not updated", name));
     }
 
     async void RemoveSubscription(string name)

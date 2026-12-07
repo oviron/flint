@@ -30,6 +30,8 @@ type Server struct {
 	Protocol string `json:"protocol"`
 	// Country is where the server lets traffic out, once that was asked.
 	Country string `json:"country,omitempty"`
+	// Warning is a non-blocking security notice (for example, a weak cipher).
+	Warning string `json:"warning,omitempty"`
 }
 
 // Policy is a routing policy as a front end shows it.
@@ -82,7 +84,7 @@ func Snapshot(st *store.Store) (View, error) {
 		view.Policies = append(view.Policies, Policy{Name: name, Builtin: isBuiltin, Rules: len(p.Rules)})
 	}
 	for _, e := range state.Servers {
-		view.Servers = append(view.Servers, Server{ID: e.ID, Name: e.Name, Group: e.Group, Protocol: protocol(e.Proxy), Country: e.Country})
+		view.Servers = append(view.Servers, Server{ID: e.ID, Name: e.Name, Group: e.Group, Protocol: protocol(e.Proxy), Country: e.Country, Warning: ingest.CipherWarning(e.Proxy)})
 	}
 	return view, nil
 }
@@ -145,10 +147,17 @@ type Failure struct {
 	Reason string `json:"reason"`
 }
 
+// Warning is a non-blocking notice about an imported server.
+type Warning struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
 // ImportResult says what an import did. A refused entry does not stop the rest.
 type ImportResult struct {
 	Imported []Server  `json:"imported"`
 	Failed   []Failure `json:"failed"`
+	Warnings []Warning `json:"warnings,omitempty"`
 }
 
 // Import adds the servers written in text to a group: links or Throne
@@ -166,7 +175,11 @@ func Import(st *store.Store, group, text string) (ImportResult, error) {
 	err := st.Update(func(state *store.State) error {
 		for _, server := range servers {
 			e := state.Put(group, server)
-			result.Imported = append(result.Imported, Server{ID: e.ID, Name: e.Name, Group: e.Group, Protocol: protocol(e.Proxy)})
+			w := ingest.CipherWarning(e.Proxy)
+			result.Imported = append(result.Imported, Server{ID: e.ID, Name: e.Name, Group: e.Group, Protocol: protocol(e.Proxy), Warning: w})
+			if w != "" {
+				result.Warnings = append(result.Warnings, Warning{Name: e.Name, Reason: w})
+			}
 		}
 		return nil
 	})

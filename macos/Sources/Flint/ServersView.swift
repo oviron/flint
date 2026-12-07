@@ -366,8 +366,8 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     private func updateSubscription(_ name: String) {
-        Model.shared.updateSubscription(name) { [weak self] error in
-            if let error { self?.report(title: String(format: L("The subscription “%@” was not updated"), name), text: error) }
+        Model.shared.updateSubscription(name) { [weak self] result, error in
+            self?.reportImport(result, error: error, notDone: String(format: L("The subscription “%@” was not updated"), name), maxEntries: 8)
         }
     }
 
@@ -448,8 +448,8 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
             guard response == .alertFirstButtonReturn else { return }
             Model.shared.editSubscription(name, address: address.stringValue, agent: agent.stringValue,
                                           every: Int(every.stringValue.trimmingCharacters(in: .whitespaces)) ?? 0,
-                                          skip: skip.stringValue) { error in
-                if let error { self?.report(title: String(format: L("The subscription “%@” was not updated"), name), text: error) }
+                                          skip: skip.stringValue) { [weak self] result, error in
+                self?.reportImport(result, error: error, notDone: String(format: L("The subscription “%@” was not updated"), name), maxEntries: 8)
             }
         }
     }
@@ -499,15 +499,7 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             Model.shared.addSubscription(name: name.stringValue, address: address.stringValue) { result, error in
-                guard let self else { return }
-                let failed = result?.failed ?? []
-                if error == nil, failed.isEmpty { return }
-                var lines = failed.prefix(8).map { String(format: L("Entry %d: %@"), $0.entry, $0.reason) }
-                if let error { lines.insert(error, at: 0) }
-                let title = error == nil
-                    ? String(format: L("Imported %d, not imported %d"), result?.imported.count ?? 0, failed.count)
-                    : L("The subscription was not added")
-                self.report(title: title, text: lines.joined(separator: "\n\n"))
+                self?.reportImport(result, error: error, notDone: L("The subscription was not added"), maxEntries: 8)
             }
         }
     }
@@ -624,18 +616,32 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
             return
         }
         Model.shared.importServers(text) { [weak self] result, error in
-            guard let self else { return }
-            let imported = result?.imported.count ?? 0
-            let failed = result?.failed ?? []
-            // A clean import needs no dialog: the new rows are the answer.
-            if failed.isEmpty, error == nil { return }
-            var lines = failed.map { String(format: L("Entry %d: %@"), $0.entry, $0.reason) }
-            if failed.isEmpty, let error { lines = [error] }
-            let title = imported > 0
-                ? String(format: L("Imported %d, not imported %d"), imported, failed.count)
-                : L("Nothing was imported")
-            self.report(title: title, text: lines.joined(separator: "\n\n"))
+            self?.reportImport(result, error: error, notDone: L("Nothing was imported"), maxEntries: 0)
         }
+    }
+
+    private func reportImport(_ result: ImportResult?, error: String?, notDone: String, maxEntries: Int) {
+        let imported = result?.imported.count ?? 0
+        let failed = result?.failed ?? []
+        let warnings = result?.warnings ?? []
+        // A clean import needs no dialog: the new rows are the answer.
+        if error == nil, failed.isEmpty, warnings.isEmpty { return }
+        let shownFailed = maxEntries > 0 ? Array(failed.prefix(maxEntries)) : failed
+        let shownWarnings = maxEntries > 0 ? Array(warnings.prefix(maxEntries)) : warnings
+        var lines = shownFailed.map { String(format: L("Entry %d: %@"), $0.entry, $0.reason) }
+        lines += shownWarnings.map { "\($0.name): \($0.reason)" }
+        if let error { lines.insert(error, at: 0) }
+        let title: String
+        if error != nil {
+            title = notDone
+        } else if !failed.isEmpty {
+            title = (imported > 0 || maxEntries > 0)
+                ? String(format: L("Imported %d, not imported %d"), imported, failed.count)
+                : notDone
+        } else {
+            title = String(format: L("Imported %d"), imported)
+        }
+        report(title: title, text: lines.joined(separator: "\n\n"))
     }
 
     private func report(title: String, text: String) {

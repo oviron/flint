@@ -290,12 +290,12 @@ final class Model {
         request("subscription", ["op": "subAdd", "name": name, "text": address]) { done($0.imported, $0.error) }
     }
 
-    func updateSubscription(_ name: String, then done: @escaping (String?) -> Void) {
-        request("subscription", ["op": "subUpdate", "name": name]) { done($0.error) }
+    func updateSubscription(_ name: String, then done: @escaping (ImportResult?, String?) -> Void) {
+        request("subscription", ["op": "subUpdate", "name": name]) { done($0.imported, $0.error) }
     }
 
-    func editSubscription(_ name: String, address: String, agent: String, every: Int, skip: String, then done: @escaping (String?) -> Void) {
-        request("subscription", ["op": "subEdit", "name": name, "text": address, "agent": agent, "every": String(every), "skip": skip]) { done($0.error) }
+    func editSubscription(_ name: String, address: String, agent: String, every: Int, skip: String, then done: @escaping (ImportResult?, String?) -> Void) {
+        request("subscription", ["op": "subEdit", "name": name, "text": address, "agent": agent, "every": String(every), "skip": skip]) { done($0.imported, $0.error) }
     }
 
     func updateAllSubscriptions() { send("updateAll") }

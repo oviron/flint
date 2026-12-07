@@ -126,8 +126,13 @@ struct ImportResult: Decodable {
         let entry: Int
         let reason: String
     }
+    struct Warning: Decodable {
+        let name: String
+        let reason: String
+    }
     let imported: [Server]
     let failed: [Failure]
+    let warnings: [Warning]?
 }
 
 struct Reply: Decodable {

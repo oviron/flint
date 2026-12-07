@@ -431,9 +431,15 @@ namespace Flint {
         public string reason;
     }
 
+    public class ImportWarning : Object {
+        public string name;
+        public string reason;
+    }
+
     public class ImportResult : Object {
         public GenericArray<Server> imported = new GenericArray<Server> ();
         public GenericArray<Failure> failed = new GenericArray<Failure> ();
+        public GenericArray<ImportWarning> warnings = new GenericArray<ImportWarning> ();
 
         public ImportResult.from_json (Json.Object o) {
             J.each_obj (o, "imported", (it) => imported.add (new Server.from_json (it)));
@@ -442,6 +448,12 @@ namespace Flint {
                 f.entry = (int) J.num (it, "entry");
                 f.reason = J.str (it, "reason");
                 failed.add (f);
+            });
+            J.each_obj (o, "warnings", (it) => {
+                var w = new ImportWarning ();
+                w.name = J.str (it, "name");
+                w.reason = J.str (it, "reason");
+                warnings.add (w);
             });
         }
     }

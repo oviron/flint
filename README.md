@@ -43,7 +43,7 @@ Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.
 
 ## Features
 
-- **Strict, lossless import:** accepts share links (`VLESS`, `Hysteria2`, `TUIC`, `Trojan`, `Shadowsocks`, `VMess`), base64 subscriptions, Xray JSON, Clash YAML, Throne entries, and QR codes. If an entry contains a field Flint does not understand, it refuses that entry and names the field instead of silently connecting with a dropped setting.
+- **Strict, lossless import:** accepts share links (`VLESS`, `Hysteria2`, `TUIC`, `Trojan`, `Shadowsocks`, `VMess`), base64 subscriptions, Xray JSON, Clash YAML, Throne entries, and QR codes. If an entry contains a field Flint does not understand, it refuses that entry and names the field instead of silently connecting with a dropped setting. Legacy or 128-bit ciphers (`aes-128-*`, VMess `auto`, legacy Shadowsocks stream ciphers) import normally with a non-blocking warning recommending `aes-256-gcm`, `2022-blake3-aes-256-gcm`, `chacha20-poly1305`, or `VLESS + TLS/REALITY`.
 - **Three connection modes:**
   - **Port Only** *(default)* — local HTTP/SOCKS5 mixed port (`127.0.0.1:7890`), leaving OS settings untouched.
   - **System Proxy** — local port plus OS proxy settings pointed at it, restored automatically on disconnect. On Linux this works in GNOME and KDE Plasma.
@@ -266,6 +266,12 @@ flowchart LR
 | **[oviron/libmihomo-android](https://github.com/oviron/libmihomo-android)** | Standalone Android JNI `.aar` library wrapping mihomo | Standalone library |
 | **[oviron/mihomo](https://github.com/oviron/mihomo)** | Layered patchset on `MetaCubeX/mihomo` (`utls` / `compat` / `full`) | Temporary upstream bridge |
 | **[oviron/utls](https://github.com/oviron/utls)** | Firefox 158, Chrome 155, P-256 key-share & zstd CVE fixes | Temporary upstream bridge |
+
+## Contributing & Security
+
+- See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, DCO sign-off (`git commit -s`), and pull request requirements.
+- See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.
+- See [SECURITY.md](SECURITY.md) to report vulnerabilities privately via GitHub Security Advisories.
 
 ## License & Acknowledgements
 

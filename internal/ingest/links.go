@@ -548,3 +548,43 @@ func vmessLink(text string) (Server, error) {
 	}
 	return Server{Name: linkName(name, p), Proxy: p}, nil
 }
+
+// CipherWarning returns a non-blocking warning when a proxy uses AES-128,
+// VMess "auto", or a legacy stream cipher, and "" otherwise.
+func CipherWarning(proxy map[string]any) string {
+	kind, _ := proxy["type"].(string)
+	cipher, _ := proxy["cipher"].(string)
+	c := strings.ToLower(strings.TrimSpace(cipher))
+	if c == "" && kind != "vmess" {
+		return ""
+	}
+	switch kind {
+	case "ss":
+		if isWeakShadowsocksCipher(c) {
+			return fmt.Sprintf("weak cipher %q; prefer aes-256-gcm, 2022-blake3-aes-256-gcm, chacha20-ietf-poly1305, or VLESS + TLS/REALITY", cipher)
+		}
+	case "vmess":
+		if c == "" {
+			cipher = "auto"
+			c = "auto"
+		}
+		if c == "auto" || strings.HasPrefix(c, "aes-128-") || c == "none" || c == "zero" {
+			return fmt.Sprintf("weak VMess cipher %q; prefer chacha20-poly1305 or VLESS + TLS/REALITY", cipher)
+		}
+	}
+	return ""
+}
+
+func isWeakShadowsocksCipher(c string) bool {
+	if strings.Contains(c, "aes-128-") || c == "none" || c == "plain" {
+		return true
+	}
+	if strings.HasSuffix(c, "-cfb") || strings.HasSuffix(c, "-ctr") || strings.HasSuffix(c, "-ofb") || strings.HasPrefix(c, "rc4") {
+		return true
+	}
+	switch c {
+	case "salsa20", "chacha20", "chacha20-ietf", "xchacha20":
+		return true
+	}
+	return false
+}
