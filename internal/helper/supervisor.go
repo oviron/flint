@@ -78,6 +78,9 @@ type Supervisor struct {
 	ResumePath string
 	// OnExit, when set, is called when a core exits and nothing remains active.
 	OnExit func()
+	// DetectShared finds the interfaces the system shares its connection on;
+	// replaced in tests. Init sets it to detectShared when nil.
+	DetectShared func() ([]ShareTarget, error)
 
 	mu      sync.Mutex
 	core    *exec.Cmd
@@ -90,6 +93,8 @@ type Supervisor struct {
 	directDNS []string
 	// last is the request that runs, or ran when the core died.
 	last Request
+	// lastTargets are the shared interfaces the guard was last engaged with.
+	lastTargets []ShareTarget
 	// lang is the language of the last apply, given to a core when it starts.
 	lang string
 	// orders counts what the user asked for; a recovery started before the
@@ -141,6 +146,9 @@ func (s *Supervisor) Init() {
 	}
 	if s.HomeDir == "" {
 		s.HomeDir = StateDir()
+	}
+	if s.DetectShared == nil {
+		s.DetectShared = detectShared
 	}
 	s.afterTunnel()
 	// What is found at start was left by a helper that died while something
@@ -216,6 +224,9 @@ func (s *Supervisor) Answer(req Request) Response {
 	if resp.Status.guardErr != nil {
 		resp.Status.GuardProblem = say.In(req.Lang, resp.Status.guardErr)
 	}
+	if resp.Status.shareErr != nil {
+		resp.Status.ShareProblem = say.In(req.Lang, resp.Status.shareErr)
+	}
 	return resp
 }
 
@@ -245,6 +256,9 @@ func (s *Supervisor) Status() Status {
 	st.Version, st.Build = Version, build.Version
 	if st.guardErr != nil {
 		st.GuardProblem = st.guardErr.Error()
+	}
+	if st.shareErr != nil {
+		st.ShareProblem = st.shareErr.Error()
 	}
 	return st
 }
@@ -342,6 +356,7 @@ func (s *Supervisor) run(req Request) error {
 		LAN:       req.LAN,
 		Auth:      req.Auth,
 		RemoteDNS: req.DNS,
+		Share:     tunnel && req.Share,
 	})
 	if err != nil {
 		return err
@@ -402,7 +417,7 @@ func (s *Supervisor) run(req Request) error {
 	if fresh {
 		since = time.Now()
 	}
-	s.status = Status{Running: true, Mode: req.Mode, Port: req.Port, LAN: req.LAN, Server: req.Server.Name, Policy: req.Policy, Revision: req.Revision, Since: since}
+	s.status = Status{Running: true, Mode: req.Mode, Port: req.Port, LAN: req.LAN, Server: req.Server.Name, Policy: req.Policy, Revision: req.Revision, Since: since, Share: tunnel && req.Share}
 	s.last = req
 	if tunnel {
 		// The guard goes on before anyone is told the tunnel is up.
@@ -427,7 +442,7 @@ func (s *Supervisor) clearProxy() {
 func (s *Supervisor) giveUp() {
 	s.halt()
 	if was := s.status; was.Blocked {
-		s.status = Status{Blocked: true, Mode: was.Mode, Port: was.Port, Guard: was.Guard, Server: was.Server, Policy: was.Policy}
+		s.status = Status{Blocked: true, Mode: was.Mode, Port: was.Port, Guard: was.Guard, Server: was.Server, Policy: was.Policy, Share: was.Share, ShareTargets: was.ShareTargets}
 		return
 	}
 	s.clearProxy()
@@ -443,37 +458,90 @@ func (s *Supervisor) engage(req Request) {
 		return
 	}
 	tun := s.TunName()
-	if err := s.Guard.Engage(tun, s.CoreGID, req.Protect); err != nil {
+	var targets []ShareTarget
+	if req.Share && s.DetectShared != nil {
+		found, err := s.DetectShared()
+		if err != nil {
+			// Keep the previously guarded interfaces if detection fails so an
+			// active hotspot is not left unguarded across a settings change.
+			log.Printf("share: %v", err)
+			targets = s.lastTargets
+		} else {
+			targets = sortTargets(found)
+		}
+	}
+	opts := GuardOptions{TUN: tun, CoreGID: s.CoreGID, Full: req.Protect, Share: req.Share, Targets: targets}
+	failed := s.engageGuard(req, opts)
+	s.lastTargets = targets
+	s.status.ShareTargets, s.status.shareErr = nil, nil
+	if req.Share {
+		s.status.ShareTargets = shareLabels(targets)
+		s.status.shareErr = s.shareProblem()
+		if failed != nil {
+			s.status.shareErr = failed
+		}
+	}
+}
+
+// engageGuard is engage once the options are known; it returns the error of
+// the guard that did not go on. Caller holds mu.
+func (s *Supervisor) engageGuard(req Request, opts GuardOptions) error {
+	if err := s.Guard.Engage(opts); err != nil {
 		log.Printf("guard: %v", err)
 		s.status.guardErr = err
-		return
+		return err
 	}
 	s.status.Guard = GuardIPv6
 	if !req.Protect {
-		return
+		return nil
 	}
 	s.status.Guard = GuardFull
 	if s.guardProven {
-		return
+		return nil
 	}
 	// The full guard refuses everything but the core. If it refused the core
 	// as well, the tunnel would be up and dead; ask the core to reach the
 	// server and see.
 	if _, err := s.measure(req.Server, req.Lang); err == nil {
 		s.guardProven = true
-		return
+		return nil
 	}
-	_ = s.Guard.Engage(tun, s.CoreGID, false)
+	loose := opts
+	loose.Full = false
+	if err := s.Guard.Engage(loose); err != nil {
+		// The rules could not be loosened, so whether they are the cause is
+		// not known: what was loaded, the full rules, stays, and says so.
+		log.Printf("guard: the full rules could not be loosened to test them: %v", err)
+		s.status.guardErr = err
+		return err
+	}
 	if _, err := s.measure(req.Server, req.Lang); err != nil {
 		// The server does not answer either way: the guard is not the cause.
-		if err := s.Guard.Engage(tun, s.CoreGID, true); err != nil {
+		if err := s.Guard.Engage(opts); err != nil {
 			s.status.Guard, s.status.guardErr = GuardIPv6, err
+			return err
 		}
-		return
+		return nil
 	}
 	log.Printf("guard: the full rules cut the core off from the server; left IPv6 only")
 	s.status.Guard = GuardIPv6
 	s.status.guardErr = say.New("the firewall rules cut the core off from the server, so traffic past the tunnel is not blocked")
+	return nil
+}
+
+// shareProblem asks the guard why the shared devices are kept blocked.
+// Caller holds mu.
+func (s *Supervisor) shareProblem() error {
+	if reporter, ok := s.Guard.(ShareReporter); ok {
+		return reporter.ShareProblem()
+	}
+	return nil
+}
+
+// blockedOptions are the options of a full guard without the device: the
+// host and the shared devices stay closed. Caller holds mu.
+func (s *Supervisor) blockedOptions() GuardOptions {
+	return GuardOptions{TUN: "", CoreGID: s.CoreGID, Full: true, Share: s.last.Share, Targets: s.lastTargets}
 }
 
 // release takes the guard off. Caller holds mu.
@@ -566,12 +634,12 @@ func (s *Supervisor) coreExited(cmd *exec.Cmd) {
 		onExit = s.OnExit
 		return
 	}
-	blocked := Status{Blocked: true, Mode: was.Mode, Port: was.Port, Server: s.last.Server.Name, Policy: s.last.Policy}
+	blocked := Status{Blocked: true, Mode: was.Mode, Port: was.Port, Server: s.last.Server.Name, Policy: s.last.Policy, Share: was.Share, ShareTargets: was.ShareTargets}
 	if guarded {
 		// The device is gone and its name may go to someone else: keep the
 		// rules without it. Nothing leaves until the core is back or the
 		// person says so.
-		if err := s.Guard.Engage("", s.CoreGID, true); err != nil {
+		if err := s.Guard.Engage(s.blockedOptions()); err != nil {
 			log.Printf("guard: %v", err)
 		}
 		blocked.Guard = GuardFull
@@ -760,6 +828,14 @@ func (s *Supervisor) Stop() {
 func (s *Supervisor) stopLocked() {
 	s.orders++
 	s.dropResume()
+	if s.Guard != nil && s.last.Share && s.status.Mode == ModeTUN {
+		// Disarm sharing while the tunnel device is still present (e.g. ICS
+		// on Windows), keeping the shared clients blocked and the host guard
+		// armed until the core exits and Release removes everything.
+		if err := s.Guard.Engage(GuardOptions{TUN: "", CoreGID: s.CoreGID, Full: s.status.Guard == GuardFull, Share: true, Targets: s.lastTargets}); err != nil {
+			log.Printf("guard: %v", err)
+		}
+	}
 	s.halt()
 	s.release()
 	s.clearProxy()
@@ -804,7 +880,7 @@ func (s *Supervisor) leaveLocked() {
 	s.halt()
 	if full {
 		// Rules that could not be renewed are the old ones, still full: they stay.
-		if err := s.Guard.Engage("", s.CoreGID, true); err != nil {
+		if err := s.Guard.Engage(s.blockedOptions()); err != nil {
 			log.Printf("guard: %v", err)
 		}
 	} else {
@@ -816,27 +892,126 @@ func (s *Supervisor) leaveLocked() {
 	s.status = Status{}
 }
 
+// ReassertInterval is how often the helper checks that the firewall rules and
+// the shared interfaces of the system still match what runs.
+const ReassertInterval = 3 * time.Second
+
+// StartReassert runs Reassert every ReassertInterval in the background until
+// the returned stop function is called. stop waits for the loop to finish so
+// no tick races against Stop.
+func (s *Supervisor) StartReassert() (stop func()) {
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(ReassertInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				select {
+				case <-done:
+					return
+				default:
+				}
+				s.Reassert()
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			wg.Wait()
+		})
+	}
+}
+
 // Reassert puts the guard back when something else on the host removed its
 // rules, as a reload of a firewall that starts from an empty ruleset does.
-// Only a guard that can tell its rules are there takes part.
+// Only a guard that can tell its rules are there takes part. While the
+// tunnel is shared, it also looks for the shared interfaces, and engages
+// the guard again when they changed: the system's sharing is turned on and
+// off apart from Flint.
 func (s *Supervisor) Reassert() {
 	s.mu.Lock()
+	if s.Guard == nil || s.stopping {
+		s.mu.Unlock()
+		return
+	}
+	present, hasPresent := s.Guard.(interface{ Present() bool })
+	watch := s.last.Share && s.status.Mode == ModeTUN && (s.status.Running || s.status.Blocked)
+	if !watch {
+		defer s.mu.Unlock()
+		if !hasPresent || s.status.Guard == "" || present.Present() {
+			return
+		}
+		tun := ""
+		if s.status.Running {
+			tun = s.TunName()
+		}
+		if err := s.Guard.Engage(GuardOptions{TUN: tun, CoreGID: s.CoreGID, Full: s.status.Guard == GuardFull}); err != nil {
+			log.Printf("guard: the rules were removed and could not be put back: %v", err)
+			s.status.guardErr = err
+			return
+		}
+		s.status.guardErr = nil
+		log.Printf("guard: the rules were removed by something else and are put back")
+		return
+	}
+	// Looking may take a moment; requests are not held up by it.
+	orders, detect := s.orders, s.DetectShared
+	s.mu.Unlock()
+	var targets []ShareTarget
+	var detectErr error
+	if detect != nil {
+		var found []ShareTarget
+		found, detectErr = detect()
+		targets = sortTargets(found)
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
-	present, ok := s.Guard.(interface{ Present() bool })
-	if !ok || s.status.Guard == "" || present.Present() {
+	// An order given meanwhile decides instead.
+	if s.orders != orders || s.stopping || !s.last.Share || s.status.Mode != ModeTUN {
+		return
+	}
+	if detectErr != nil {
+		// A search that failed says nothing: the shared devices keep what
+		// they had, and rules that went missing come back with it.
+		log.Printf("share: the shared interfaces could not be read: %v", detectErr)
+		targets = s.lastTargets
+	}
+	missing := s.status.Guard == "" || (hasPresent && !present.Present())
+	if !missing && sameTargets(targets, s.lastTargets) {
 		return
 	}
 	tun := ""
 	if s.status.Running {
 		tun = s.TunName()
 	}
-	if err := s.Guard.Engage(tun, s.CoreGID, s.status.Guard == GuardFull); err != nil {
-		log.Printf("guard: the rules were removed and could not be put back: %v", err)
-		s.status.guardErr = err
+	full := s.status.Guard == GuardFull || (s.status.Guard == "" && s.last.Protect)
+	if err := s.Guard.Engage(GuardOptions{TUN: tun, CoreGID: s.CoreGID, Full: full, Share: true, Targets: targets}); err != nil {
+		log.Printf("guard: the rules for the shared interfaces could not be loaded: %v", err)
+		s.status.guardErr, s.status.shareErr = err, err
 		return
 	}
-	s.status.guardErr = nil
-	log.Printf("guard: the rules were removed by something else and are put back")
+	log.Printf("share: the guard is engaged for %d shared interfaces", len(targets))
+	s.lastTargets = targets
+	s.status.ShareTargets = shareLabels(targets)
+	if s.status.Guard == "" {
+		s.status.Guard = GuardIPv6
+		if full {
+			s.status.Guard = GuardFull
+		}
+	}
+	// A full guard asked for and not held stays a problem.
+	if s.status.Guard == GuardFull || !s.last.Protect {
+		s.status.guardErr = nil
+	}
+	s.status.shareErr = s.shareProblem()
 }
 
 // halt ends the core process and nothing else. Caller holds mu.

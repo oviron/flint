@@ -56,6 +56,7 @@ final class Model {
 
     /// The helper is there and takes this app's requests.
     private(set) var helperReady = false
+    private(set) var shareNote = ""
 
     /// Where updating stands: a newer release, a check or an install on its way.
     private(set) var update = UpdateState()
@@ -102,6 +103,7 @@ final class Model {
         var exit: Exit? = nil
         let updating: [String]
         let helperReady: Bool
+        let shareNote: String
     }
 
     /// Takes an event on the main thread: the state first, then the reply
@@ -138,6 +140,7 @@ final class Model {
         // something else did.
         let changed = view != s.view || status != s.status || busy != s.busy || self.problem != problem
             || self.delays != delays || exit != s.exit || self.updating != updating || helperReady != s.helperReady
+            || shareNote != s.shareNote
         let counted = stats != s.stats || !self.history.elementsEqual(history, by: { $0 == $1 })
         view = s.view
         status = s.status
@@ -149,6 +152,7 @@ final class Model {
         exit = s.exit
         self.updating = updating
         helperReady = s.helperReady
+        shareNote = s.shareNote
         if changed { NotificationCenter.default.post(name: .modelChanged, object: self) }
         if counted { NotificationCenter.default.post(name: .statsChanged, object: self) }
     }
@@ -227,6 +231,11 @@ final class Model {
     func setLAN(_ on: Bool) {
         guard on != view.lan else { return }
         request("change", ["op": "lan", "text": on ? "on" : "off"])
+    }
+
+    func setShare(_ on: Bool) {
+        guard on != view.share else { return }
+        request("change", ["op": "share", "text": on ? "on" : "off"])
     }
 
     func setAuth(_ auth: String) {

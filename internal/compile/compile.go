@@ -38,7 +38,14 @@ type Input struct {
 	// RemoteDNS, when not empty, resolves names for what goes through the
 	// tunnel instead of the default resolver.
 	RemoteDNS string
+	// Share makes the tunnel carry other devices: a smaller device MTU. TUN only.
+	Share bool
 }
+
+// shareMTU is the MTU of a device that carries shared devices too: their
+// packets come over Wi-Fi or a cable, often through a mobile uplink, and the
+// default MTU of the core is far larger than those links.
+const shareMTU = 1380
 
 // The tunnel on Linux: the device, the routing table its routes go to and the
 // first priority of its routing rules. The core uses the priorities from
@@ -164,7 +171,7 @@ func Config(in Input) ([]byte, error) {
 		remote = in.RemoteDNS
 	}
 	if in.TUN {
-		tun(cfg, in.OS, in.DirectDNS, remote)
+		tun(cfg, in.OS, in.DirectDNS, remote, in.Share)
 	} else {
 		// With no TUN there is nothing to hijack; names resolve through the system.
 		cfg["dns"] = map[string]any{"enable": false}
@@ -172,7 +179,7 @@ func Config(in Input) ([]byte, error) {
 	return yaml.Marshal(cfg)
 }
 
-func tun(cfg map[string]any, os string, directDNS []string, remote string) {
+func tun(cfg map[string]any, os string, directDNS []string, remote string, share bool) {
 	// Once the tunnel is up the system resolver is the core itself, so the
 	// core cannot ask "the system" for the address of a direct destination or
 	// of its own server. It asks the network's resolvers, with a public one
@@ -200,6 +207,9 @@ func tun(cfg map[string]any, os string, directDNS []string, remote string) {
 		device["device"] = LinuxDevice
 		device["iproute2-table-index"] = LinuxRouteTable
 		device["iproute2-rule-index"] = LinuxRuleIndex
+	}
+	if share {
+		device["mtu"] = shareMTU
 	}
 	cfg["tun"] = device
 	// IPv6 stays off in the core until it is also blocked outside the tunnel.

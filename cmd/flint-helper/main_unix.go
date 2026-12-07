@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"syscall"
-	"time"
 
 	"github.com/oviron/flint/internal/helper"
 )
@@ -78,9 +77,14 @@ func main() {
 	// Closed once a stop is under way: the listener closing then is the end
 	// asked for, not a failure.
 	stopping := make(chan struct{})
+	// A reload of nftables may drop every table, this one too; and the
+	// system's sharing is turned on and off apart from Flint, so a shared
+	// tunnel follows it.
+	stopReassert := sup.StartReassert()
 	go func() {
 		<-stop
 		close(stopping)
+		stopReassert()
 		listener.Close()
 		_ = os.Remove(path)
 		// On Linux systemd stops the helper to restart it, as an upgrade does:
@@ -89,14 +93,6 @@ func main() {
 		sup.Shutdown(runtime.GOOS == "linux")
 		os.Exit(0)
 	}()
-	if runtime.GOOS == "linux" {
-		// A reload of nftables may drop every table, this one too.
-		go func() {
-			for range time.Tick(5 * time.Second) {
-				sup.Reassert()
-			}
-		}()
-	}
 	log.Printf("listening on %s for uid %d", path, *uid)
 	err = sup.Serve(helper.OnlyFor(listener, *uid))
 	select {

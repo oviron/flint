@@ -227,6 +227,57 @@ var cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6 = windows.GUID{
 	Data4: [8]byte{0xb8, 0x7e, 0xce, 0xe9, 0xc4, 0x83, 0x25, 0x7f},
 }
 
+// FWPM_LAYER_IPFORWARD_V4 (a82acc24-4ee1-4ee1-b465-fd1d25cb10a4) defined in fwpmu.h
+var cFWPM_LAYER_IPFORWARD_V4 = windows.GUID{
+	Data1: 0xa82acc24,
+	Data2: 0x4ee1,
+	Data3: 0x4ee1,
+	Data4: [8]byte{0xb4, 0x65, 0xfd, 0x1d, 0x25, 0xcb, 0x10, 0xa4},
+}
+
+// FWPM_LAYER_IPFORWARD_V6 (7b964818-19c7-493a-b71f-832c3684d28c) defined in fwpmu.h
+var cFWPM_LAYER_IPFORWARD_V6 = windows.GUID{
+	Data1: 0x7b964818,
+	Data2: 0x19c7,
+	Data3: 0x493a,
+	Data4: [8]byte{0xb7, 0x1f, 0x83, 0x2c, 0x36, 0x84, 0xd2, 0x8c},
+}
+
+// FWPM_CONDITION_IP_ARRIVAL_INTERFACE (618a9b6d-386b-4136-ad6e-b51587cfb1cd) defined in fwpmu.h
+var cFWPM_CONDITION_IP_ARRIVAL_INTERFACE = windows.GUID{
+	Data1: 0x618a9b6d,
+	Data2: 0x386b,
+	Data3: 0x4136,
+	Data4: [8]byte{0xad, 0x6e, 0xb5, 0x15, 0x87, 0xcf, 0xb1, 0xcd},
+}
+
+// FWPM_CONDITION_IP_NEXTHOP_INTERFACE (93ae8f5b-7f6f-4719-98c8-14e97429ef04) defined in fwpmu.h
+var cFWPM_CONDITION_IP_NEXTHOP_INTERFACE = windows.GUID{
+	Data1: 0x93ae8f5b,
+	Data2: 0x7f6f,
+	Data3: 0x4719,
+	Data4: [8]byte{0x98, 0xc8, 0x14, 0xe9, 0x74, 0x29, 0xef, 0x04},
+}
+
+// The two above are not among the conditions of the forwarding layers; these
+// two are ("Filtering conditions available at each filtering layer").
+
+// FWPM_CONDITION_IP_PHYSICAL_ARRIVAL_INTERFACE (da50d5c8-fa0d-4c89-b032-6e62136d1e96) defined in fwpmu.h
+var cFWPM_CONDITION_IP_PHYSICAL_ARRIVAL_INTERFACE = windows.GUID{
+	Data1: 0xda50d5c8,
+	Data2: 0xfa0d,
+	Data3: 0x4c89,
+	Data4: [8]byte{0xb0, 0x32, 0x6e, 0x62, 0x13, 0x6d, 0x1e, 0x96},
+}
+
+// FWPM_CONDITION_IP_PHYSICAL_NEXTHOP_INTERFACE (f09bd5ce-5150-48be-b098-c25152fb1f92) defined in fwpmu.h
+var cFWPM_CONDITION_IP_PHYSICAL_NEXTHOP_INTERFACE = windows.GUID{
+	Data1: 0xf09bd5ce,
+	Data2: 0x5150,
+	Data3: 0x48be,
+	Data4: [8]byte{0xb0, 0x98, 0xc2, 0x51, 0x52, 0xfb, 0x1f, 0x92},
+}
+
 // 94c44912-9d6f-4ebf-b995-05ab8a088d1b
 var cFWPM_LAYER_OUTBOUND_MAC_FRAME_NATIVE = windows.GUID{
 	Data1: 0x94c44912,

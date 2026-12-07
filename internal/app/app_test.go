@@ -56,6 +56,7 @@ func TestRefusedChangeIsNotKept(t *testing.T) {
 	refuse = true
 	for name, set := range map[string]func() error{
 		"lan":     func() error { return SetLAN(st, true) },
+		"share":   func() error { return SetShare(st, true) },
 		"auth":    func() error { return SetAuth(st, "user:secret") },
 		"dns":     func() error { return SetDNS(st, "https://1.1.1.1/dns-query") },
 		"protect": func() error { return Protect(st, false) },
@@ -337,5 +338,49 @@ func TestImportWeakCipherWarningNonBlocking(t *testing.T) {
 	}
 	if res.Imported[0].Warning == "" || res.Imported[1].Warning != "" {
 		t.Fatalf("unexpected per-server warnings: %+v", res.Imported)
+	}
+}
+
+// Sharing goes to what runs, and is kept only once it is taken; a backup
+// carries it.
+func TestShareRunsAndIsBackedUp(t *testing.T) {
+	st, sup := connected(t)
+	if err := SetShare(st, true); err != nil {
+		t.Fatal(err)
+	}
+	if !sup.last().Share {
+		t.Fatalf("what runs was not asked to share: %+v", sup.last())
+	}
+	if view, err := Snapshot(st); err != nil || !view.Share {
+		t.Fatalf("view %+v, %v", view, err)
+	}
+	sup.mu.Lock()
+	sup.refuse = func(req helper.Request) bool { return !req.Share }
+	sup.mu.Unlock()
+	if err := SetShare(st, false); err == nil {
+		t.Fatal("the refused change was accepted")
+	}
+	if state, _ := st.Load(); !state.Share {
+		t.Fatal("a refused change was kept")
+	}
+
+	path := filepath.Join(t.TempDir(), "backup.json")
+	if err := WriteBackup(st, path); err != nil {
+		t.Fatal(err)
+	}
+	sup.mu.Lock()
+	sup.refuse = nil
+	sup.mu.Unlock()
+	if _, err := Off(); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetShare(st, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReadBackup(st, path); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := st.Load(); !state.Share {
+		t.Fatal("the backup lost sharing")
 	}
 }

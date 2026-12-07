@@ -10,6 +10,7 @@ import (
 
 	"github.com/oviron/flint/internal/ingest"
 	"github.com/oviron/flint/internal/policy"
+	"gopkg.in/yaml.v3"
 )
 
 func server(t *testing.T) ingest.Server {
@@ -153,6 +154,46 @@ func TestDirectNamesUseTheNetworkResolvers(t *testing.T) {
 	}
 	if parsed.DNS.DirectNameServer[0].Addr != "192.168.1.1:53" {
 		t.Errorf("the network's resolver must come first, got %q", parsed.DNS.DirectNameServer[0].Addr)
+	}
+}
+
+// Sharing the tunnel makes the device smaller, and only the device.
+func TestASharedTunnelHasASmallerMTU(t *testing.T) {
+	for _, c := range []struct {
+		tun, share, mtu bool
+	}{
+		{tun: true, share: true, mtu: true},
+		{tun: true},
+		{share: true},
+		{},
+	} {
+		in := Input{
+			Server: ingest.Server{Name: "s", Proxy: map[string]any{"type": "hysteria2", "server": "a.example", "port": 443, "password": "pw"}},
+			Policy: policy.Policy{Name: "all", Rules: []string{"MATCH,PROXY"}},
+			TUN:    c.tun, Share: c.share, OS: "darwin",
+		}
+		if !c.tun {
+			in.LocalPort = 7890
+		}
+		raw, err := Config(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parsed struct {
+			TUN map[string]any `yaml:"tun"`
+		}
+		if err := yaml.Unmarshal(raw, &parsed); err != nil {
+			t.Fatal(err)
+		}
+		mtu, has := parsed.TUN["mtu"]
+		if has != c.mtu || (c.mtu && mtu != 1380) {
+			t.Errorf("tun %v, share %v: mtu %v (%v)\n%s", c.tun, c.share, mtu, has, raw)
+		}
+		if c.mtu {
+			if _, err := config.Parse(raw); err != nil {
+				t.Errorf("the core refused the shared config: %v", err)
+			}
+		}
 	}
 }
 
