@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/ingest"
 )
 
@@ -157,5 +158,23 @@ func TestHoldKeepsOthersOut(t *testing.T) {
 		r()
 	case <-time.After(5 * time.Second):
 		t.Fatal("the second hold did not get in once the first was let go")
+	}
+}
+
+func TestDevUsesIsolatedDirAndPort(t *testing.T) {
+	prev := build.Channel
+	t.Cleanup(func() { build.Channel = prev })
+	build.Channel = "dev"
+	t.Setenv("FLINT_HOME", "")
+
+	dir, err := Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(dir, string(filepath.Separator)+"flint-dev") {
+		t.Fatalf("Dir() = %q, want suffix flint-dev", dir)
+	}
+	if got := (State{}).LocalPort(); got != DevDefaultPort {
+		t.Fatalf("LocalPort() = %d, want %d", got, DevDefaultPort)
 	}
 }

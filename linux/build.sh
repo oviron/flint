@@ -30,7 +30,9 @@ while [ $# -gt 0 ]; do
 		version=$2; shift ;;
 	--channel)
 		[ $# -ge 2 ] || { echo "missing value for --channel" >&2; exit 2; }
-		channel=$2; shift ;;
+		channel=$2
+		[ "$channel" = dev ] && out="$root/dist/linux/flint-dev"
+		shift ;;
 	--skip-go) go=0 ;;
 	--skip-window) window=0 ;;
 	--package) package=1 ;;

@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/oviron/flint/internal/agent"
+	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/say"
 )
 
@@ -70,9 +71,9 @@ func takenLock(path string) *os.File {
 // socketDir is the folder of the socket: in the session's runtime folder,
 // which only this person can enter, and closed to others itself.
 func socketDir() (string, error) {
-	dir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "flint")
+	dir := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), build.Slug())
 	if os.Getenv("XDG_RUNTIME_DIR") == "" {
-		dir = filepath.Join(os.TempDir(), "flint-"+strconv.Itoa(os.Getuid()))
+		dir = filepath.Join(os.TempDir(), build.Slug()+"-"+strconv.Itoa(os.Getuid()))
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", err

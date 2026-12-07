@@ -52,17 +52,17 @@ func main() {
 
 	sid, err := currentSID()
 	if err != nil {
-		messageBox("Flint", err.Error())
+		messageBox(build.AppName(), err.Error())
 		os.Exit(1)
 	}
-	pipe := `\\.\pipe\flint-app-` + sid
+	pipe := `\\.\pipe\` + build.Slug() + `-app-` + sid
 	// One Flint per person: a second start brings up the first.
 	timeout := time.Second
 	if conn, err := winio.DialPipe(pipe, &timeout); err == nil {
 		pid, ok := ours(conn, sid)
 		if !ok {
 			conn.Close()
-			messageBox("Flint", say.In(language(), say.New("another program holds the address Flint listens on")))
+			messageBox(build.AppName(), say.In(language(), say.New("another program holds the address Flint listens on")))
 			os.Exit(1)
 		}
 		// A copy from another folder, an installed one beside a portable
@@ -70,7 +70,7 @@ func main() {
 		if other, err := processDir(pid); err == nil {
 			if exe, err := os.Executable(); err == nil && !strings.EqualFold(other, filepath.Dir(exe)) {
 				conn.Close()
-				messageBox("Flint", say.In(language(), say.Errorf("Flint is already running from %s; quit it first", other)))
+				messageBox(build.AppName(), say.In(language(), say.Errorf("Flint is already running from %s; quit it first", other)))
 				os.Exit(1)
 			}
 		}
@@ -90,11 +90,11 @@ func main() {
 		OutputBufferSize:   256 * 1024,
 	})
 	if err != nil {
-		messageBox("Flint", err.Error())
+		messageBox(build.AppName(), err.Error())
 		os.Exit(1)
 	}
 	exe, _ := os.Executable()
-	procSetCurrentProcessExplicitAppID.Call(uintptr(unsafe.Pointer(utf16("Flint"))))
+	procSetCurrentProcessExplicitAppID.Call(uintptr(unsafe.Pointer(utf16(build.AppName()))))
 	const perMonitorAwareV2 = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
 	procSetProcessDpiAwarenessContext.Call(perMonitorAwareV2)
 	darkMenus()
@@ -125,7 +125,7 @@ func main() {
 		go h.open(*page)
 	}
 	if err := h.tray.run(); err != nil {
-		messageBox("Flint", err.Error())
+		messageBox(build.AppName(), err.Error())
 		os.Exit(1)
 	}
 }
@@ -175,7 +175,7 @@ func (h *host) open(page string) {
 	}
 	cmd := exec.Command(path, args...)
 	if err := cmd.Start(); err != nil {
-		go messageBox("Flint", say.In(h.lang, say.Errorf("the window did not open: %w", err)))
+		go messageBox(build.AppName(), say.In(h.lang, say.Errorf("the window did not open: %w", err)))
 		return
 	}
 	h.window = cmd.Process

@@ -31,7 +31,7 @@ import (
 )
 
 // appID names the app to the desktop: its .desktop file, icon and window.
-const appID = "io.github.oviron.flint"
+var appID = build.AppID()
 
 type host struct {
 	lang string

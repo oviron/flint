@@ -14,10 +14,9 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
+	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/helper"
 )
-
-const serviceName = "FlintHelper"
 
 // helperDir is where the service runs from: only administrators may change
 // what is there, since the system runs it.
@@ -26,7 +25,7 @@ func helperDir() string {
 	if base == "" {
 		base = `C:\Program Files`
 	}
-	return filepath.Join(base, "Flint", "Helper")
+	return filepath.Join(base, build.AppName(), "Helper")
 }
 
 func cmdHelper(args []string) error {
@@ -48,7 +47,7 @@ func cmdHelper(args []string) error {
 		return err
 	}
 	defer m.Disconnect()
-	if s, err := m.OpenService(serviceName); err == nil {
+	if s, err := m.OpenService(helper.ServiceName()); err == nil {
 		stopService(s)
 		if args[0] == "uninstall" {
 			err := s.Delete()
@@ -98,12 +97,12 @@ func cmdHelper(args []string) error {
 	exe := filepath.Join(helperDir(), "flint-helper.exe")
 	core := filepath.Join(helperDir(), "flint-core.exe")
 	config := mgr.Config{
-		DisplayName:  "Flint Helper",
+		DisplayName:  build.AppName() + " Helper",
 		Description:  "Runs the Flint core with the rights to capture traffic, and puts the network back when it stops.",
 		StartType:    mgr.StartAutomatic,
 		ErrorControl: mgr.ErrorNormal,
 	}
-	s, err := m.OpenService(serviceName)
+	s, err := m.OpenService(helper.ServiceName())
 	if err == nil {
 		current, err := s.Config()
 		if err != nil {
@@ -117,7 +116,7 @@ func cmdHelper(args []string) error {
 			return err
 		}
 	} else {
-		s, err = m.CreateService(serviceName, exe, config, "-sid", sid, "-core", core)
+		s, err = m.CreateService(helper.ServiceName(), exe, config, "-sid", sid, "-core", core)
 		if err != nil {
 			return err
 		}

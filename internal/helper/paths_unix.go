@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/say"
 )
 
@@ -19,22 +20,22 @@ func SocketPath() string {
 		return path
 	}
 	if runtime.GOOS == "linux" {
-		return "/run/flint/helper.sock"
+		return "/run/" + build.Slug() + "/helper.sock"
 	}
-	return "/var/run/flint-helper.sock"
+	return "/var/run/" + build.Slug() + "-helper.sock"
 }
 
 // StateDir is where the root core keeps its files.
 func StateDir() string {
 	if runtime.GOOS == "darwin" {
-		return "/var/db/flint"
+		return "/var/db/" + build.Slug()
 	}
-	return "/var/lib/flint"
+	return "/var/lib/" + build.Slug()
 }
 
 // LogPath is the file the helper and the cores it runs write to. Anyone may
 // read it: it names servers and destinations, and holds no credentials.
-func LogPath() string { return "/var/log/flint-helper.log" }
+func LogPath() string { return "/var/log/" + build.Slug() + "-helper.log" }
 
 func dial(timeout time.Duration) (net.Conn, error) {
 	return net.DialTimeout("unix", SocketPath(), timeout)

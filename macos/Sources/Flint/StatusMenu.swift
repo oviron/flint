@@ -80,10 +80,16 @@ final class StatusMenu: NSObject, NSMenuDelegate, NSPopoverDelegate {
         } else {
             symbol = "shield"
         }
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: status.headline)
-        image?.isTemplate = true
+        var image = NSImage(systemSymbolName: symbol, accessibilityDescription: status.headline)
+        if Bundle.main.bundleIdentifier?.hasSuffix(".dev") == true {
+            image = image?.withSymbolConfiguration(.init(paletteColors: [.systemOrange]))
+            image?.isTemplate = false
+        } else {
+            image?.isTemplate = true
+        }
+        let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Flint"
         item.button?.image = image
-        item.button?.toolTip = "Flint: " + status.headline
+        item.button?.toolTip = "\(appName): \(status.headline)"
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
