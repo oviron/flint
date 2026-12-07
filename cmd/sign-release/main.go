@@ -12,6 +12,7 @@ package main
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -59,5 +60,29 @@ func run(args []string) error {
 		return err
 	}
 	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, data))
-	return os.WriteFile(args[0]+".sig", []byte(sig+"\n"), 0o644)
+	if err := os.WriteFile(args[0]+".sig", []byte(sig+"\n"), 0o644); err != nil {
+		return err
+	}
+	if pqSeedB64 := strings.TrimSpace(os.Getenv("FLINT_MLDSA65_KEY")); pqSeedB64 != "" {
+		pqSeed, err := base64.StdEncoding.DecodeString(pqSeedB64)
+		if err != nil {
+			return errors.New("FLINT_MLDSA65_KEY is not valid base64")
+		}
+		pqPriv, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), pqSeed)
+		if err != nil {
+			return fmt.Errorf("FLINT_MLDSA65_KEY: %w", err)
+		}
+		if got := base64.StdEncoding.EncodeToString(pqPriv.PublicKey().Bytes()); got != update.MLDSA65PublicKey {
+			return errors.New("FLINT_MLDSA65_KEY does not match update.MLDSA65PublicKey")
+		}
+		pqSig, err := pqPriv.Sign(nil, data, nil)
+		if err != nil {
+			return err
+		}
+		pqSigB64 := base64.StdEncoding.EncodeToString(pqSig)
+		if err := os.WriteFile(args[0]+".mldsa65.sig", []byte(pqSigB64+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }

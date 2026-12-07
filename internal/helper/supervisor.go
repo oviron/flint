@@ -256,6 +256,9 @@ func (s *Supervisor) apply(req Request) error {
 	if s.stopping {
 		return say.New("the helper is stopping")
 	}
+	if req.OnlyIfRunning && !active(s.status) {
+		return nil
+	}
 	s.orders++
 	// A core started for this request answers in its language.
 	s.lang = req.Lang

@@ -214,4 +214,6 @@ var ru = map[string]string{
 	"the archive did not unpack: %s":                                                "архив не распаковался: %s",
 	"the new app's signature does not check: %s":                                    "подпись нового приложения не сходится: %s",
 	"the archive holds version %s, not %s":                                          "в архиве версия %s, а не %s",
+	"the running app holds the connection; change the setting in the app":           "подключение удерживается запущенным приложением; измените настройку в приложении",
+	"the running app holds the connection; change the policy in the app":            "подключение удерживается запущенным приложением; измените правило в приложении",
 }

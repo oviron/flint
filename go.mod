@@ -1,6 +1,6 @@
 module github.com/oviron/flint
 
-go 1.26.0
+go 1.27.0
 
 // Enable modern hybrid PQ TLS and drop TLS SHA-1 / weak RSA defaults.
 godebug (

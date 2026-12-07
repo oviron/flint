@@ -25,9 +25,11 @@ var errNotInstalled = notInstalled()
 func IsNotInstalled(err error) bool { return errors.Is(err, errNotInstalled) }
 
 var local struct {
-	mu  sync.Mutex
-	s   *Supervisor
-	log string
+	mu       sync.Mutex
+	s        *Supervisor
+	log      string
+	home     string
+	lockFile *os.File
 }
 
 // RunLocal makes this process run the proxy modes itself. home is where the
@@ -49,7 +51,7 @@ func RunLocal(corePath, home string) error {
 	s := &Supervisor{CorePath: corePath, HomeDir: home, Log: file, SystemProxy: userSystemProxy(home)}
 	s.Init()
 	local.mu.Lock()
-	local.s, local.log = s, logPath
+	local.s, local.log, local.home = s, logPath, home
 	local.mu.Unlock()
 	return nil
 }
@@ -67,6 +69,53 @@ func LocalLog() string {
 func LeaveLocal() {
 	if l := localSupervisor(); l != nil {
 		l.Leave()
+	}
+	releaseLocalLock()
+}
+
+// HasLocalSupervisor reports whether this process runs an in-process proxy
+// supervisor (true for the desktop app, false for flintctl).
+func HasLocalSupervisor() bool {
+	return localSupervisor() != nil
+}
+
+// LocalRunning reports whether another process (the desktop app) currently
+// holds the local proxy mode lock in home.
+func LocalRunning(home string) bool {
+	if home == "" {
+		return false
+	}
+	f, err := os.OpenFile(filepath.Join(home, "local.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return !tryLockFile(f)
+}
+
+func holdLocalLock() {
+	local.mu.Lock()
+	defer local.mu.Unlock()
+	if local.lockFile != nil || local.home == "" {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(local.home, "local.lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return
+	}
+	if !tryLockFile(f) {
+		f.Close()
+		return
+	}
+	local.lockFile = f
+}
+
+func releaseLocalLock() {
+	local.mu.Lock()
+	defer local.mu.Unlock()
+	if local.lockFile != nil {
+		_ = local.lockFile.Close()
+		local.lockFile = nil
 	}
 }
 
@@ -95,6 +144,7 @@ func call(req Request, timeout time.Duration) (Response, error) {
 			if active(l.Status()) {
 				l.Stop()
 			}
+			releaseLocalLock()
 			return remote(req, timeout)
 		}
 		resp, err := remote(Request{Op: OpStatus}, 10*time.Second)
@@ -107,9 +157,14 @@ func call(req Request, timeout time.Duration) (Response, error) {
 			// A helper that does not answer may hold a tunnel on this port.
 			return resp, say.Errorf("the helper does not answer, so a tunnel may still run: %w", err)
 		}
-		return answer(l, req)
+		resp, err = answer(l, req)
+		if err == nil && active(resp.Status) {
+			holdLocalLock()
+		}
+		return resp, err
 	case OpStop:
 		resp, err := answer(l, req)
+		releaseLocalLock()
 		if helper, herr := remote(req, timeout); herr == nil {
 			resp = helper
 		} else if !IsNotInstalled(herr) && err == nil {

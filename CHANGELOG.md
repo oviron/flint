@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.3] - 2026-12-07
+
+Hybrid post-quantum release signatures and settings concurrency fixes.
+
+- Added hybrid **Ed25519 + ML-DSA-65** (`crypto/mldsa`) release signing (`SHA256SUMS.sig` + `SHA256SUMS.mldsa65.sig`) and dual verification in the updater (`#29`), preserving `SHA256SUMS.sig` for existing installed releases.
+- Prevented `flintctl` from silently saving settings that would not apply while the desktop app holds an active local proxy/system-proxy core (`#15`).
+- Prevented a concurrent settings change from restarting a connection that was just turned off (`OnlyIfRunning` on `change()`, `#16`).
+
 ## [0.2.2] - 2026-12-07
 
 Post-quantum TLS defaults and weak-cipher import warnings.

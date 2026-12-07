@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 
+	"github.com/oviron/flint/internal/helper"
 	"github.com/oviron/flint/internal/policy"
 	"github.com/oviron/flint/internal/say"
 	"github.com/oviron/flint/internal/store"
@@ -65,6 +66,9 @@ func WritePolicy(st *store.Store, name, text string) error {
 	if state.Policy != name {
 		return st.ImportPolicy(name, text)
 	}
+	if !helper.HasLocalSupervisor() && helper.LocalRunning(st.CoreDir()) {
+		return say.New("the running app holds the connection; change the policy in the app")
+	}
 	if status, err := Status(); err != nil || !status.Running || status.Policy != name {
 		return st.ImportPolicy(name, text)
 	}
@@ -73,7 +77,7 @@ func WritePolicy(st *store.Store, name, text string) error {
 		return err
 	}
 	defer drop()
-	if _, err := run(state, pol); err != nil {
+	if _, err := run(state, pol, true); err != nil {
 		return err
 	}
 	if err := keep(); err != nil {

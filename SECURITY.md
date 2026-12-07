@@ -52,6 +52,7 @@ direct traffic until the person connects.
 ## Builds
 
 Release files are built by GitHub Actions from the tagged commit. Each has a
-SHA-256 sum in `SHA256SUMS` and a build provenance attestation; the README
-says how to check them. The apps are not signed by Apple or Microsoft yet,
-and the Linux packages carry no package signature.
+SHA-256 sum in `SHA256SUMS`, hybrid release signatures (`SHA256SUMS.sig` for
+Ed25519 and `SHA256SUMS.mldsa65.sig` for ML-DSA-65), and a build provenance
+attestation; the README says how to check them. The apps are not signed by
+Apple or Microsoft yet, and the Linux packages carry no package signature.

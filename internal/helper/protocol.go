@@ -164,6 +164,9 @@ type Request struct {
 	// proxy stays set when the core dies, so that programs stop rather than
 	// go out directly.
 	Protect bool `json:"protect,omitempty"`
+	// OnlyIfRunning asks apply to change a running core and do nothing if
+	// nothing is running, so a concurrent stop is never undone.
+	OnlyIfRunning bool `json:"onlyIfRunning,omitempty"`
 }
 
 // Status is what the supervisor knows to be true right now.
