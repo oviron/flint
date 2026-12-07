@@ -166,8 +166,11 @@ func TestCipherWarning(t *testing.T) {
 		{"type": "ss", "cipher": "aes-128-cfb"},
 		{"type": "ss", "cipher": "2022-blake3-aes-128-gcm"},
 		{"type": "ss", "cipher": "rc4-md5"},
+		{"type": "ss", "cipher": "chacha20-ietf"},
 		{"type": "vmess", "cipher": "auto"},
 		{"type": "vmess", "cipher": "aes-128-gcm"},
+		{"type": "vmess", "cipher": "none"},
+		{"type": "vmess", "cipher": "zero"},
 		{"type": "vmess", "cipher": ""},
 	}
 	for _, p := range weak {
@@ -177,9 +180,9 @@ func TestCipherWarning(t *testing.T) {
 	}
 	strong := []map[string]any{
 		{"type": "ss", "cipher": "aes-256-gcm"},
+		{"type": "ss", "cipher": "aes-256-gcm-siv"},
 		{"type": "ss", "cipher": "2022-blake3-aes-256-gcm"},
 		{"type": "ss", "cipher": "chacha20-ietf-poly1305"},
-		{"type": "vmess", "cipher": "aes-256-gcm"},
 		{"type": "vmess", "cipher": "chacha20-poly1305"},
 		{"type": "vless"},
 	}

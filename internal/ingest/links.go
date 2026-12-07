@@ -560,21 +560,31 @@ func CipherWarning(proxy map[string]any) string {
 	}
 	switch kind {
 	case "ss":
-		switch c {
-		case "aes-256-gcm", "2022-blake3-aes-256-gcm",
-			"chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
-			"2022-blake3-chacha20-poly1305":
-			return ""
+		if isWeakShadowsocksCipher(c) {
+			return fmt.Sprintf("weak cipher %q; prefer aes-256-gcm, 2022-blake3-aes-256-gcm, chacha20-ietf-poly1305, or VLESS + TLS/REALITY", cipher)
 		}
-		return fmt.Sprintf("weak cipher %q; prefer aes-256-gcm, 2022-blake3-aes-256-gcm, chacha20-poly1305, or VLESS + TLS/REALITY", cipher)
 	case "vmess":
 		if c == "" {
 			cipher = "auto"
 			c = "auto"
 		}
-		if c == "auto" || strings.HasPrefix(c, "aes-128-") || c == "none" {
-			return fmt.Sprintf("weak VMess cipher %q; prefer aes-256-gcm, chacha20-poly1305, or VLESS + TLS/REALITY", cipher)
+		if c == "auto" || strings.HasPrefix(c, "aes-128-") || c == "none" || c == "zero" {
+			return fmt.Sprintf("weak VMess cipher %q; prefer chacha20-poly1305 or VLESS + TLS/REALITY", cipher)
 		}
 	}
 	return ""
+}
+
+func isWeakShadowsocksCipher(c string) bool {
+	if strings.Contains(c, "aes-128-") || c == "none" || c == "plain" {
+		return true
+	}
+	if strings.HasSuffix(c, "-cfb") || strings.HasSuffix(c, "-ctr") || strings.HasSuffix(c, "-ofb") || strings.HasPrefix(c, "rc4") {
+		return true
+	}
+	switch c {
+	case "salsa20", "chacha20", "chacha20-ietf", "xchacha20":
+		return true
+	}
+	return false
 }

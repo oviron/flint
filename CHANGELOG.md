@@ -4,7 +4,7 @@
 
 Post-quantum TLS defaults and weak-cipher import warnings.
 
-- Enabled Go hybrid post-quantum TLS (`tlsmlkem`, `tlssecpmlkem`) and disabled legacy TLS SHA-1 / 1024-bit RSA defaults in `go.mod` (`#25`).
+- Enabled Go hybrid post-quantum TLS (`tlsmlkem`, `tlssecpmlkem`) and disabled legacy TLS SHA-1 / sub-1024-bit RSA defaults in `go.mod` (`#25`).
 - Added non-blocking warnings during server and subscription import when a Shadowsocks or VMess profile uses `aes-128-*`, `auto`, or legacy stream ciphers (`#26`), recommending `aes-256-gcm`, `2022-blake3-aes-256-gcm`, `chacha20-poly1305`, or VLESS + TLS/REALITY.
 - Added `CONTRIBUTING.md` (with DCO sign-off) and `CODE_OF_CONDUCT.md`.
 
