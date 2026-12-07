@@ -210,10 +210,10 @@ github.com/openacid/must v0.1.3/go.mod h1:luPiXCuJlEo3UUFQngVQokV0MPGryeYvtCbQPs
 github.com/openacid/testkeys v0.1.6/go.mod h1:MfA7cACzBpbiwekivj8StqX0WIRmqlMsci1c37CA3Do=
 github.com/oschwald/maxminddb-golang v1.12.0 h1:9FnTOD0YOhP7DGxGsq4glzpGy5+w7pq50AS6wALUMYs=
 github.com/oschwald/maxminddb-golang v1.12.0/go.mod h1:q0Nob5lTCqyQ8WT6FYgS1L7PXKVVbgiymefNwIjPzgY=
-github.com/oviron/mihomo v1.19.34-compat.2 h1:ZTPRSwwDcxHVlcoJTsb8oDUk9KcmBsgDKe/NYiog+sc=
-github.com/oviron/mihomo v1.19.34-compat.2/go.mod h1:EIDiHYrOaY5bJOB/EYClgdNgsIJ9w9V09orfnBYPXok=
-github.com/oviron/utls v1.9.0-oviron.4 h1:bjVDjXPWOSqnkSImbgcYPUugEJB1bXUZ8LEBye4SZJM=
-github.com/oviron/utls v1.9.0-oviron.4/go.mod h1:RLtXUu18BJx2kFBh/wWoLJSzVk8blQBlo01kVwfWPAY=
+github.com/oviron/mihomo v1.19.34-compat.3 h1:k7wr8VD1hSF6TpSvVZdzvzEGuIU10tEvsEJdPKT6/Vg=
+github.com/oviron/mihomo v1.19.34-compat.3/go.mod h1:wfMGj/8wGrCeoOwbQ4RmEbxoztH9yMCSTX8uw4EkYNo=
+github.com/oviron/utls v1.9.0-oviron.5 h1:LEmFqX7ZNcfm+MjT9FcNPAOhjSoJikkdNrgDYLMdFJs=
+github.com/oviron/utls v1.9.0-oviron.5/go.mod h1:lgkgiyzeV9D4IgRmKnjRyVThAswUc/zgtbTz8a/JWVI=
 github.com/pierrec/lz4/v4 v4.1.14/go.mod h1:gZWDp/Ze/IJXGXf23ltt2EXimqmTUXEy0GFuRQyBid4=
 github.com/pierrec/lz4/v4 v4.1.27 h1:+PhzhWDrjRj89TH2sw43nE3+4+W8lSxIuQadEHZyjUk=
 github.com/pierrec/lz4/v4 v4.1.27/go.mod h1:EoQMVJgeeEOMsCqCzqFm2O0cJvljX2nGZjcRIPL34O4=
