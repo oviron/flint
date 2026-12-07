@@ -19,7 +19,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$out = Join-Path $root 'dist\windows\Flint'
+$isDev = $Channel -eq 'dev'
+$appName = if ($isDev) { 'Flint Dev' } else { 'Flint' }
+$out = Join-Path $root "dist\windows\$appName"
 New-Item -ItemType Directory -Force $out | Out-Null
 Push-Location $root
 try {
@@ -63,7 +65,8 @@ try {
         $w.Flush()
         [System.IO.File]::WriteAllBytes($icoPath, $file.ToArray())
     }
-    Build-Ico (Join-Path $root 'assets\icon-1024.png') (Join-Path $root 'windows\Flint.ico')
+    $appIconPng = if ($isDev) { 'assets\icon-dev-1024.png' } else { 'assets\icon-1024.png' }
+    Build-Ico (Join-Path $root $appIconPng) (Join-Path $root 'windows\Flint.ico')
     Build-Ico (Join-Path $root 'assets\icon-pirate-1024.png') (Join-Path $root 'windows\FlintPirate.ico')
 
     if (-not $SkipGo) {
@@ -78,8 +81,8 @@ try {
                 go install github.com/tc-hib/go-winres@v0.3.3
                 if ($LASTEXITCODE -ne 0) { throw 'go-winres install failed' }
             }
-            & $winres simply --icon assets/icon-1024.png --manifest gui `
-                --product-name Flint --file-description Flint --product-version $short --file-version $short `
+            & $winres simply --icon $appIconPng --manifest gui `
+                --product-name $appName --file-description $appName --product-version $short --file-version $short `
                 --original-filename Flint.exe --arch amd64,arm64 --out cmd/flint-windows/rsrc
             if ($LASTEXITCODE -ne 0) { throw 'go-winres failed' }
         }

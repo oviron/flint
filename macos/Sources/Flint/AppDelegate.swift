@@ -38,8 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func saveBackup(_ sender: Any?) {
+        let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Flint"
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Flint backup.json"
+        panel.nameFieldStringValue = "\(appName) backup.json"
         panel.message = L("The backup holds the keys of your servers and the addresses of your subscriptions. Keep it where others cannot read it.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         Model.shared.writeBackup(to: url.path) { [weak self] error in

@@ -140,6 +140,7 @@ menu of Windows and Linux (`internal/tray`).
 ```sh
 make check        # gofmt, go vet, go test
 make app          # tools, bridge, Swift build, dist/Flint.app (ad hoc signed)
+make app-dev      # CHANNEL=dev: dist/Flint Dev.app (io.github.oviron.flint.dev, flint-dev store/port/helper)
 ```
 
 The app needs only the Command Line Tools to build. Look at a change to the

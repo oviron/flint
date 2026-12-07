@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/ingest"
 	"github.com/oviron/flint/internal/policy"
 	"github.com/oviron/flint/internal/say"
@@ -86,11 +87,18 @@ type Subscription struct {
 }
 
 // DefaultPort is the local port of a new setup, the one Clash clients use.
-const DefaultPort = 7890
+// DevDefaultPort keeps a side-by-side Flint Dev copy off the main port.
+const (
+	DefaultPort    = 7890
+	DevDefaultPort = 7891
+)
 
 // LocalPort is the port in effect.
 func (state State) LocalPort() int {
 	if state.Port == 0 {
+		if build.Dev() {
+			return DevDefaultPort
+		}
 		return DefaultPort
 	}
 	return state.Port
@@ -126,7 +134,7 @@ func Dir() (string, error) {
 	if local := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && local != "" {
 		base = local
 	}
-	return filepath.Join(base, "flint"), nil
+	return filepath.Join(base, build.Slug()), nil
 }
 
 // portableDir is the data folder of a portable copy in programDir.

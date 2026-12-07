@@ -101,7 +101,7 @@ func restoring() bool {
 	if os.Getenv("FLINT_HELPER_SOCK") != "" {
 		return false
 	}
-	info, err := os.Lstat(ResumeFile)
+	info, err := os.Lstat(ResumeFile())
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}

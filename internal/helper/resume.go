@@ -3,6 +3,8 @@ package helper
 import (
 	"log"
 	"time"
+
+	"github.com/oviron/flint/internal/build"
 )
 
 // ResumeFile is where a helper of Linux that is stopped while the tunnel runs
@@ -12,7 +14,7 @@ import (
 // credentials, as the state of the app does: it is root's alone, on /run,
 // which is empty at every boot, and the next helper removes it as soon as it
 // has read it.
-const ResumeFile = "/run/flint-helper.resume"
+func ResumeFile() string { return "/run/" + build.Slug() + "-helper.resume" }
 
 // resumeWithin is how soon after it was left a tunnel is brought back: the
 // package restarts the helper at once. A helper stopped and started later, by

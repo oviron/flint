@@ -13,24 +13,26 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/compile"
 	"github.com/oviron/flint/internal/helper"
 )
 
-const (
-	helperUnit = "flint-helper.service"
-	unitPath   = "/etc/systemd/system/" + helperUnit
-	// runDir is the directory systemd makes for the service: the socket.
-	runDir = "/run/flint"
-	// packageDir is where the packages put the programs. Root runs them there,
-	// so that an upgrade of the package upgrades the helper too.
-	packageDir = "/usr/lib/flint"
-	// copyDir holds the copies root runs of programs from anywhere else: a
-	// build of one's own, an unpacked archive. What a filesystem says about
-	// the owner of a file is not trusted elsewhere: a shared folder of a
-	// virtual machine shows root's files that its host's user can change.
-	copyDir = "/usr/local/libexec/flint"
-)
+// packageDir is where the packages put the programs. Root runs them there,
+// so that an upgrade of the package upgrades the helper too.
+const packageDir = "/usr/lib/flint"
+
+func helperUnit() string { return build.Slug() + "-helper.service" }
+func unitPath() string   { return "/etc/systemd/system/" + helperUnit() }
+
+// runDir is the directory systemd makes for the service: the socket.
+func runDir() string { return "/run/" + build.Slug() }
+
+// copyDir holds the copies root runs of programs from anywhere else: a
+// build of one's own, an unpacked archive. What a filesystem says about
+// the owner of a file is not trusted elsewhere: a shared folder of a
+// virtual machine shows root's files that its host's user can change.
+func copyDir() string { return "/usr/local/libexec/" + build.Slug() }
 
 // cmdHelper installs or removes the helper as a systemd service.
 //
@@ -77,20 +79,20 @@ func cmdHelper(args []string) error {
 			_ = os.Remove(tmp)
 		}
 	}()
-	if dir == copyDir {
-		if err := os.MkdirAll(copyDir, 0o755); err != nil {
+	if dir == copyDir() {
+		if err := os.MkdirAll(copyDir(), 0o755); err != nil {
 			return err
 		}
 		// Root runs these copies; they sit where only root can replace them.
-		if !rootOnly(copyDir) {
-			return fmt.Errorf("%s or a directory above it may be changed by others than root, so root will not run programs from there", copyDir)
+		if !rootOnly(copyDir()) {
+			return fmt.Errorf("%s or a directory above it may be changed by others than root, so root will not run programs from there", copyDir())
 		}
 		self, err := selfDir()
 		if err != nil {
 			return err
 		}
 		for _, name := range []string{"flint-helper", "flint-core"} {
-			tmp, err := stage(filepath.Join(self, name), filepath.Join(copyDir, name))
+			tmp, err := stage(filepath.Join(self, name), filepath.Join(copyDir(), name))
 			if err != nil {
 				return fmt.Errorf("%s must be next to flintctl: %w", name, err)
 			}
@@ -100,11 +102,11 @@ func cmdHelper(args []string) error {
 	// Stop what runs now; an error only means there was nothing to stop. A
 	// helper stopped under a full guard leaves the host closed, so from here
 	// on a failure starts whatever service is there again.
-	_ = systemctl("stop", helperUnit)
+	_ = systemctl("stop", helperUnit())
 	installed := false
 	defer func() {
 		if !installed {
-			_ = systemctl("start", helperUnit)
+			_ = systemctl("start", helperUnit())
 		}
 	}()
 	for _, tmp := range staged {
@@ -113,16 +115,16 @@ func cmdHelper(args []string) error {
 		}
 	}
 	staged = nil
-	if err := writeAtomicFile(unitPath, []byte(unit(dir, uid)), 0o644); err != nil {
+	if err := writeAtomicFile(unitPath(), []byte(unit(dir, uid)), 0o644); err != nil {
 		return err
 	}
 	if err := systemctl("daemon-reload"); err != nil {
 		return err
 	}
-	if err := systemctl("enable", helperUnit); err != nil {
+	if err := systemctl("enable", helperUnit()); err != nil {
 		return err
 	}
-	if err := systemctl("restart", helperUnit); err != nil {
+	if err := systemctl("restart", helperUnit()); err != nil {
 		return fmt.Errorf("%w; see %s", err, helper.LogPath())
 	}
 	// Installed means it answers with this build, not just that files are in place.
@@ -131,9 +133,9 @@ func cmdHelper(args []string) error {
 		status, err := helper.Call(helper.Request{Op: helper.OpStatus}, 3*time.Second)
 		if err == nil && status.Current() {
 			installed = true
-			if dir != copyDir {
+			if dir != copyDir() {
 				// Clean up copies of an earlier non-package install only after the new helper runs.
-				_ = os.RemoveAll(copyDir)
+				_ = os.RemoveAll(copyDir())
 			}
 			fmt.Println("the helper is installed and running")
 			return nil
@@ -176,16 +178,19 @@ func selfDir() (string, error) {
 // runs from there and only root can change what is there, and otherwise
 // copyDir, where the programs are copied.
 func programDir() (string, error) {
+	if build.Dev() {
+		return copyDir(), nil
+	}
 	dir, err := selfDir()
 	if err != nil {
 		return "", err
 	}
 	if dir != packageDir {
-		return copyDir, nil
+		return copyDir(), nil
 	}
 	for _, name := range []string{"flint-helper", "flint-core"} {
 		if !rootOnly(filepath.Join(dir, name)) {
-			return copyDir, nil
+			return copyDir(), nil
 		}
 	}
 	return dir, nil
@@ -255,7 +260,7 @@ StandardError=append:%s
 [Install]
 WantedBy=multi-user.target
 `, filepath.Join(dir, "flint-helper"), uid, filepath.Join(dir, "flint-core"),
-		filepath.Base(runDir), helper.LogPath(), helper.LogPath())
+		filepath.Base(runDir()), helper.LogPath(), helper.LogPath())
 }
 
 // uninstall removes the service and everything it may have left: a helper
@@ -263,10 +268,10 @@ WantedBy=multi-user.target
 // died, and the state of both. The files go either way; what could not be
 // put back is the answer.
 func uninstall() error {
-	_ = systemctl("disable", "--now", helperUnit)
+	_ = systemctl("disable", "--now", helperUnit())
 	// Nothing is taken from a helper that still runs.
-	if exec.Command("systemctl", "is-active", "--quiet", helperUnit).Run() == nil {
-		return fmt.Errorf("the service %s did not stop, so nothing was removed", helperUnit)
+	if exec.Command("systemctl", "is-active", "--quiet", helperUnit()).Run() == nil {
+		return fmt.Errorf("the service %s did not stop, so nothing was removed", helperUnit())
 	}
 	var errs []error
 	errs = append(errs, helper.NewGuard().Release(), helper.ClearTunnel())
@@ -275,14 +280,14 @@ func uninstall() error {
 		_ = exec.Command("resolvectl", "revert", compile.LinuxDevice).Run()
 	}
 	// The tunnel the stop above left for a next helper, with its server.
-	for _, path := range []string{unitPath, helper.LogPath(), helper.ResumeFile} {
+	for _, path := range []string{unitPath(), helper.LogPath(), helper.ResumeFile()} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
 	}
 	_ = systemctl("daemon-reload")
-	_ = systemctl("reset-failed", helperUnit)
-	for _, path := range []string{copyDir, runDir, helper.StateDir()} {
+	_ = systemctl("reset-failed", helperUnit())
+	for _, path := range []string{copyDir(), runDir(), helper.StateDir()} {
 		if err := os.RemoveAll(path); err != nil {
 			errs = append(errs, err)
 		}

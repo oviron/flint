@@ -68,7 +68,7 @@ func main() {
 	if runtime.GOOS == "linux" && os.Getenv("FLINT_HELPER_SOCK") == "" {
 		// A stop is most often a restart, as a package upgrade does: the
 		// tunnel that runs comes back with the helper.
-		sup.ResumePath = helper.ResumeFile
+		sup.ResumePath = helper.ResumeFile()
 	}
 	// Initialize before arming signal handlers or Reassert so a SIGTERM right
 	// after start cannot drop a full guard left from before.

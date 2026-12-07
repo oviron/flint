@@ -11,14 +11,16 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/helper"
 )
 
-const (
-	helperLabel = "io.github.oviron.flint.helper"
-	helperDir   = "/Library/PrivilegedHelperTools"
-	helperPlist = "/Library/LaunchDaemons/" + helperLabel + ".plist"
-)
+const helperDir = "/Library/PrivilegedHelperTools"
+
+func helperLabel() string { return build.AppID() + ".helper" }
+func helperPlist() string { return "/Library/LaunchDaemons/" + helperLabel() + ".plist" }
+func helperBin() string   { return build.Slug() + "-helper" }
+func helperCore() string  { return build.Slug() + "-core" }
 
 func cmdHelper(args []string) error {
 	if len(args) == 0 || (args[0] != "install" && args[0] != "uninstall") {
@@ -35,14 +37,14 @@ func cmdHelper(args []string) error {
 		return fmt.Errorf("run it with sudo: sudo flintctl helper %s", args[0])
 	}
 	// Stop what runs now; an error only means there was nothing to stop.
-	_ = exec.Command("launchctl", "bootout", "system/"+helperLabel).Run()
+	_ = exec.Command("launchctl", "bootout", "system/"+helperLabel()).Run()
 	if args[0] == "uninstall" {
 		// A helper that was killed may have left its firewall rules and the
 		// system proxy behind. The files go either way; what could not be
 		// put back is the answer, so the app says it.
 		guardErr := helper.NewGuard().Release()
 		proxyErr := helper.NewSystemProxy().Clear()
-		for _, path := range []string{helperPlist, filepath.Join(helperDir, "flint-helper"), filepath.Join(helperDir, "flint-core"), helper.SocketPath(), helper.LogPath()} {
+		for _, path := range []string{helperPlist(), filepath.Join(helperDir, helperBin()), filepath.Join(helperDir, helperCore()), helper.SocketPath(), helper.LogPath()} {
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
@@ -69,9 +71,9 @@ func cmdHelper(args []string) error {
 		return err
 	}
 	// Root runs these copies; they sit where only root can replace them.
-	for _, name := range []string{"flint-helper", "flint-core"} {
-		if err := copyFile(filepath.Join(filepath.Dir(self), name), filepath.Join(helperDir, name)); err != nil {
-			return fmt.Errorf("%s must be next to flintctl: %w", name, err)
+	for _, pair := range [][2]string{{"flint-helper", helperBin()}, {"flint-core", helperCore()}} {
+		if err := copyFile(filepath.Join(filepath.Dir(self), pair[0]), filepath.Join(helperDir, pair[1])); err != nil {
+			return fmt.Errorf("%s must be next to flintctl: %w", pair[0], err)
 		}
 	}
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
@@ -81,9 +83,9 @@ func cmdHelper(args []string) error {
 	<key>Label</key><string>%s</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>%s/flint-helper</string>
+		<string>%s/%s</string>
 		<string>-uid</string><string>%d</string>
-		<string>-core</string><string>%s/flint-core</string>
+		<string>-core</string><string>%s/%s</string>
 	</array>
 	<key>RunAtLoad</key><true/>
 	<key>KeepAlive</key><true/>
@@ -91,11 +93,11 @@ func cmdHelper(args []string) error {
 	<key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, helperLabel, helperDir, uid, helperDir, helper.LogPath(), helper.LogPath())
-	if err := os.WriteFile(helperPlist, []byte(plist), 0o644); err != nil {
+`, helperLabel(), helperDir, helperBin(), uid, helperDir, helperCore(), helper.LogPath(), helper.LogPath())
+	if err := os.WriteFile(helperPlist(), []byte(plist), 0o644); err != nil {
 		return err
 	}
-	if out, err := exec.Command("launchctl", "bootstrap", "system", helperPlist).CombinedOutput(); err != nil {
+	if out, err := exec.Command("launchctl", "bootstrap", "system", helperPlist()).CombinedOutput(); err != nil {
 		return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
 	}
 	// Installed means it answers, not that the files are in place.

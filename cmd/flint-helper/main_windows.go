@@ -20,7 +20,7 @@ import (
 )
 
 // ServiceName is the name the helper is installed under.
-const ServiceName = "FlintHelper"
+func ServiceName() string { return helper.ServiceName() }
 
 func main() {
 	sid := flag.String("sid", "", "the user allowed to give orders, as a SID")
@@ -45,7 +45,7 @@ func main() {
 		h.stop()
 		return
 	}
-	if err := svc.Run(ServiceName, &service{sid: *sid, core: *corePath}); err != nil {
+	if err := svc.Run(ServiceName(), &service{sid: *sid, core: *corePath}); err != nil {
 		log.Fatal(err)
 	}
 }

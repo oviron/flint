@@ -14,10 +14,25 @@ BUILD := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 # needs no gVisor, so with_gvisor (and Tailscale with it) stays out too.
 CORE_TAGS := no_easytier,no_zerotier
 # The release workflow sets CHANNEL=release: only such a copy updates itself.
+# CHANNEL=dev (or `make app-dev`) builds a side-by-side Flint Dev copy.
 CHANNEL ?=
 RELEASE := -trimpath -ldflags "-s -w -X github.com/oviron/flint/internal/build.Version=$(VERSION) -X github.com/oviron/flint/internal/build.Channel=$(CHANNEL)"
 
-.PHONY: tools bridge swift app linux check version sign-release flintctl flint-core flint-helper
+ifeq ($(CHANNEL),dev)
+APP_BUNDLE   := dist/Flint Dev.app
+APP_NAME     := Flint Dev
+APP_ID       := io.github.oviron.flint.dev
+APP_ICON     := AppIconDev
+APP_ICON_SRC := macos/Resources/AppIconDev.icns
+else
+APP_BUNDLE   := dist/Flint.app
+APP_NAME     := Flint
+APP_ID       := io.github.oviron.flint
+APP_ICON     := AppIcon
+APP_ICON_SRC := macos/Resources/AppIcon.icns
+endif
+
+.PHONY: tools bridge swift app app-dev linux check version sign-release flintctl flint-core flint-helper
 
 # The command line, the privileged supervisor and the core it runs.
 # Separate phony targets let `make -j4 app` compile them alongside the bridge
@@ -43,17 +58,25 @@ swift: bridge
 
 # The app carries the tools: its helper is installed from inside the bundle.
 app: tools swift
-	mkdir -p dist/Flint.app/Contents/MacOS dist/Flint.app/Contents/Resources
-	cp flintctl flint-helper flint-core dist/Flint.app/Contents/MacOS/
+	rm -rf "$(APP_BUNDLE)"
+	mkdir -p "$(APP_BUNDLE)/Contents/MacOS" "$(APP_BUNDLE)/Contents/Resources"
+	cp flintctl flint-helper flint-core "$(APP_BUNDLE)/Contents/MacOS/"
 	# SwiftPM stamps the binary with the deployment target as its SDK, and the
 	# system then draws the app the old way. Put the SDK it was built with.
 	vtool -set-build-version macos 15.0 $$(xcrun --show-sdk-version) -replace \
-		-output dist/Flint.app/Contents/MacOS/Flint macos/.build/release/Flint
-	cp macos/Resources/Info.plist dist/Flint.app/Contents/
-	plutil -replace CFBundleShortVersionString -string $(SHORT) dist/Flint.app/Contents/Info.plist
-	plutil -replace CFBundleVersion -string $(BUILD) dist/Flint.app/Contents/Info.plist
-	cp -R macos/Resources/AppIcon.icns macos/Resources/PirateIcon.png l10n/en.lproj l10n/ru.lproj dist/Flint.app/Contents/Resources/
-	codesign --force --deep --sign - dist/Flint.app
+		-output "$(APP_BUNDLE)/Contents/MacOS/Flint" macos/.build/release/Flint
+	cp macos/Resources/Info.plist "$(APP_BUNDLE)/Contents/"
+	plutil -replace CFBundleIdentifier -string "$(APP_ID)" "$(APP_BUNDLE)/Contents/Info.plist"
+	plutil -replace CFBundleName -string "$(APP_NAME)" "$(APP_BUNDLE)/Contents/Info.plist"
+	plutil -replace CFBundleDisplayName -string "$(APP_NAME)" "$(APP_BUNDLE)/Contents/Info.plist"
+	plutil -replace CFBundleIconFile -string "$(APP_ICON)" "$(APP_BUNDLE)/Contents/Info.plist"
+	plutil -replace CFBundleShortVersionString -string $(SHORT) "$(APP_BUNDLE)/Contents/Info.plist"
+	plutil -replace CFBundleVersion -string $(BUILD) "$(APP_BUNDLE)/Contents/Info.plist"
+	cp -R "$(APP_ICON_SRC)" macos/Resources/PirateIcon.png l10n/en.lproj l10n/ru.lproj "$(APP_BUNDLE)/Contents/Resources/"
+	codesign --force --deep --sign - "$(APP_BUNDLE)"
+
+app-dev:
+	$(MAKE) app CHANNEL=dev
 
 # Flint for Linux, built on Linux: dist/linux/flint/. The packages come from
 # linux/build.sh --package.

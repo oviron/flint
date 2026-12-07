@@ -8,19 +8,28 @@ import (
 
 	winio "github.com/tailscale/go-winio"
 
+	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/say"
 )
 
 // PipeName is where the supervisor listens: a named pipe that only the
 // system and the user the helper was installed for may open.
-const PipeName = `\\.\pipe\flint-helper`
+func PipeName() string { return `\\.\pipe\` + build.Slug() + `-helper` }
+
+// ServiceName is the Windows service name of the helper.
+func ServiceName() string {
+	if build.Dev() {
+		return "FlintDevHelper"
+	}
+	return "FlintHelper"
+}
 
 // SocketPath is the pipe the supervisor listens on.
 func SocketPath() string {
 	if path := os.Getenv("FLINT_HELPER_SOCK"); path != "" {
 		return path
 	}
-	return PipeName
+	return PipeName()
 }
 
 // BaseDir holds what the helper keeps: the files of the cores it runs and its
@@ -30,7 +39,7 @@ func BaseDir() string {
 	if base == "" {
 		base = `C:\ProgramData`
 	}
-	return filepath.Join(base, "Flint")
+	return filepath.Join(base, build.AppName())
 }
 
 // StateDir is where the core that runs as the system keeps its files.
