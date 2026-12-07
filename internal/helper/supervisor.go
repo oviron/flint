@@ -76,6 +76,8 @@ type Supervisor struct {
 	// ResumePath, when set, is where Leave puts the tunnel that runs for the
 	// supervisor started next to bring back (ResumeFile).
 	ResumePath string
+	// OnExit, when set, is called when a core exits and nothing remains active.
+	OnExit func()
 
 	mu      sync.Mutex
 	core    *exec.Cmd
@@ -538,6 +540,12 @@ func (s *Supervisor) start(tunnel bool) error {
 // coreExited is told of every end of a core. One that the supervisor ended
 // itself is no longer its core by then; what is left is a core that died.
 func (s *Supervisor) coreExited(cmd *exec.Cmd) {
+	var onExit func()
+	defer func() {
+		if onExit != nil {
+			onExit()
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.core != cmd {
@@ -555,6 +563,7 @@ func (s *Supervisor) coreExited(cmd *exec.Cmd) {
 		s.release()
 		s.clearProxy()
 		s.status = Status{}
+		onExit = s.OnExit
 		return
 	}
 	blocked := Status{Blocked: true, Mode: was.Mode, Port: was.Port, Server: s.last.Server.Name, Policy: s.last.Policy}

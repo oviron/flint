@@ -48,7 +48,7 @@ func RunLocal(corePath, home string) error {
 	if err != nil {
 		return err
 	}
-	s := &Supervisor{CorePath: corePath, HomeDir: home, Log: file, SystemProxy: userSystemProxy(home)}
+	s := &Supervisor{CorePath: corePath, HomeDir: home, Log: file, SystemProxy: userSystemProxy(home), OnExit: releaseLocalLock}
 	s.Init()
 	local.mu.Lock()
 	local.s, local.log, local.home = s, logPath, home
@@ -143,6 +143,9 @@ func call(req Request, timeout time.Duration) (Response, error) {
 		if req.Mode == ModeTUN {
 			if active(l.Status()) {
 				l.Stop()
+				// Switching from an active local mode to TUN must start TUN even if
+				// OnlyIfRunning was set for the source connection.
+				req.OnlyIfRunning = false
 			}
 			releaseLocalLock()
 			return remote(req, timeout)
@@ -153,6 +156,9 @@ func call(req Request, timeout time.Duration) (Response, error) {
 			if resp, err := remote(Request{Op: OpStop}, 30*time.Second); err != nil {
 				return resp, err
 			}
+			// Switching from an active TUN connection to a local mode must start
+			// the local core even if OnlyIfRunning was set for the source connection.
+			req.OnlyIfRunning = false
 		case err != nil && !IsNotInstalled(err):
 			// A helper that does not answer may hold a tunnel on this port.
 			return resp, say.Errorf("the helper does not answer, so a tunnel may still run: %w", err)
