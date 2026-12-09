@@ -296,16 +296,19 @@ var xhttpAliases = []struct {
 // there is nothing in it.
 func (l *link) xhttpAliases(extra map[string]any) map[string]any {
 	for _, a := range xhttpAliases {
-		raw := l.get(a.param)
+		l.get(a.param)
+		raw := ""
+		for _, v := range l.query[a.param] {
+			switch {
+			case v == "" || v == raw:
+			case raw == "":
+				raw = v
+			default:
+				l.fail(a.param, say.Errorf("%q contradicts %q", v, raw))
+			}
+		}
 		if raw == "" {
 			continue
-		}
-		if values := l.query[a.param]; len(values) > 1 {
-			for _, v := range values[1:] {
-				if v != raw {
-					l.fail(a.param, say.Errorf("%q contradicts %q", v, raw))
-				}
-			}
 		}
 		var value any = raw
 		switch a.key {
@@ -341,7 +344,7 @@ func (l *link) xhttpAliases(extra map[string]any) map[string]any {
 			into, where = m, "extra.xmux."+a.key
 		}
 		if old, ok := into[a.key]; ok {
-			if plain(old) != plain(value) {
+			if plain(old) != plain(value) && !(isZero(old) && isZero(value)) {
 				l.fail(a.param, say.Errorf("%q contradicts %s %v", raw, where, old))
 			}
 			continue

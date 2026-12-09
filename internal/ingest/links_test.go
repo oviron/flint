@@ -104,6 +104,9 @@ func TestXHTTPAliases(t *testing.T) {
 		zo["reuse-settings"].(map[string]any)["max-concurrency"] != "16-32" {
 		t.Fatalf("got %#v", zo)
 	}
+	if zz := mustParse(t, base+"&extra="+url.QueryEscape(`{"xPaddingBytes":0}`)+"&x_padding_bytes=0-0&x_padding_bytes=#zz"); zz.Proxy["xhttp-opts"].(map[string]any)["x-padding-bytes"] != nil {
+		t.Fatalf("got %#v", zz.Proxy)
+	}
 	if e := mustParse(t, base+"&extra=null#e"); e.Proxy["xhttp-opts"].(map[string]any)["reuse-settings"].(map[string]any)["max-concurrency"] != "16-32" {
 		t.Fatalf("got %#v", e.Proxy)
 	}
@@ -115,13 +118,16 @@ func TestXHTTPAliases(t *testing.T) {
 	}
 
 	for link, reason := range map[string]string{
-		base + "&extra=" + extra + "&x_padding_bytes=1-2":          "contradicts extra.xPaddingBytes",
-		base + "&extra=" + extra + "&max_concurrency=8":            "contradicts extra.xmux.maxConcurrency",
-		base + "&keep_alive_period=soon":                           "whole number",
-		base + "&no_grpc_header=yes":                               "expected 0 or 1",
-		base + "&extra=%5B%5D&x_padding_bytes=1-2":                 "not a JSON object",
-		base + "&x_padding_bytes=1-2&x_padding_bytes=3-4":          "\"3-4\" contradicts \"1-2\"",
-		"trojan://pw@a.example:443?type=xhttp&x_padding_bytes=1-2": "VLESS only",
+		base + "&extra=" + extra + "&x_padding_bytes=1-2":                  "contradicts extra.xPaddingBytes",
+		base + "&extra=" + extra + "&max_concurrency=8":                    "contradicts extra.xmux.maxConcurrency",
+		base + "&keep_alive_period=soon":                                   "whole number",
+		base + "&no_grpc_header=yes":                                       "expected 0 or 1",
+		base + "&extra=%5B%5D&x_padding_bytes=1-2":                         "not a JSON object",
+		base + "&x_padding_bytes=1-2&x_padding_bytes=3-4":                  "\"3-4\" contradicts \"1-2\"",
+		base + "&x_padding_bytes=&x_padding_bytes=1-2&x_padding_bytes=3-4": "\"3-4\" contradicts \"1-2\"",
+		base + "&x_padding_bytes=0-0-0":                                    "xPaddingBytes: expected a number or a range",
+		base + "&max_concurrency=8-x":                                      "maxConcurrency: expected a number or a range",
+		"trojan://pw@a.example:443?type=xhttp&x_padding_bytes=1-2":         "VLESS only",
 	} {
 		_, err := Parse(link)
 		if err == nil || !strings.Contains(err.Error(), reason) {

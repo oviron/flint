@@ -249,7 +249,30 @@ var xhttpExtra = map[string]string{
 }
 
 // zeroMeansDefault are the keys of extra a zero leaves at Xray's default.
-var zeroMeansDefault = map[string]bool{"xPaddingBytes": true, "scMaxEachPostBytes": true, "scMinPostsIntervalMs": true}
+var zeroMeansDefault = rangeKeys
+
+// rangeKeys are the keys of extra the core reads as a number or a range.
+var rangeKeys = map[string]bool{"xPaddingBytes": true, "scMaxEachPostBytes": true, "scMinPostsIntervalMs": true}
+
+// isRange says whether a value reads as the core's number or range: n or n-m.
+func isRange(v any) bool {
+	switch t := v.(type) {
+	case int:
+		return t >= 0
+	case string:
+		parts := strings.Split(t, "-")
+		if len(parts) > 2 {
+			return false
+		}
+		for _, part := range parts {
+			if n, err := strconv.Atoi(strings.TrimSpace(part)); err != nil || n < 0 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
 
 // isZero says whether a value of extra is 0, or a range from 0 to 0.
 func isZero(v any) bool {
@@ -259,7 +282,11 @@ func isZero(v any) bool {
 	case float64:
 		return t == 0
 	case string:
-		for _, part := range strings.Split(t, "-") {
+		parts := strings.Split(t, "-")
+		if len(parts) > 2 {
+			return false
+		}
+		for _, part := range parts {
 			if n, err := strconv.Atoi(strings.TrimSpace(part)); err != nil || n != 0 {
 				return false
 			}
@@ -320,6 +347,10 @@ func xhttpOpts(x *object) map[string]any {
 				continue
 			}
 			v := e.scalar(from)
+			if rangeKeys[from] && !isRange(v) {
+				e.fail(from, say.New("expected a number or a range like 100-1000"))
+				continue
+			}
 			// Xray reads a zero here as its default; the core refuses it or
 			// pads with nothing.
 			if zeroMeansDefault[from] && isZero(v) {
@@ -333,9 +364,15 @@ func xhttpOpts(x *object) map[string]any {
 			// Xray; one with nothing but zeros keeps them.
 			set := map[string]any{}
 			for from, to := range xmuxKeys {
-				if m.has(from) {
-					set[to] = fmt.Sprint(m.scalar(from))
+				if !m.has(from) {
+					continue
 				}
+				v := m.scalar(from)
+				if !isRange(v) {
+					m.fail(from, say.New("expected a number or a range like 100-1000"))
+					continue
+				}
+				set[to] = fmt.Sprint(v)
 			}
 			if m.has("hKeepAlivePeriod") {
 				set["h-keep-alive-period"] = m.num("hKeepAlivePeriod")

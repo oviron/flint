@@ -124,6 +124,7 @@ var ru = map[string]string{
 	"%q contradicts %s %v":                                                         "«%s» противоречит %s «%v»",
 	"expected a whole number, got %q":                                              "ожидается целое число, а не «%s»",
 	"%q contradicts %q":                                                            "«%s» противоречит «%s»",
+	"expected a number or a range like 100-1000":                                   "ожидается число или диапазон вида 100-1000",
 	"contradicts %q":                                                               "противоречит «%s»",
 	"the profile has TLS turned off":                                               "в профиле выключен TLS",
 	"expected a string":                                                            "ожидается строка",
