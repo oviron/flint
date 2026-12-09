@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"encoding/base64"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,6 +51,57 @@ func TestVlessLinks(t *testing.T) {
 		q := mustParse(t, "vless://u@d.example:443?security=reality&pbk=K&sni=d.example&fp="+fp+"#"+fp)
 		if q.Proxy["client-fingerprint"] != fp {
 			t.Fatalf("fp=%s: got %#v", fp, q.Proxy["client-fingerprint"])
+		}
+	}
+}
+
+func TestXHTTPAliases(t *testing.T) {
+	const base = "vless://u@c.example:443?type=xhttp&security=reality&pbk=K&sni=c.example&path=%2Fx"
+	x := mustParse(t, base+"&x_padding_bytes=100-1000&no_grpc_header=1&sc_max_each_post_bytes=1000000&sc_min_posts_interval_ms=30"+
+		"&max_concurrency=16-32&max_connections=0&max_reuse_times=0&max_request_times=600-900&max_reusable_secs=1800-3000&keep_alive_period=15#x")
+	want := map[string]any{
+		"path": "/x", "x-padding-bytes": "100-1000", "no-grpc-header": true,
+		"sc-max-each-post-bytes": "1000000", "sc-min-posts-interval-ms": "30",
+		"reuse-settings": map[string]any{
+			"max-concurrency": "16-32", "max-connections": "0", "c-max-reuse-times": "0",
+			"h-max-request-times": "600-900", "h-max-reusable-secs": "1800-3000", "h-keep-alive-period": 15,
+		},
+	}
+	if got := x.Proxy["xhttp-opts"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v", got)
+	}
+	if err := Check(x); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only padding: the xmux defaults stay.
+	p := mustParse(t, base+"&x_padding_bytes=100-1000#p")
+	po := p.Proxy["xhttp-opts"].(map[string]any)
+	if po["x-padding-bytes"] != "100-1000" || po["reuse-settings"].(map[string]any)["max-concurrency"] != "16-32" {
+		t.Fatalf("got %#v", po)
+	}
+
+	// An alias that says what extra says is fine; it joins an xmux extra has.
+	extra := url.QueryEscape(`{"xPaddingBytes":"100-1000","xmux":{"maxConcurrency":"1"}}`)
+	b := mustParse(t, base+"&extra="+extra+"&x_padding_bytes=100-1000&max_connections=4#b")
+	bo := b.Proxy["xhttp-opts"].(map[string]any)
+	if bo["x-padding-bytes"] != "100-1000" ||
+		!reflect.DeepEqual(bo["reuse-settings"], map[string]any{"max-concurrency": "1", "max-connections": "4"}) {
+		t.Fatalf("got %#v", bo)
+	}
+
+	for link, reason := range map[string]string{
+		base + "&extra=" + extra + "&x_padding_bytes=1-2":          "contradicts extra.xPaddingBytes",
+		base + "&extra=" + extra + "&max_concurrency=8":            "contradicts extra.xmux.maxConcurrency",
+		base + "&keep_alive_period=soon":                           "whole number",
+		base + "&no_grpc_header=yes":                               "expected 0 or 1",
+		base + "&extra=%5B%5D&x_padding_bytes=1-2":                 "not a JSON object",
+		base + "&extra=null":                                       "not a JSON object",
+		"trojan://pw@a.example:443?type=xhttp&x_padding_bytes=1-2": "VLESS only",
+	} {
+		_, err := Parse(link)
+		if err == nil || !strings.Contains(err.Error(), reason) {
+			t.Errorf("%s: got %v, want a refusal that says %q", link, err, reason)
 		}
 	}
 }

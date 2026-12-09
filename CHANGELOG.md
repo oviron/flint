@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.4] - 2026-12-09
+
+XHTTP share links with padding and connection reuse parameters.
+
+- All systems: a VLESS XHTTP link that carries `x_padding_bytes`, `no_grpc_header`, `sc_max_each_post_bytes`, `sc_min_posts_interval_ms` or the connection reuse parameters (`max_concurrency`, `max_connections`, `max_reuse_times`, `max_request_times`, `max_reusable_secs`, `keep_alive_period`) now imports instead of being refused as having unsupported parameters. They are read as the same settings in `extra`; a link where the two disagree is refused and says which one.
+
 ## [0.2.3] - 2026-12-07
 
 Hybrid post-quantum release signatures and settings concurrency fixes.
