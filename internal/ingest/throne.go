@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/oviron/flint/internal/say"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -247,6 +248,54 @@ var xhttpExtra = map[string]string{
 	"noGRPCHeader":         "no-grpc-header",
 }
 
+// zeroMeansDefault are the keys of extra a zero leaves at Xray's default.
+var zeroMeansDefault = rangeKeys
+
+// rangeKeys are the keys of extra the core reads as a number or a range.
+var rangeKeys = map[string]bool{"xPaddingBytes": true, "scMaxEachPostBytes": true, "scMinPostsIntervalMs": true}
+
+// isRange says whether a value reads as the core's number or range: n or n-m.
+func isRange(v any) bool {
+	switch t := v.(type) {
+	case int:
+		return t >= 0
+	case string:
+		parts := strings.Split(t, "-")
+		if len(parts) > 2 {
+			return false
+		}
+		for _, part := range parts {
+			if n, err := strconv.Atoi(strings.TrimSpace(part)); err != nil || n < 0 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// isZero says whether a value of extra is 0, or a range from 0 to 0.
+func isZero(v any) bool {
+	switch t := v.(type) {
+	case int:
+		return t == 0
+	case float64:
+		return t == 0
+	case string:
+		parts := strings.Split(t, "-")
+		if len(parts) > 2 {
+			return false
+		}
+		for _, part := range parts {
+			if n, err := strconv.Atoi(strings.TrimSpace(part)); err != nil || n != 0 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 var xmuxKeys = map[string]string{
 	"maxConcurrency":   "max-concurrency",
 	"maxConnections":   "max-connections",
@@ -290,21 +339,50 @@ func xhttpOpts(x *object) map[string]any {
 		}
 		host, mode = same("host", host), same("mode", mode)
 		for from, to := range xhttpExtra {
-			if e.has(from) {
-				opts[to] = e.scalar(from)
+			if !e.has(from) {
+				continue
 			}
+			if from == "noGRPCHeader" {
+				opts[to] = e.boolean(from)
+				continue
+			}
+			v := e.scalar(from)
+			if rangeKeys[from] && !isRange(v) {
+				e.fail(from, say.New("expected a number or a range like 100-1000"))
+				continue
+			}
+			// Xray reads a zero here as its default; the core refuses it or
+			// pads with nothing.
+			if zeroMeansDefault[from] && isZero(v) {
+				continue
+			}
+			opts[to] = v
 		}
 		if e.has("xmux") {
 			m := e.obj("xmux")
-			// A partly set xmux turns the defaults of its other keys off in Xray.
-			reuse = map[string]any{}
+			// A partly set xmux turns the defaults of its other keys off in
+			// Xray; one with nothing but zeros keeps them.
+			set := map[string]any{}
 			for from, to := range xmuxKeys {
-				if m.has(from) {
-					reuse[to] = fmt.Sprint(m.scalar(from))
+				if !m.has(from) {
+					continue
 				}
+				v := m.scalar(from)
+				if !isRange(v) {
+					m.fail(from, say.New("expected a number or a range like 100-1000"))
+					continue
+				}
+				set[to] = fmt.Sprint(v)
 			}
 			if m.has("hKeepAlivePeriod") {
-				reuse["h-keep-alive-period"] = m.num("hKeepAlivePeriod")
+				set["h-keep-alive-period"] = m.num("hKeepAlivePeriod")
+			}
+			allZero := true
+			for _, v := range set {
+				allZero = allZero && isZero(v)
+			}
+			if !allZero {
+				reuse = set
 			}
 		}
 	}

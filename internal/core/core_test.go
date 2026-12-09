@@ -41,6 +41,7 @@ func TestTheCoreTakesWhatTheImporterWrites(t *testing.T) {
 		"vless://11111111-2222-3333-4444-555555555555@a.example:443?type=ws&security=tls&sni=a.example&path=%2Fws%3Fed%3D2048&host=a.example&fp=firefox#ws",
 		"vless://11111111-2222-3333-4444-555555555555@a.example:443?type=grpc&security=tls&sni=a.example&serviceName=svc#grpc",
 		"vless://11111111-2222-3333-4444-555555555555@a.example:443?type=xhttp&security=reality&pbk=3Vc1vBHa3AP1gEhQb0zJdzLPpGhy2RK4n5eCoR9dSUk&sni=a.example&path=%2Fx&mode=packet-up#xhttp",
+		"vless://11111111-2222-3333-4444-555555555555@a.example:443?type=xhttp&security=reality&pbk=3Vc1vBHa3AP1gEhQb0zJdzLPpGhy2RK4n5eCoR9dSUk&sni=a.example&path=%2Fx&mode=packet-up&x_padding_bytes=100-1000&no_grpc_header=1&sc_max_each_post_bytes=500000&sc_min_posts_interval_ms=0&max_concurrency=8&keep_alive_period=15#xhttp-aliases",
 		"trojan://password@tr.example:443?security=tls&sni=tr.example&type=ws&path=%2Ft#trojan",
 		"hysteria2://password@h.example:8443?sni=h.example&insecure=1&obfs=salamander&obfs-password=pw#hy2",
 		"tuic://11111111-2222-3333-4444-555555555555:password@t.example:443?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=t.example#tuic",
