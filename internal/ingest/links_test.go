@@ -90,13 +90,37 @@ func TestXHTTPAliases(t *testing.T) {
 		t.Fatalf("got %#v", bo)
 	}
 
+	// JSON writes a number as 1e+06; the same number in the alias agrees.
+	n := mustParse(t, base+"&extra="+url.QueryEscape(`{"scMaxEachPostBytes":1000000,"noGRPCHeader":true}`)+"&sc_max_each_post_bytes=1000000&no_grpc_header=true#n")
+	if no := n.Proxy["xhttp-opts"].(map[string]any); no["sc-max-each-post-bytes"] != 1000000 || no["no-grpc-header"] != true {
+		t.Fatalf("got %#v", no)
+	}
+
+	// Zero is Xray's default: no padding of nothing, no post size the core
+	// refuses, and xmux with nothing but zeros keeps the defaults.
+	z := mustParse(t, base+"&x_padding_bytes=0&sc_max_each_post_bytes=0&sc_min_posts_interval_ms=0-0&keep_alive_period=0&max_connections=0#z")
+	zo := z.Proxy["xhttp-opts"].(map[string]any)
+	if _, ok := zo["x-padding-bytes"]; ok || zo["sc-max-each-post-bytes"] != nil || zo["sc-min-posts-interval-ms"] != nil ||
+		zo["reuse-settings"].(map[string]any)["max-concurrency"] != "16-32" {
+		t.Fatalf("got %#v", zo)
+	}
+	if e := mustParse(t, base+"&extra=null#e"); e.Proxy["xhttp-opts"].(map[string]any)["reuse-settings"].(map[string]any)["max-concurrency"] != "16-32" {
+		t.Fatalf("got %#v", e.Proxy)
+	}
+
+	// A flag that does not read is said once, not again as a contradiction.
+	if _, err := Parse(base + "&extra=" + url.QueryEscape(`{"noGRPCHeader":true}`) + "&no_grpc_header=yes"); err == nil ||
+		!strings.Contains(err.Error(), "expected 0 or 1") || strings.Contains(err.Error(), "contradicts") {
+		t.Fatalf("got %v", err)
+	}
+
 	for link, reason := range map[string]string{
 		base + "&extra=" + extra + "&x_padding_bytes=1-2":          "contradicts extra.xPaddingBytes",
 		base + "&extra=" + extra + "&max_concurrency=8":            "contradicts extra.xmux.maxConcurrency",
 		base + "&keep_alive_period=soon":                           "whole number",
 		base + "&no_grpc_header=yes":                               "expected 0 or 1",
 		base + "&extra=%5B%5D&x_padding_bytes=1-2":                 "not a JSON object",
-		base + "&extra=null":                                       "not a JSON object",
+		base + "&x_padding_bytes=1-2&x_padding_bytes=3-4":          "\"3-4\" contradicts \"1-2\"",
 		"trojan://pw@a.example:443?type=xhttp&x_padding_bytes=1-2": "VLESS only",
 	} {
 		_, err := Parse(link)

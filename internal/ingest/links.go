@@ -254,7 +254,7 @@ func (l *link) transport(p map[string]any, xhttp bool) {
 		}
 		var parsed map[string]any
 		if extra := l.get("extra"); extra != "" {
-			if err := json.Unmarshal([]byte(extra), &parsed); err != nil || parsed == nil {
+			if err := json.Unmarshal([]byte(extra), &parsed); err != nil {
 				l.fail("extra", say.New("is not a JSON object"))
 				parsed = nil
 			}
@@ -300,10 +300,23 @@ func (l *link) xhttpAliases(extra map[string]any) map[string]any {
 		if raw == "" {
 			continue
 		}
+		if values := l.query[a.param]; len(values) > 1 {
+			for _, v := range values[1:] {
+				if v != raw {
+					l.fail(a.param, say.Errorf("%q contradicts %q", v, raw))
+				}
+			}
+		}
 		var value any = raw
 		switch a.key {
 		case "noGRPCHeader":
-			value = l.flag(a.param)
+			switch raw {
+			case "0", "1", "false", "true":
+				value = l.flag(a.param)
+			default:
+				l.flag(a.param) // says what is wrong
+				continue
+			}
 		case "hKeepAlivePeriod":
 			n, err := strconv.Atoi(strings.TrimSpace(raw))
 			if err != nil {
@@ -328,7 +341,7 @@ func (l *link) xhttpAliases(extra map[string]any) map[string]any {
 			into, where = m, "extra.xmux."+a.key
 		}
 		if old, ok := into[a.key]; ok {
-			if fmt.Sprint(old) != fmt.Sprint(value) {
+			if plain(old) != plain(value) {
 				l.fail(a.param, say.Errorf("%q contradicts %s %v", raw, where, old))
 			}
 			continue
@@ -336,6 +349,14 @@ func (l *link) xhttpAliases(extra map[string]any) map[string]any {
 		into[a.key] = value
 	}
 	return extra
+}
+
+// plain writes a value of extra as a link would: JSON's 1e+06 as 1000000.
+func plain(v any) string {
+	if f, ok := v.(float64); ok && f == float64(int64(f)) {
+		return strconv.FormatInt(int64(f), 10)
+	}
+	return fmt.Sprint(v)
 }
 
 func vlessLink(l *link) map[string]any {
