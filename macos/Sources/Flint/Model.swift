@@ -330,9 +330,19 @@ final class Model {
     }
 
     /// Sends the crashes kept on this computer, once, whatever the switch.
-    func sendCrashes() { send("sendCrashes") { _ in NotificationCenter.default.post(name: .modelChanged, object: self) } }
+    func sendCrashes(then done: ((String?) -> Void)? = nil) {
+        send("sendCrashes") { reply in
+            NotificationCenter.default.post(name: .modelChanged, object: self)
+            done?(reply.error)
+        }
+    }
 
-    func discardCrashes() { send("discardCrashes") { _ in NotificationCenter.default.post(name: .modelChanged, object: self) } }
+    func discardCrashes(then done: ((String?) -> Void)? = nil) {
+        send("discardCrashes") { reply in
+            NotificationCenter.default.post(name: .modelChanged, object: self)
+            done?(reply.error)
+        }
+    }
 
     /// Deletes the reports and events that wait to be sent.
     func clearTelemetry() { send("clearTelemetry") { _ in NotificationCenter.default.post(name: .modelChanged, object: self) } }
