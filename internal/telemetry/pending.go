@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Record is a crash as a report carries it, and as it is kept on this
@@ -18,8 +19,12 @@ type Record struct {
 	// "ips" or "window" (see Crash).
 	Process string `json:"process"`
 	Kind    string `json:"kind"`
-	// Time is when it happened, in Unix seconds.
+	// Time is when it happened, in Unix seconds, as the windows show it.
 	Time int64 `json:"time"`
+	// At is when it happened, when that is known; a crash of unknown time,
+	// as an earlier one in a crash file read late, is never sent unasked.
+	// Record sets a crash with neither to now.
+	At time.Time `json:"-"`
 	// Type is the error's type: "panic", "SIGSEGV", "EXC_BAD_ACCESS", the
 	// exception of the window.
 	Type string `json:"type"`

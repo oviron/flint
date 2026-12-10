@@ -69,7 +69,7 @@ func parseIPS(data []byte, bundleID string, mod time.Time) (Record, bool) {
 	if ex.Subtype != "" {
 		summary += ": " + ex.Subtype
 	}
-	rec := Record{Process: "app", Kind: "ips", Time: at.Unix(), Type: typ, Summary: Scrub(summary)}
+	rec := Record{Process: "app", Kind: "ips", Time: at.Unix(), At: at, Type: typ, Summary: Scrub(summary)}
 	if ex.Signal != "" {
 		rec.Tags = map[string]string{"signal": ex.Signal}
 	}

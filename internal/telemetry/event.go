@@ -6,6 +6,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -112,6 +113,7 @@ func (r release) crashEvent(c Record) event {
 	if c.Detail != "" {
 		e.Extra = map[string]string{"detail": c.Detail}
 	}
+	e.fit()
 	return e
 }
 
@@ -122,8 +124,9 @@ func (r release) reportEvent(text, log string, now time.Time) event {
 	e.Message = &eventMessage{Formatted: Scrub(text)}
 	e.Tags["report"] = "user"
 	if log != "" {
-		e.Extra = map[string]string{"log": tailBytes(Scrub(log), maxLog)}
+		e.Extra = map[string]string{"log": tailBytes(ScrubLog(log), maxLog)}
 	}
+	e.fit()
 	return e
 }
 
@@ -187,9 +190,86 @@ func (r *Reporter) post(ctx context.Context, e event) error {
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode/100 != 2 {
-		return say.Errorf("the collector answered %s", resp.Status)
+		return say.Errorf("the collector answered %s", answer{resp.StatusCode, resp.Status})
 	}
 	return nil
+}
+
+// answer is the status the collector answered a report with.
+type answer struct {
+	code int
+	text string
+}
+
+func (a answer) Error() string { return a.text }
+
+// refused reports whether the collector answered that it will never take
+// the report: a status of 4xx other than a timeout or too many requests.
+func refused(err error) bool {
+	var a answer
+	if !errors.As(err, &a) {
+		return false
+	}
+	return a.code/100 == 4 && a.code != http.StatusRequestTimeout && a.code != http.StatusTooManyRequests
+}
+
+// maxEvent is how large a report may be, well below what the collector
+// takes (Bugsink: 1 MiB).
+const maxEvent = 512 << 10
+
+// fit cuts an event until it is at most maxEvent: the longest extra text
+// first, then the oldest frames, then the message.
+func (e *event) fit() {
+	for range 64 {
+		data, err := json.Marshal(e)
+		if err != nil || len(data) <= maxEvent {
+			return
+		}
+		over := len(data) - maxEvent
+		if k := longestExtra(e.Extra); k != "" && len(e.Extra[k]) > 1024 {
+			e.Extra[k] = tailBytes(e.Extra[k], max(len(e.Extra[k])-over, len(e.Extra[k])/2))
+			continue
+		}
+		if e.Exception != nil && len(e.Exception.Values) > 0 {
+			ex := &e.Exception.Values[0]
+			if ex.Stacktrace != nil && len(ex.Stacktrace.Frames) > 1 {
+				// The frames nearest the crash are the last.
+				frames := ex.Stacktrace.Frames
+				ex.Stacktrace.Frames = frames[len(frames)/2:]
+				continue
+			}
+			if len(ex.Value) > 1024 {
+				ex.Value = cut(ex.Value, len(ex.Value)/2)
+				continue
+			}
+		}
+		if e.Message != nil && len(e.Message.Formatted) > 1024 {
+			e.Message.Formatted = cut(e.Message.Formatted, len(e.Message.Formatted)/2)
+			continue
+		}
+		return
+	}
+}
+
+func longestExtra(extra map[string]string) string {
+	longest := ""
+	for k, v := range extra {
+		if longest == "" || len(v) > len(extra[longest]) {
+			longest = k
+		}
+	}
+	return longest
+}
+
+// cut is the first n bytes of text, not in the middle of a character.
+func cut(text string, n int) string {
+	if len(text) <= n {
+		return text
+	}
+	for n > 0 && text[n]&0xc0 == 0x80 {
+		n--
+	}
+	return text[:n]
 }
 
 // tailBytes is the last max bytes of text, cut at a line where it can.

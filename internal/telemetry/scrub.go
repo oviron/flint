@@ -173,7 +173,10 @@ func newWho(home, name string, windows bool) who {
 			// C:\Users\name and C:/Users/name alike.
 			pattern = strings.ReplaceAll(pattern, `\\`, `[\\/]`)
 		}
-		w.home = regexp.MustCompile(flags + pattern + `\b`)
+		// The folder ends where its name ends: at a separator, the end of
+		// the text or a character no name has. Go's \b knows only ASCII, and
+		// would keep /Users/иван.
+		w.home = regexp.MustCompile(flags + `(` + pattern + `)([^\p{L}\p{N}_.\-]|$)`)
 	}
 	// A name of one or two letters would take parts of every word. Not in
 	// paths: those in the home folder are cut above, and a module path may
@@ -183,7 +186,8 @@ func newWho(home, name string, windows bool) who {
 		if windows {
 			options |= regexp2.IgnoreCase
 		}
-		re, err := regexp2.Compile(`(?<![\w./\\-])`+regexp2.Escape(name)+`(?![\w./\\-])`, options)
+		// Letters of any script: RE2's \w is ASCII alone.
+		re, err := regexp2.Compile(`(?<![\p{L}\p{N}_./\\-])`+regexp2.Escape(name)+`(?![\p{L}\p{N}_./\\-])`, options)
 		if err == nil {
 			re.MatchTimeout = scrubTimeout
 			w.user = re
@@ -194,7 +198,7 @@ func newWho(home, name string, windows bool) who {
 
 func (w who) scrub(text string) string {
 	if w.home != nil {
-		text = w.home.ReplaceAllLiteralString(text, "~")
+		text = w.home.ReplaceAllString(text, "~${2}")
 	}
 	if w.user != nil {
 		out, err := w.user.Replace(text, "<user>", -1, -1)

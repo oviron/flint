@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,6 +17,7 @@ import (
 	"time"
 
 	"github.com/oviron/flint/internal/ingest"
+	"github.com/oviron/flint/internal/telemetry/crash"
 )
 
 // The test binary doubles as the core: with FAKE_CORE set it speaks the core's
@@ -802,5 +806,37 @@ func TestOnlyIfRunningDoesNotStartStoppedCore(t *testing.T) {
 	}
 	if st := s.Status(); st.Running {
 		t.Fatalf("OnlyIfRunning started a stopped core: %+v", st)
+	}
+}
+
+// The app reads the crash file of the core it runs where the core is told
+// to keep its files.
+func TestLocalCoreCrashLogIsInTheCoresHome(t *testing.T) {
+	home := t.TempDir()
+	s := &Supervisor{CorePath: "flint-core", HomeDir: home}
+	cmd, err := s.coreCommand(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.Index(cmd.Args, "-home")
+	if i < 0 || filepath.Dir(LocalCoreCrashLog(home)) != cmd.Args[i+1] {
+		t.Fatalf("%v, %s", cmd.Args, LocalCoreCrashLog(home))
+	}
+}
+
+type failing struct{}
+
+func (failing) Write([]byte) (int, error) { return 0, errors.New("no space left on device") }
+
+// A log that cannot be written does not stop the pipe being read, and the
+// tail still keeps the end.
+func TestCoreOutputIsDrainedWhenTheLogFails(t *testing.T) {
+	tail := crash.NewTail(64)
+	w := keepDraining{tail, failing{}}
+	if n, err := w.Write([]byte("panic: boom\n")); n != 12 || err != nil {
+		t.Fatalf("%d, %v", n, err)
+	}
+	if string(tail.Bytes()) != "panic: boom\n" {
+		t.Fatalf("%q", tail.Bytes())
 	}
 }
