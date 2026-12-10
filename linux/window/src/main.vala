@@ -59,7 +59,7 @@ public class Flint.App : Adw.Application {
                 if (page != "") {
                     window.show_page (page);
                 }
-                window.present ();
+                window.present_window ();
             } else if (page != "") {
                 // Still waiting for the first state: one window, one socket.
                 pending_page = page;
@@ -127,7 +127,7 @@ public class Flint.App : Adw.Application {
             if (pending_token != "") {
                 window.set_startup_id (pending_token);
             }
-            window.present ();
+            window.present_window ();
             release ();
         });
         // The host takes the window for one from its hello on, and may ask

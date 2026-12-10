@@ -23,6 +23,8 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     Gtk.SearchEntry search;
     Gtk.MenuButton main_menu;
     Adw.Banner banner;
+    CrashBanner crashes;
+    bool asking_consent;
     Gtk.Box body;
     Gtk.Stack stack;
     Page? current;
@@ -57,7 +59,7 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
             if (token != "") {
                 set_startup_id (token);
             }
-            present ();
+            present_window ();
         });
         // The command line may have changed the lists while the window was aside.
         notify["is-active"].connect (() => {
@@ -75,6 +77,15 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
             }
             return false;
         });
+    }
+
+    public void present_window () {
+        present ();
+        var state = agent.app.telemetry;
+        if (state != null && state.enabled && !state.asked && !asking_consent && visible_dialog == null) {
+            asking_consent = true;
+            Telemetry.ask_consent.begin (this, () => asking_consent = false);
+        }
     }
 
     void build () {
@@ -165,6 +176,8 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         // height of a banner on one line, and a wrapped one covered it.
         body = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         body.append (banner);
+        crashes = new CrashBanner (agent);
+        body.append (crashes);
         body.append (stack);
 
         var content_view = new Adw.ToolbarView ();
@@ -378,6 +391,7 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         title = agent.s.test ? "Flint — " + L.t ("Test environment") : "Flint";
         header.view.visible = current.shows_status;
         header.update (current.shows_status);
+        crashes.update ();
         current.update (force);
         update_toolbar ();
     }

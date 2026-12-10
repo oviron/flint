@@ -1,5 +1,5 @@
 // The settings page: protection, the local port and the network, what
-// happens at start, updates, backups, the helper and the license, as
+// happens at start, updates, telemetry, backups, the helper and the license, as
 // SettingsPage.cs and SettingsWindow.swift lay them out, in the rows of
 // libadwaita. There is no shortcut to connect: the host offers none on Linux
 // (app.noHotKey), as Wayland gives one only through a portal.
@@ -18,6 +18,13 @@ public class Flint.SettingsView : Object, Flint.Page {
     Adw.SwitchRow auto_connect;
     Adw.SwitchRow pirate;
     Adw.SwitchRow auto_update;
+    Adw.SwitchRow crash_reports;
+    Adw.SwitchRow usage_stats;
+    Gtk.Label reports_note;
+    Gtk.FlowBox reports_actions;
+    Gtk.Button delete_unsent;
+    Gtk.Button what_is_sent;
+    bool clearing_telemetry;
     Field port;
     Field auth;
     Field dns;
@@ -64,6 +71,12 @@ public class Flint.SettingsView : Object, Flint.Page {
         auto_connect = null;
         pirate = null;
         auto_update = null;
+        crash_reports = null;
+        usage_stats = null;
+        reports_note = null;
+        reports_actions = null;
+        delete_unsent = null;
+        what_is_sent = null;
         port = null;
         auth = null;
         dns = null;
@@ -164,6 +177,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         update_row.add_suffix (update_button);
         auto_update = switch_row (L.t ("Check for updates automatically"), L.t ("Once a day, on GitHub."), (on) => agent.set_auto_update (on));
         system_page.add (group ({ update_row, auto_update }));
+        system_page.add (telemetry_group ());
 
         var backup = group ({
             action_row (L.t ("Save a Backup…"), "document-save-symbolic", save_backup),
@@ -195,7 +209,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         helper.add_suffix (remove_helper);
         system_page.add (group ({ helper }));
 
-        var license = action_row (L.t ("License"), "adw-external-link-symbolic", () => open_uri (LICENSE));
+        var license = action_row (L.t ("License"), "adw-external-link-symbolic", () => Ui.open_uri.begin (window, LICENSE));
         license.subtitle = L.t ("GNU GPL-3.0, without warranty. Powered by mihomo (GPL-3.0).");
         license.tooltip_text = L.t ("Source & License…");
         system_page.add (group ({ license, action_row (L.t ("About Flint"), "go-next-symbolic", about) }));
@@ -225,6 +239,91 @@ public class Flint.SettingsView : Object, Flint.Page {
             g.add (r);
         }
         return g;
+    }
+
+    Adw.PreferencesGroup telemetry_group () {
+        crash_reports = switch_row (L.t ("Send crash reports"),
+            L.t ("When Flint, its core or its helper fails. Otherwise a crash stays on this computer and Flint offers to send it."),
+            (on) => change_consent.begin (on, null));
+        usage_stats = switch_row (L.t ("Send usage statistics"),
+            L.t ("Short events such as a start or a connection, with fixed labels: no names, addresses or IDs."),
+            (on) => change_consent.begin (null, on));
+
+        var report = new Gtk.Button.with_label (L.t ("Report a Problem…"));
+        report.clicked.connect (() => new ReportDialog (agent).present (window));
+        delete_unsent = new Gtk.Button.with_label (L.t ("Delete Unsent"));
+        delete_unsent.clicked.connect (() => clear_telemetry.begin ());
+        what_is_sent = new Gtk.Button.with_label (L.t ("What Is Sent…"));
+        what_is_sent.clicked.connect (() => {
+            var state = agent.app.telemetry;
+            if (state != null && state.privacy != "") {
+                Ui.open_uri.begin (window, state.privacy);
+            }
+        });
+        reports_actions = new Gtk.FlowBox ();
+        reports_actions.selection_mode = Gtk.SelectionMode.NONE;
+        reports_actions.halign = Gtk.Align.START;
+        reports_actions.min_children_per_line = 1;
+        reports_actions.max_children_per_line = 3;
+        reports_actions.column_spacing = 6;
+        reports_actions.row_spacing = 6;
+        reports_actions.append (report);
+        reports_actions.append (delete_unsent);
+        reports_actions.append (what_is_sent);
+
+        reports_note = Ui.label ("", { "dim-label", "caption" });
+        reports_note.wrap = true;
+        var details = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
+        details.margin_start = details.margin_end = 12;
+        details.margin_top = details.margin_bottom = 10;
+        details.append (Ui.label (L.t ("Reports and statistics")));
+        details.append (reports_note);
+        details.append (reports_actions);
+        var reports = new Adw.PreferencesRow ();
+        reports.title = L.t ("Reports and statistics");
+        reports.activatable = false;
+        reports.child = details;
+        return group ({ crash_reports, usage_stats, reports });
+    }
+
+    void show_telemetry () {
+        var state = agent.app.telemetry;
+        var enabled = state != null && state.enabled;
+        crash_reports.visible = usage_stats.visible = reports_actions.visible = enabled;
+        crash_reports.active = enabled && state.crashes;
+        usage_stats.active = enabled && state.stats;
+        delete_unsent.sensitive = enabled && state.queued > 0 && !clearing_telemetry;
+        what_is_sent.sensitive = enabled && state.privacy != "";
+        if (!enabled) {
+            reports_note.label = L.t ("This build sends nothing: only Flint's own builds send reports.");
+        } else if (state.queued > 0) {
+            reports_note.label = L.f ("Waiting to be sent: %d", state.queued);
+        } else {
+            reports_note.label = L.t ("Nothing is waiting to be sent.");
+        }
+    }
+
+    async void change_consent (bool? crashes, bool? stats) {
+        var reply = yield agent.consent (crashes, stats);
+        if (!reply.ok) {
+            if (root_box != null) {
+                update (false);
+            }
+            Ui.toast (Markup.escape_text (reply.error));
+        }
+    }
+
+    async void clear_telemetry () {
+        clearing_telemetry = true;
+        delete_unsent.sensitive = false;
+        var reply = yield agent.ask ("clearTelemetry");
+        clearing_telemetry = false;
+        if (root_box != null) {
+            update (false);
+        }
+        if (!reply.ok) {
+            Ui.toast (Markup.escape_text (reply.error));
+        }
     }
 
     delegate void Turned (bool on);
@@ -372,6 +471,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         show_field (dns, s.view.dns);
         dns.entry.sensitive = !s.busy;
         show_update ();
+        show_telemetry ();
         show_helper ();
         filling = false;
     }
@@ -436,7 +536,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         } else if (u.can_install) {
             agent.install_update.begin ();
         } else if (u.page != "") {
-            open_uri (u.page);
+            Ui.open_uri.begin (window, u.page);
         }
     }
 
@@ -532,17 +632,6 @@ public class Flint.SettingsView : Object, Flint.Page {
         if (!reply.ok) {
             yield Ui.say (L.t ("The backup was not restored"), reply.error);
         }
-    }
-
-    void open_uri (string uri) {
-        var launcher = new Gtk.UriLauncher (uri);
-        launcher.launch.begin (window, null, (obj, res) => {
-            try {
-                launcher.launch.end (res);
-            } catch (Error e) {
-                // No browser to open it: the address is where people find it anyway.
-            }
-        });
     }
 
     void about () {

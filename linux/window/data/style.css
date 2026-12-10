@@ -20,6 +20,10 @@
   padding: 12px 12px 12px 12px;
 }
 
+.crash-banner {
+  padding: 12px;
+}
+
 .status-header.narrow .linked > button {
   padding-left: 10px;
   padding-right: 10px;
