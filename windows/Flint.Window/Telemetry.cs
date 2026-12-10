@@ -74,6 +74,7 @@ internal static class TelemetryDialogs
                 errorScroll),
             Primary = L.T("Send"),
             CanSubmit = CanSend,
+            HoldOpenWhileSubmitting = true,
             OnPrimary = async _ =>
             {
                 input.IsReadOnly = true;
