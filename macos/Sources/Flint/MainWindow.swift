@@ -55,6 +55,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
             self?.pageChanged()
         }
         NotificationCenter.default.addObserver(self, selector: #selector(pageChanged), name: .modelChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(askConsent), name: .modelChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(pageChanged), name: .statsChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(pageChanged), name: .connectionsPaused, object: nil)
         pageChanged()
@@ -62,6 +63,11 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The question about reports, once, when the window is there.
+    @objc func askConsent() {
+        if let window { TelemetryConsent.askIfNeeded(on: window) }
+    }
 
     @objc private func pageChanged() {
         guard let window else { return }
@@ -381,6 +387,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 /// The header that is always there, and one page under it.
 final class ContentViewController: NSViewController {
     private let header = HeaderView()
+    private let banner = CrashBanner()
     private let container = NSView()
     private var current: NSViewController?
     private(set) var page = Page.servers
@@ -392,17 +399,23 @@ final class ContentViewController: NSViewController {
     override func loadView() {
         let root = NSView()
         header.translatesAutoresizingMaskIntoConstraints = false
-        container.translatesAutoresizingMaskIntoConstraints = false
+        // The banner, when there is one, takes its place between the header and the page.
+        let below = NSStackView(views: [banner, container])
+        below.orientation = .vertical
+        below.alignment = .width
+        below.spacing = 0
+        below.translatesAutoresizingMaskIntoConstraints = false
+        container.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .vertical)
         root.addSubview(header)
-        root.addSubview(container)
+        root.addSubview(below)
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            container.topAnchor.constraint(equalTo: header.bottomAnchor),
-            container.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            container.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            container.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            below.topAnchor.constraint(equalTo: header.bottomAnchor),
+            below.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            below.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            below.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
         view = root
     }
