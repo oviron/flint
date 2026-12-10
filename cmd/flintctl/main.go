@@ -41,6 +41,9 @@ const usage = `usage:
   flintctl delay [SERVER...]                measure servers one by one: a connection and a small request
   flintctl helper install | uninstall       set up or remove the privileged helper (run with sudo)
   flintctl config -tun | -local-port N      print the config the core would run (it contains credentials)
+  flintctl telemetry status | on [-crashes-only] | off
+                                            crash reports and usage statistics: show what is set, send them
+                                              (only crash reports with -crashes-only), or send nothing
   flintctl version                          print the version
 `
 
@@ -133,6 +136,13 @@ func main() {
 	}
 	if os.Args[1] == "version" {
 		fmt.Println(build.Version)
+		return
+	}
+	if os.Args[1] == "telemetry" {
+		if err := cmdTelemetry(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "flintctl:", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if os.Args[1] == "helper" {

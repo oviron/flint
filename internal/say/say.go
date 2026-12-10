@@ -5,6 +5,7 @@ package say
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"unicode"
@@ -114,3 +115,38 @@ func Text(err error) string {
 }
 
 var catalogs = map[string]map[string]string{"ru": ru}
+
+// Contains reports whether text holds the message made from format, in
+// English or in any language there is a catalog for: the words of the format
+// between its verbs, in order. It lets a fixed label be put on a message
+// that reached the caller as text.
+func Contains(text, format string) bool {
+	if holds(text, format) {
+		return true
+	}
+	for _, catalog := range catalogs {
+		if translated, ok := catalog[format]; ok && holds(text, translated) {
+			return true
+		}
+	}
+	return false
+}
+
+func holds(text, format string) bool {
+	parts := verbs.Split(format, -1)
+	found := false
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		i := strings.Index(text, part)
+		if i < 0 {
+			return false
+		}
+		text, found = text[i+len(part):], true
+	}
+	return found
+}
+
+var verbs = regexp.MustCompile(`%(\[\d+\])?[-+# 0]*\d*(\.\d+)?[a-zA-Z%]`)

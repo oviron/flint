@@ -69,6 +69,7 @@ sources += files('src/pages/routing.vala', 'src/pages/routing_editor.vala')
 sources += files('src/pages/connections.vala')
 sources += files('src/pages/log.vala')
 sources += files('src/pages/settings.vala')
+sources += files('src/telemetry.vala')
 
 executable('flint-window', sources, resources,
   dependencies: deps,

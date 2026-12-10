@@ -47,6 +47,9 @@ public sealed class MainWindow : Window
     readonly Button pause = new();
     readonly TextBox search = Ui.Field("", "", 220);
     readonly Grid dialogs = new();
+    readonly CrashBanner crashBanner;
+    bool consentOffered;
+    Dialog? consentDialog;
     IPage current;
     string page = "servers";
     string shownLang = "";
@@ -62,6 +65,7 @@ public sealed class MainWindow : Window
     public MainWindow(Agent agent, string? startPage)
     {
         Agent = agent;
+        crashBanner = new CrashBanner(agent);
         ReadPrefs();
         Title = "Flint";
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
@@ -121,11 +125,14 @@ public sealed class MainWindow : Window
 
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         body.Children.Add(toolbar);
         Grid.SetRow(Header.View, 1);
         body.Children.Add(Header.View);
-        Grid.SetRow(pageHost, 2);
+        Grid.SetRow(crashBanner.View, 2);
+        body.Children.Add(crashBanner.View);
+        Grid.SetRow(pageHost, 3);
         body.Children.Add(pageHost);
 
         // The page lies on a layer of its own, as the system's apps draw it.
@@ -148,13 +155,20 @@ public sealed class MainWindow : Window
             Ui.Backdrop(this);
             Place();
         };
-        Agent.Changed += () => Redraw(false);
+        Agent.Changed += () => { Redraw(false); OfferConsent(); };
         Agent.Activate += p => { if (!string.IsNullOrEmpty(p)) Show(p!); Front(); };
-        Agent.Lost += Close;
+        var agentLost = false;
+        Agent.Lost += () => { agentLost = true; Close(); };
 
         // The command line may have changed the lists while the window was aside.
         Activated += (_, _) => Agent.Refresh();
-        Closing += (_, _) => SavePrefs();
+        IsVisibleChanged += (_, _) => CheckConsent();
+        StateChanged += (_, _) => CheckConsent();
+        Closing += (_, e) =>
+        {
+            if (!agentLost && Dialogs.BlocksWindowClose) e.Cancel = true;
+            else SavePrefs();
+        };
         Closed += (_, _) => { current.Hidden(); Agent.Finish(500); Agent.Close(); };
         Select(startPage ?? "servers");
     }
@@ -290,9 +304,32 @@ public sealed class MainWindow : Window
         var test = Agent.S.Test;
         Title = test ? "Flint — " + L.T("Test environment") : "Flint";
         if (page != "settings") Header.Update();
+        crashBanner.Update(page != "settings");
         current.Update(force);
         pageTitle.Text = current.Title;
         UpdateToolbar();
+    }
+
+    void CheckConsent()
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized) consentOffered = false;
+        else OfferConsent();
+    }
+
+    async void OfferConsent()
+    {
+        if (!TelemetryDialogs.NeedsConsent(Agent))
+        {
+            consentDialog?.Cancel();
+            return;
+        }
+        if (consentOffered || !IsVisible || WindowState == WindowState.Minimized) return;
+        consentOffered = true;
+        if (consentDialog != null) return;
+        var dialog = TelemetryDialogs.Consent(Agent);
+        consentDialog = dialog;
+        try { await Dialogs.Show(dialog); }
+        finally { consentDialog = null; }
     }
 
     public void UpdateToolbar()

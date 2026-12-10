@@ -26,6 +26,7 @@ import (
 	"github.com/oviron/flint/internal/helper"
 	"github.com/oviron/flint/internal/model"
 	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/telemetry"
 	"github.com/oviron/flint/internal/update"
 )
 
@@ -49,6 +50,17 @@ type Message struct {
 	//   checkUpdate           look for a newer release; replied to
 	//   autoUpdate {on}       look once a day, or not
 	//   installUpdate         fetch the newer release and install it; replied to
+	//   consent {crashes, stats}
+	//                         sets the given switches of crash reports and
+	//                         statistics; the first answer marks the question
+	//                         answered; replied to
+	//   sendCrashes           sends the crashes kept on this computer, once,
+	//                         whatever the switch; replied to
+	//   discardCrashes        deletes the crashes kept on this computer; replied to
+	//   report {text, on}     sends the person's message, with the end of the
+	//                         log when on; replied to
+	//   clearTelemetry        drops the reports and events waiting to be sent;
+	//                         replied to
 	//   quit
 	Action  string          `json:"action"`
 	Server  string          `json:"server,omitempty"`
@@ -62,6 +74,12 @@ type Message struct {
 	// that asked, for the window to come forward with (XDG activation on
 	// Wayland, the startup ID on X11).
 	Token string `json:"token,omitempty"`
+	// Crashes and Stats, with consent, are the switches to set; one left
+	// out stays as it is.
+	Crashes *bool `json:"crashes,omitempty"`
+	Stats   *bool `json:"stats,omitempty"`
+	// Text, with report, is the person's message.
+	Text string `json:"text,omitempty"`
 }
 
 // Event is what a client is sent.
@@ -99,6 +117,9 @@ type App struct {
 	Version string `json:"version"`
 	// Update is where updating stands; nil where the host does not update.
 	Update *update.State `json:"update,omitempty"`
+	// Telemetry is where crash reports and statistics stand; nil where the
+	// host has none.
+	Telemetry *telemetry.State `json:"telemetry,omitempty"`
 }
 
 // Agent answers clients.
@@ -126,6 +147,9 @@ type Agent struct {
 	Quit       func()
 	// Updater finds and installs new releases.
 	Updater *update.Updater
+	// Telemetry keeps and sends crash reports and statistics; see
+	// StartTelemetry.
+	Telemetry *telemetry.Reporter
 	// A host that does one of these itself leaves it nil, and the action
 	// is refused.
 
@@ -423,7 +447,7 @@ func (a *Agent) SetMode(mode string, reply func(bridge.Reply)) {
 			change()
 			return
 		}
-		err := a.InstallHelper()
+		err := a.installHelper()
 		a.Model.Refresh()
 		switch {
 		case err == nil:
@@ -576,7 +600,7 @@ func (a *Agent) handle(c *client, m Message) {
 		if refused(a.InstallHelper != nil) {
 			return
 		}
-		go func() { errReply(a.helperWork(a.InstallHelper, nil)) }()
+		go func() { errReply(a.helperWork(a.installHelper, nil)) }()
 	case "removeHelper":
 		if refused(a.RemoveHelper != nil) {
 			return
@@ -614,6 +638,11 @@ func (a *Agent) handle(c *client, m Message) {
 		if !refused(a.Updater != nil) {
 			a.Updater.SetAuto(m.On)
 		}
+	case "consent", "sendCrashes", "discardCrashes", "report", "clearTelemetry":
+		if refused(a.Telemetry != nil) {
+			return
+		}
+		a.telemetry(m, errReply)
 	case "quit":
 		if !refused(a.Quit != nil) {
 			a.Quit()

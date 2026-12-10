@@ -17,6 +17,11 @@ func Released() bool { return Channel == "release" }
 // Dev reports whether this copy was built as the side-by-side dev variant.
 func Dev() bool { return Channel == "dev" }
 
+// Official reports whether this copy is one of Flint's own builds, release or
+// dev: only those send crash reports and statistics, or keep crash records
+// for them. A copy built any other way sends nothing.
+func Official() bool { return Released() || Dev() }
+
 // AppName returns the human-facing name of the app ("Flint" or "Flint Dev").
 func AppName() string {
 	if Dev() {

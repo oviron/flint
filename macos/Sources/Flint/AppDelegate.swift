@@ -87,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window?.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         Model.shared.refresh()
+        window?.askConsent()
     }
 
     /// The command line may have changed the lists while the window was aside.

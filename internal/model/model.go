@@ -14,6 +14,7 @@ import (
 	"github.com/oviron/flint/internal/app"
 	"github.com/oviron/flint/internal/bridge"
 	"github.com/oviron/flint/internal/helper"
+	"github.com/oviron/flint/internal/telemetry"
 )
 
 // HistoryLength is how many seconds of traffic the graph shows.
@@ -63,6 +64,10 @@ type Model struct {
 	// person asked to connect then: a host that starts again after an
 	// upgrade puts back what was on itself.
 	NoAutoConnect bool
+	// Track, when set, is told what the statistics count: the app opening,
+	// a connection that came up or failed, one that ended. Their values are
+	// fixed labels and numbers; it is called without the lock held.
+	Track func(name string, props map[string]any)
 
 	mu         sync.Mutex
 	view       app.View
@@ -87,6 +92,8 @@ type Model struct {
 	nextID     int
 	// closing: the app is quitting; the tunnel takes no new changes.
 	closing bool
+	// offAsked: the person turned the connection off, so its end is theirs.
+	offAsked bool
 
 	// Requests go to one of four lines, each served in order:
 	// changes of the tunnel, measurements, subscriptions, the counters.
@@ -294,7 +301,15 @@ func (m *Model) finish(reply bridge.Reply, quiet, done bool) {
 		m.view = *reply.View
 		m.haveView = true
 	}
+	var events []event
 	if reply.Status != nil {
+		if was := m.status; was.Running && !reply.Status.Running {
+			reason := "dropped"
+			if m.offAsked {
+				reason = "user"
+			}
+			events = append(events, event{"disconnect", map[string]any{"minutes": minutesSince(was.Since), "reason": reason}})
+		}
 		m.status = *reply.Status
 		m.haveStatus = true
 	}
@@ -304,15 +319,81 @@ func (m *Model) finish(reply bridge.Reply, quiet, done bool) {
 	autoConnect := false
 	if !m.started && m.haveView && m.haveStatus {
 		m.started = true
+		events = append(events, event{"app_open", map[string]any{"mode": m.view.Mode, "servers": serverCount(len(m.view.Servers))}})
 		// Once, at start: connect if that is what the person set.
 		autoConnect = !m.NoAutoConnect && m.view.AutoConnect && m.helperReady() && !m.status.Running && !m.status.Blocked && m.selected() != nil && !m.busy
 	}
 	m.mu.Unlock()
+	m.track(events...)
 	m.askExit()
 	m.changed()
 	if autoConnect {
 		m.Toggle()
 	}
+}
+
+// event is one for the statistics.
+type event struct {
+	name  string
+	props map[string]any
+}
+
+func (m *Model) track(events ...event) {
+	if m.Track == nil {
+		return
+	}
+	for _, e := range events {
+		m.Track(e.name, e.props)
+	}
+}
+
+// serverCount is how many servers there are, as a range.
+func serverCount(n int) string {
+	switch {
+	case n <= 1:
+		return []string{"0", "1"}[n]
+	case n <= 5:
+		return "2-5"
+	}
+	return "6+"
+}
+
+func minutesSince(since int64) int64 {
+	if since <= 0 {
+		return 0
+	}
+	return max(0, (time.Now().Unix()-since)/60)
+}
+
+// turnedOn is the reply to turning on, for the statistics: what came of it,
+// and how long it took since it was asked at started.
+func (m *Model) turnedOn(started time.Time, r bridge.Reply) {
+	if m.Track == nil {
+		return
+	}
+	m.mu.Lock()
+	mode := m.view.Mode
+	if m.status.Mode != "" {
+		mode = m.status.Mode
+	}
+	protocol := ""
+	if s := m.selected(); s != nil {
+		protocol = s.Protocol
+	}
+	m.mu.Unlock()
+	props := map[string]any{"mode": mode, "protocol": protocol, "took_ms": time.Since(started).Milliseconds(), "result": "ok"}
+	if r.Error != "" {
+		props["result"] = "error"
+		props["error_kind"] = telemetry.ErrorKind(r.Error)
+	}
+	m.Track("connect", props)
+}
+
+// turnedOff ends the person's turning off.
+func (m *Model) turnedOff() {
+	m.mu.Lock()
+	m.offAsked = false
+	m.mu.Unlock()
 }
 
 func (m *Model) selected() *app.Server {
@@ -358,11 +439,18 @@ func (m *Model) Toggle() {
 	op := "on"
 	if m.status.Running {
 		op = "off"
+		m.offAsked = true
 	}
 	m.mu.Unlock()
 	m.changed()
+	started := time.Now()
 	m.call(m.engine, bridge.Request{Op: op}, func(r bridge.Reply) {
 		m.finish(r, false, true)
+		if op == "on" {
+			m.turnedOn(started, r)
+		} else {
+			m.turnedOff()
+		}
 	})
 }
 
@@ -376,8 +464,10 @@ func (m *Model) TurnOn() {
 	m.busy = true
 	m.mu.Unlock()
 	m.changed()
+	started := time.Now()
 	m.call(m.engine, bridge.Request{Op: "on"}, func(r bridge.Reply) {
 		m.finish(r, false, true)
+		m.turnedOn(started, r)
 	})
 }
 
@@ -389,10 +479,12 @@ func (m *Model) TurnOff() {
 		return
 	}
 	m.busy = true
+	m.offAsked = true
 	m.mu.Unlock()
 	m.changed()
 	m.call(m.engine, bridge.Request{Op: "off"}, func(r bridge.Reply) {
 		m.finish(r, false, true)
+		m.turnedOff()
 	})
 }
 
@@ -400,6 +492,7 @@ func (m *Model) TurnOff() {
 func (m *Model) Connect(server string) {
 	m.setBusy(true)
 	m.changed()
+	started := time.Now()
 	m.call(m.engine, bridge.Request{Op: "select", Server: server}, func(r bridge.Reply) {
 		m.mu.Lock()
 		running := m.status.Running
@@ -416,6 +509,7 @@ func (m *Model) Connect(server string) {
 		m.take(r, false)
 		m.call(m.engine, bridge.Request{Op: "on"}, func(r bridge.Reply) {
 			m.finish(r, false, true)
+			m.turnedOn(started, r)
 		})
 	})
 }
@@ -447,7 +541,11 @@ func (m *Model) Quit() {
 		return
 	}
 	m.closing = true
+	running, since := m.status.Running, m.status.Since
 	m.mu.Unlock()
+	if running {
+		m.track(event{"disconnect", map[string]any{"minutes": minutesSince(since), "reason": "quit"}})
+	}
 	done := make(chan struct{})
 	req := bridge.Request{Op: "off", Lang: m.Lang}
 	m.engine.push(func() {

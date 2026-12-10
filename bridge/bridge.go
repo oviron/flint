@@ -58,13 +58,14 @@ func FlintStart(lang *C.char, emit C.FlintEmit) {
 			RemoveHelper:  removeHelper,
 		}
 		a.App = func() agent.App {
-			info := agent.App{Lang: language, Version: build.Version}
+			info := agent.App{Lang: language, Version: build.Version, Telemetry: a.TelemetryState()}
 			if a.Updater != nil {
 				s := a.Updater.State()
 				info.Update = &s
 			}
 			return info
 		}
+		a.StartTelemetry(language)
 		startUpdater(a, language)
 		local, _ = a.Local(func(event []byte) {
 			text := C.CString(string(event))

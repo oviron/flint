@@ -51,6 +51,7 @@ Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.
 - **Routing policies & visual editor:** switch between built-in policies (*Russia direct*, *Local addresses direct*, *Everything through the server*) or write your own using domain lists, GeoSite/GeoIP rule sets, and raw mihomo rules.
 - **Real latency & exit inspection:** measures warm-connection response times, detects each server's actual exit country and IP, tracks live upload/download throughput, and lets you inspect or close individual connections.
 - **Subscriptions & backups:** scheduled subscription updates with traffic quota display (`Subscription-Userinfo`), plus full JSON backups. A backup holds your server keys and is not encrypted: Flint saves it readable only by your user, so keep it where file permissions are enforced (not, for example, on a FAT or exFAT USB stick or a drive that ignores ownership).
+- **Optional reports:** crash reports and usage statistics are off until you agree, and are cleaned of your servers, keys and addresses; see [PRIVACY.md](PRIVACY.md).
 - **Built for daily desktop use:** quick controls in the menu bar or tray, global connect shortcut (macOS and Windows), launch at login, optional LAN sharing with Basic/SOCKS5 authentication, English & Russian UI, and an optional **Captain Flint** pirate icon in Settings.
 
 ## Screenshots

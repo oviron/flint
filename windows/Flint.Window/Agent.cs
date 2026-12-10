@@ -255,25 +255,33 @@ public sealed class Agent
         return s;
     }
 
-    public void Send(Message m)
+    public void Send(Message m) => SendLine(Json.Write(m));
+
+    void SendLine(string line)
     {
-        var line = Json.Write(m);
         try { outbox.TryAdd(line); }
         catch (InvalidOperationException) { }
     }
 
     /// Sends a message and waits for its reply, or for the pipe to go. The
     /// one who waits is the window: it goes on on its own thread.
-    public Task<Reply> Ask(Message m)
+    public Task<Reply> Ask(Message m) => Ask(id =>
+    {
+        m.Id = id;
+        return m;
+    });
+
+    Task<Reply> Ask(Func<int, object> message)
     {
         var done = new TaskCompletionSource<Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int id;
         lock (gate)
         {
             if (gone) return Task.FromResult(new Reply { Error = L.T("The connection to Flint was lost.") });
-            m.Id = ++nextId;
-            pending[m.Id] = done;
+            id = ++nextId;
+            pending[id] = done;
         }
-        Send(m);
+        SendLine(Json.Write(message(id)));
         return done.Task;
     }
 
@@ -303,6 +311,18 @@ public sealed class Agent
     /// Fetches the newer release and runs its installer; the app quits for that.
     public Task<Reply> InstallUpdate() => Ask(new Message { Action = "installUpdate" });
     public Task<Reply> SetLogin(bool on) => Ask(new Message { Action = "login", On = on });
+
+    public Task<Reply> SetConsent(bool? crashes = null, bool? stats = null) => Ask(id =>
+    {
+        var m = new Dictionary<string, object> { ["id"] = id, ["action"] = "consent" };
+        if (crashes.HasValue) m["crashes"] = crashes.Value;
+        if (stats.HasValue) m["stats"] = stats.Value;
+        return m;
+    });
+    public Task<Reply> SendCrashes() => Ask(new Message { Action = "sendCrashes" });
+    public Task<Reply> DiscardCrashes() => Ask(new Message { Action = "discardCrashes" });
+    public Task<Reply> ClearTelemetry() => Ask(new Message { Action = "clearTelemetry" });
+    public Task<Reply> Report(string text, bool log) => Ask(new Message { Action = "report", Text = text, On = log });
 
     // The settings, as the macOS model sends them: a value that is already
     // set is not sent again.

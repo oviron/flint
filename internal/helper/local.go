@@ -56,6 +56,16 @@ func RunLocal(corePath, home string) error {
 	return nil
 }
 
+// OnLocalCoreDied tells died how a core the app runs ended when it was not
+// asked to, with the last of what it wrote.
+func OnLocalCoreDied(died func(state *os.ProcessState, output []byte)) {
+	if l := localSupervisor(); l != nil {
+		l.mu.Lock()
+		l.Died = died
+		l.mu.Unlock()
+	}
+}
+
 // LocalLog is the file the core the app runs writes to; empty when the app
 // runs none.
 func LocalLog() string {

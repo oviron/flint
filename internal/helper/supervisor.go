@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/oviron/flint/internal/build"
@@ -24,6 +25,7 @@ import (
 	"github.com/oviron/flint/internal/ingest"
 	"github.com/oviron/flint/internal/policy"
 	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/telemetry/crash"
 )
 
 // tunPrefix is the address range of the tunnel device the core creates.
@@ -78,13 +80,19 @@ type Supervisor struct {
 	ResumePath string
 	// OnExit, when set, is called when a core exits and nothing remains active.
 	OnExit func()
+	// Died, when set, is told how a core that was not asked to stop ended,
+	// with the last of what it wrote, for the record of a crash.
+	Died func(state *os.ProcessState, output []byte)
 
 	mu      sync.Mutex
 	core    *exec.Cmd
 	toCore  io.WriteCloser
 	replies *bufio.Reader
 	exited  chan struct{}
-	status  Status
+	// killed is set when halt has to kill the core that runs: its end is
+	// then the supervisor's doing, not the core's.
+	killed *atomic.Bool
+	status Status
 	// directDNS is what Resolvers gave when the core was started. It is read
 	// only then: with the tunnel up the system resolver is the core itself.
 	directDNS []string
@@ -515,6 +523,12 @@ func (s *Supervisor) start(tunnel bool) error {
 	if s.Log != nil {
 		cmd.Stdout, cmd.Stderr = s.Log, s.Log
 	}
+	var tail *crash.Tail
+	if s.Died != nil {
+		tail = crash.NewTail(64 << 10)
+		cmd.Stdout = keepDraining{tail, cmd.Stdout}
+		cmd.Stderr = cmd.Stdout
+	}
 	err = cmd.Start()
 	verdicts.Close()
 	if s.closeAfterStart != nil {
@@ -526,22 +540,31 @@ func (s *Supervisor) start(tunnel bool) error {
 		return say.Errorf("the core did not start: %w", err)
 	}
 	exited := make(chan struct{})
+	killed := new(atomic.Bool)
 	go func() {
 		err := cmd.Wait()
 		log.Printf("core exited: %v", err)
 		replies.Close()
 		close(exited)
-		s.coreExited(cmd)
+		s.coreExited(cmd, tail, killed)
 	}()
-	s.core, s.toCore, s.replies, s.exited = cmd, stdin, bufio.NewReader(replies), exited
+	s.core, s.toCore, s.replies, s.exited, s.killed = cmd, stdin, bufio.NewReader(replies), exited, killed
 	return nil
 }
 
 // coreExited is told of every end of a core. One that the supervisor ended
 // itself is no longer its core by then; what is left is a core that died.
-func (s *Supervisor) coreExited(cmd *exec.Cmd) {
+// A core that failed by itself is told to Died even when the supervisor
+// has let go of it already, as when it ended before answering its first
+// config and the supervisor gave up on it: a core asked to stop ends
+// cleanly, or is killed.
+func (s *Supervisor) coreExited(cmd *exec.Cmd, tail *crash.Tail, killed *atomic.Bool) {
 	var onExit func()
+	var died func(*os.ProcessState, []byte)
 	defer func() {
+		if died != nil {
+			died(cmd.ProcessState, tail.Bytes())
+		}
 		if onExit != nil {
 			onExit()
 		}
@@ -549,7 +572,13 @@ func (s *Supervisor) coreExited(cmd *exec.Cmd) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.core != cmd {
+		if tail != nil && !killed.Load() && !cmd.ProcessState.Success() {
+			died = s.Died
+		}
 		return
+	}
+	if tail != nil {
+		died = s.Died
 	}
 	s.core, s.toCore, s.replies = nil, nil, nil
 	if s.status.Mode == ModeTUN || s.last.Mode == ModeTUN {
@@ -841,7 +870,7 @@ func (s *Supervisor) Reassert() {
 
 // halt ends the core process and nothing else. Caller holds mu.
 func (s *Supervisor) halt() {
-	cmd, toCore, exited := s.core, s.toCore, s.exited
+	cmd, toCore, exited, killed := s.core, s.toCore, s.exited, s.killed
 	if cmd == nil {
 		return
 	}
@@ -852,6 +881,7 @@ func (s *Supervisor) halt() {
 	select {
 	case <-exited:
 	case <-time.After(5 * time.Second):
+		killed.Store(true)
 		_ = cmd.Process.Kill()
 		<-exited
 	}
@@ -910,4 +940,19 @@ func parseResolvers(text string) []string {
 		out = append(out, addr.String())
 	}
 	return out
+}
+
+// keepDraining hands what the core writes to the tail, then to the log. A
+// log that fails, as on a full disk, loses its copy and nothing more: the
+// pipe is still read, or the core would end on SIGPIPE, and the tail still
+// keeps the end for the record of a crash.
+type keepDraining struct {
+	tail *crash.Tail
+	log  io.Writer
+}
+
+func (w keepDraining) Write(p []byte) (int, error) {
+	w.tail.Write(p)
+	_, _ = w.log.Write(p)
+	return len(p), nil
 }

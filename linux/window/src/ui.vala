@@ -75,6 +75,15 @@ namespace Flint.Ui {
         return l;
     }
 
+    public async void open_uri (Gtk.Window window, string uri) {
+        var launcher = new Gtk.UriLauncher (uri);
+        try {
+            yield launcher.launch (window, null);
+        } catch (Error e) {
+            // There may be no browser on this desktop.
+        }
+    }
+
     public delegate void Act ();
     public delegate void FileCb (File file);
     public delegate void TextCb (string text);

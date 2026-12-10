@@ -26,9 +26,11 @@ import (
 
 	"github.com/metacubex/mihomo/log"
 
+	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/core"
 	"github.com/oviron/flint/internal/helper"
 	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/telemetry/crash"
 )
 
 func main() {
@@ -59,6 +61,13 @@ func main() {
 		return
 	}
 
+	// A fatal error of the core goes to a file beside its own, which the
+	// app reads at its next start.
+	crash.Output(helper.CoreCrashLog(cmp.Or(*home, helper.StateDir())))
+	// A dev build crashes on purpose when asked, to check that the crash
+	// reaches the collector; see cmd/flintctl telemetry.
+	crashTest := build.Dev() && os.Getenv("FLINT_CRASH_TEST") == "core"
+
 	out := json.NewEncoder(os.NewFile(uintptr(*verdicts), "verdicts"))
 	for {
 		var size [4]byte
@@ -74,6 +83,9 @@ func main() {
 		case helper.FrameConfig:
 			if err := core.Apply(*home, body); err != nil {
 				reply.Error = say.In(*lang, err)
+			}
+			if crashTest {
+				panic("crash test: FLINT_CRASH_TEST=core")
 			}
 		case helper.FrameDelay:
 			reply = delay(body, *lang)

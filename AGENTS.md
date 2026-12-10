@@ -64,6 +64,19 @@ menu of Windows and Linux (`internal/tray`).
   (`store.Hold`, a file lock in the data folder), so programs on one store
   take turns: changes, turning on, removals and restoring a backup. Turning
   off does not wait for it.
+- Telemetry is opt-in: nothing is queued or sent before the person answers
+  (`internal/telemetry`, switches in Settings › System, `flintctl telemetry`),
+  and a build without `build.Channel` sends nothing. Only the host (the app)
+  sends; the helper and `flint-core` only write their crash files, the window
+  has no network code for it. Addresses are not in the code: the embedded
+  `telemetry/endpoints.json` serves a build for 180 days from its `vcs.time`,
+  the copy of the file on `main` (read at most daily, with consent) wins for
+  30 days, and `enabled: false` in it stops every copy. Texts are cleaned by
+  the rules of Android's `TelemetryScrubber`, one to one with the shared cases
+  file `internal/telemetry/testdata/telemetry_scrub_cases.json`; Android is the
+  source of truth, so a rule change goes to both repositories and both case
+  files. Nothing sent may carry a server, key, address, host name, user name
+  or home path; `PRIVACY.md` says what is sent and changes with it.
 - Public files are in English and carry no private context.
 
 ## Layout
@@ -91,6 +104,9 @@ menu of Windows and Linux (`internal/tray`).
   it; `internal/agent` serves it to a window in another process, one JSON
   object per line (up to 16 MB), and the bridge hands the same messages to
   the macOS app.
+- `internal/telemetry` — consent, crash files and their parsing, the queues,
+  the cleaning of texts and the sending to Bugsink and Aptabase; the host only.
+  `telemetry/endpoints.json` — their addresses, embedded in the build.
 - `internal/tray` — the menu of the tray icon and the shield it draws, for the
   Windows and Linux hosts.
 - `internal/wfp`, `internal/winproxy` — the Windows firewall guard and the
@@ -142,6 +158,13 @@ make check        # gofmt, go vet, go test
 make app          # tools, bridge, Swift build, dist/Flint.app (ad hoc signed)
 make app-dev      # CHANNEL=dev: dist/Flint Dev.app (io.github.oviron.flint.dev, flint-dev store/port/helper)
 ```
+
+A change to telemetry also runs the shared scrub cases (`go test ./internal/telemetry`)
+and, in a test run with a scratch `FLINT_HOME`, checks that nothing is queued
+before consent and that the queues hold their limits. A dev build
+(`CHANNEL=dev`) started with `FLINT_CRASH_TEST=app` (or `core`) crashes on
+purpose, to check that the report reaches Bugsink at the next start; other
+builds ignore it.
 
 The app needs only the Command Line Tools to build. Look at a change to the
 window in the running app before calling it done: `open dist/Flint.app`.
