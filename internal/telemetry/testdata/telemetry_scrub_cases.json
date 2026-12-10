@@ -1,0 +1,218 @@
+[
+  {
+    "input": "dial tcp 203.0.113.7:443: i/o timeout",
+    "expected": "dial tcp <ip>:443: i/o timeout"
+  },
+  {
+    "input": "dial tcp [2001:db8::1]:443: connect: network is unreachable",
+    "expected": "dial tcp [<ip>]:443: connect: network is unreachable"
+  },
+  {
+    "input": "read udp 172.19.0.1:53->10.0.0.1:53: i/o timeout",
+    "expected": "read udp <ip>:53-><ip>:53: i/o timeout"
+  },
+  {
+    "input": "Get \"https://sub.example.com/api/v1/client/subscribe?token=abc123\": context deadline exceeded",
+    "expected": "Get \"<url>\": context deadline exceeded"
+  },
+  {
+    "input": "dial tcp: lookup proxy.example.net on 8.8.8.8:53: no such host",
+    "expected": "dial tcp: lookup <host> on <ip>:53: no such host"
+  },
+  {
+    "input": "import failed: vless://3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b@vpn.example.org:443?security=reality&sni=www.example.com#My%20Server",
+    "expected": "import failed: <url>"
+  },
+  {
+    "input": "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ@198.51.100.20:8388#node unsupported cipher",
+    "expected": "<url> unsupported cipher"
+  },
+  {
+    "input": "hysteria2://secret@hy.example.com:443/?insecure=1&obfs=salamander",
+    "expected": "<url>"
+  },
+  {
+    "input": "[TCP] 172.19.0.1:41234 --> api.example.com:443 match RuleSet(proxy) using Proxy[DE-1]",
+    "expected": "[TCP] <ip>:41234 --> <host>:443 match RuleSet(proxy) using Proxy[DE-1]"
+  },
+  {
+    "input": "[UDP] dial Proxy (match Match/) 172.19.0.1:5353 --> 224.0.0.251:5353 error: timeout",
+    "expected": "[UDP] dial Proxy (match Match/) <ip>:5353 --> <ip>:5353 error: timeout"
+  },
+  {
+    "input": "java.net.UnknownHostException: Unable to resolve host \"cdn.example.com\": No address associated with hostname",
+    "expected": "java.net.UnknownHostException: Unable to resolve host \"<host>\": No address associated with hostname"
+  },
+  {
+    "input": "java.net.SocketTimeoutException: failed to connect to /203.0.113.7 (port 443) from /10.0.0.2 (port 51234) after 10000ms",
+    "expected": "java.net.SocketTimeoutException: failed to connect to /<ip> (port 443) from /<ip> (port 51234) after 10000ms"
+  },
+  {
+    "input": "java.lang.IllegalStateException: Clash.load failed (dir=/data/app/~~Xa1b2C3d4==/io.github.oviron.flint-AbC/lib/arm64)",
+    "expected": "java.lang.IllegalStateException: Clash.load failed (dir=/data/app/~~Xa1b2C3d4==/io.github.oviron.flint-AbC/lib/arm64)"
+  },
+  {
+    "input": "\tat io.github.oviron.flint.service.RemoteService.onCreate(RemoteService.kt:52)",
+    "expected": "\tat io.github.oviron.flint.service.RemoteService.onCreate(RemoteService.kt:52)"
+  },
+  {
+    "input": "kotlinx.coroutines.JobCancellationException: StandaloneCoroutine was cancelled",
+    "expected": "kotlinx.coroutines.JobCancellationException: StandaloneCoroutine was cancelled"
+  },
+  {
+    "input": "Failed to bind io.github.oviron.flint.dev:remote after kotlinx.coroutines.channels closed",
+    "expected": "Failed to bind io.github.oviron.flint.dev:remote after kotlinx.coroutines.channels closed"
+  },
+  {
+    "input": "#0      CoreManager._initLogFilePath (package:flint/manager/core_manager.dart:173:7)",
+    "expected": "#0      CoreManager._initLogFilePath (package:flint/manager/core_manager.dart:173:7)"
+  },
+  {
+    "input": "#1      _rootRunUnary (dart:async/zone.dart:1538:47)",
+    "expected": "#1      _rootRunUnary (dart:async/zone.dart:1538:47)"
+  },
+  {
+    "input": "Bad state: Future already completed",
+    "expected": "Bad state: Future already completed"
+  },
+  {
+    "input": "token=0123456789abcdef0123456789abcdef01234567 rejected",
+    "expected": "token=<secret> rejected"
+  },
+  {
+    "input": "public key: dGhpcyBpcyBhIHRlc3Qga2V5IGZvciBmbGludCAxMjM0NQ==",
+    "expected": "public key: <secret>"
+  },
+  {
+    "input": "reality key Ab3/dE+f9GhIjK1lMnOpQr2StUvWxYz0123456789= refused",
+    "expected": "reality key <secret> refused"
+  },
+  {
+    "input": "user john.doe@example.com reported a problem",
+    "expected": "user <email> reported a problem"
+  },
+  {
+    "input": "uuid 3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b not found",
+    "expected": "uuid <uuid> not found"
+  },
+  {
+    "input": "listening on 127.0.0.1:7890 and [::1]:7890",
+    "expected": "listening on 127.0.0.1:7890 and [::1]:7890"
+  },
+  {
+    "input": "listen tcp [::]:7890: bind: address already in use; mixed-port on 0.0.0.0:7890",
+    "expected": "listen tcp [::]:7890: bind: address already in use; mixed-port on 0.0.0.0:7890"
+  },
+  {
+    "input": "route via fe80::1c2b:3aff:fe4d:5e6f%wlan0 dropped",
+    "expected": "route via <ip> dropped"
+  },
+  {
+    "input": "mapped ::ffff:203.0.113.7 and 2001:0db8:85a3:0000:0000:8a2e:0370:7334 unreachable",
+    "expected": "mapped <ip> and <ip> unreachable"
+  },
+  {
+    "input": "time=\"2026-12-10T12:34:56.789Z\" level=info msg=\"Start initial configuration in progress\"",
+    "expected": "time=\"2026-12-10T12:34:56.789Z\" level=info msg=\"Start initial configuration in progress\""
+  },
+  {
+    "input": "panic: runtime error: invalid memory address or nil pointer dereference",
+    "expected": "panic: runtime error: invalid memory address or nil pointer dereference"
+  },
+  {
+    "input": "[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x7a3b4c]",
+    "expected": "[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x7a3b4c]"
+  },
+  {
+    "input": "core 0.3.18-compat.1 (2026120701) from libmihomo-android-v0.3.18-compat.1.aar",
+    "expected": "core 0.3.18-compat.1 (2026120701) from libmihomo-android-v0.3.18-compat.1.aar"
+  },
+  {
+    "input": "dlopen failed: library \"libclash.so\" not found",
+    "expected": "dlopen failed: library \"libclash.so\" not found"
+  },
+  {
+    "input": "cannot open /storage/emulated/0/Android/data/io.github.oviron.flint/files/Flint/debug.log",
+    "expected": "cannot open /storage/emulated/0/Android/data/io.github.oviron.flint/files/Flint/debug.log"
+  },
+  {
+    "input": "\t/home/runner/go/pkg/mod/github.com/metacubex/mihomo@v1.19.17/adapter/outbound/vless.go:123 +0x1c",
+    "expected": "\t/home/runner/go/pkg/mod/github.com/metacubex/mihomo@v1.19.17/adapter/outbound/vless.go:123 +0x1c"
+  },
+  {
+    "input": "could not connect to proxy.example.com. Retrying",
+    "expected": "could not connect to <host>. Retrying"
+  },
+  {
+    "input": "HTTP 403 from https://api.github.com/repos/oviron/flint-android/releases/latest, retry in 30s",
+    "expected": "HTTP 403 from <url>, retry in 30s"
+  },
+  {
+    "input": "WebSocket error: wss://ws.example.com:8443/path?ed=2048 closed (1006)",
+    "expected": "WebSocket error: <url> closed (1006)"
+  },
+  {
+    "input": "sni www.example.co.uk handshake failure, resolved xn--80ak6aa92e.com instead",
+    "expected": "sni <host> handshake failure, resolved <host> instead"
+  },
+  {
+    "input": "SocketException: Connection refused (OS Error: Connection refused, errno = 111), address = 192.168.1.10, port = 41234",
+    "expected": "SocketException: Connection refused (OS Error: Connection refused, errno = 111), address = <ip>, port = 41234"
+  },
+  {
+    "input": "x509: certificate is valid for a.example.com, b.example.com, not c.example.org",
+    "expected": "x509: certificate is valid for <host>, <host>, not <host>"
+  },
+  {
+    "input": "ping 1.1.1.1 ok, 8.8.8.8 timeout after 3000 ms",
+    "expected": "ping <ip> ok, <ip> timeout after 3000 ms"
+  },
+  {
+    "input": "goroutine 17 [running]:",
+    "expected": "goroutine 17 [running]:"
+  },
+  {
+    "input": "dial tcp: lookup VPN.Example.COM: no such host",
+    "expected": "dial tcp: lookup <host>: no such host"
+  },
+  {
+    "input": "sni Mixed.Example.org, cdn UPPER.EXAMPLE.NET refused",
+    "expected": "sni <host>, cdn <host> refused"
+  },
+  {
+    "input": "\tat com.example.app.MainActivity.onCreate(MainActivity.java:42)",
+    "expected": "\tat com.example.app.MainActivity.onCreate(MainActivity.java:42)"
+  },
+  {
+    "input": "at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2345)",
+    "expected": "at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2345)"
+  },
+  {
+    "input": "NullPointerException in ProfileNotifier.update and Clash.load, String.format(x) failed",
+    "expected": "NullPointerException in ProfileNotifier.update and Clash.load, String.format(x) failed"
+  },
+  {
+    "input": "password: shortSynthetic17",
+    "expected": "password: <secret>"
+  },
+  {
+    "input": "{\"uuid\":\"abc\",\"port\":443,\"Password\" : \"two words\"}",
+    "expected": "{\"uuid\":\"<secret>\",\"port\":443,\"Password\" : \"<secret>\"}"
+  },
+  {
+    "input": "server: vpn.example.com\n  obfs-password: 's3cr3t pass'\n  short-id: 0123abcd\n  PSK = mysharedkey",
+    "expected": "server: <host>\n  obfs-password: '<secret>'\n  short-id: <secret>\n  PSK = <secret>"
+  },
+  {
+    "input": "GET /sub?token=abc123&flag=1 api_key=AbC123; x-auth-token: t0k",
+    "expected": "GET /sub?token=<secret>&flag=1 api_key=<secret>; x-auth-token: <secret>"
+  },
+  {
+    "input": "bypass: true, monkey: banana, key not found, keys=3",
+    "expected": "bypass: true, monkey: banana, key not found, keys=3"
+  },
+  {
+    "input": "Type.member is code even when it is a host: Example.com",
+    "expected": "Type.member is code even when it is a host: Example.com"
+  }
+]
