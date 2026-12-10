@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -60,6 +61,9 @@ type Reporter struct {
 	statsCount     int
 	sessionID      string
 	sessionTouched time.Time
+	// stopSending ends the requests of the send under way, when consent is
+	// taken back.
+	stopSending context.CancelFunc
 	// collecting keeps reads of the crash files one at a time; marksMu
 	// the changes of the marks.
 	collecting sync.Mutex
@@ -99,6 +103,7 @@ func (r *Reporter) Start() {
 		return
 	}
 	r.Collect()
+	go r.watch()
 	go r.loop()
 }
 
@@ -206,11 +211,15 @@ func (r *Reporter) SetConsent(crashes, stats *bool) error {
 		return errOff
 	}
 	r.mu.Lock()
-	c, err := writeConsent(r.Dir, crashes, stats, r.now())
+	unlock, err := lockDir(r.Dir)
 	if err == nil {
-		r.consent = c
-		r.consentStamp = stampOf(r.path(consentFile))
-		r.recount()
+		var c Consent
+		c, err = writeConsent(r.Dir, crashes, stats, r.now())
+		if err == nil {
+			r.consentStamp = stampOf(r.path(consentFile))
+			r.takeConsent(c)
+		}
+		unlock()
 	}
 	r.mu.Unlock()
 	r.changed()
@@ -225,23 +234,48 @@ var errOff = say.New("this copy sends nothing: only Flint's own builds send repo
 // the command line, at once.
 func (r *Reporter) reloadConsent() {
 	r.mu.Lock()
+	changed := r.reloadLocked()
+	r.mu.Unlock()
+	if changed {
+		r.changed()
+		r.poke()
+	}
+}
+
+// reloadLocked reads the consent again when its file changed; caller holds
+// mu. Everything that queues or sends asks it first.
+func (r *Reporter) reloadLocked() bool {
 	stamp := stampOf(r.path(consentFile))
 	if stamp == r.consentStamp {
-		r.mu.Unlock()
-		return
+		return false
 	}
 	r.consentStamp = stamp
-	r.consent = ReadConsent(r.Dir)
-	if !r.consent.StatsOn() {
+	r.takeConsent(ReadConsent(r.Dir))
+	return true
+}
+
+// takeConsent puts c in force; caller holds mu. A switch turned off drops
+// what waits for it, and a consent taken back stops the requests under way:
+// what was read for it does not leave.
+func (r *Reporter) takeConsent(c Consent) {
+	old := r.consent
+	r.consent = c
+	if !c.StatsOn() {
 		os.Remove(r.path(statsFile))
 	}
-	if !r.consent.CrashesOn() {
+	if !c.CrashesOn() {
 		clearDir(r.path(outboxDir))
 	}
+	if r.stopSending != nil && (ended(old.CrashesSince, c.CrashesSince) || ended(old.StatsSince, c.StatsSince)) {
+		r.stopSending()
+	}
 	r.recount()
-	r.mu.Unlock()
-	r.changed()
-	r.poke()
+}
+
+// ended reports whether the consent turned on at old is no longer the one in
+// force, turned off or turned on anew since.
+func ended(old, now *time.Time) bool {
+	return old != nil && (now == nil || !old.Equal(*now))
 }
 
 // Record takes a crash: with crash reports on since before it happened it
@@ -253,11 +287,15 @@ func (r *Reporter) Record(rec Record) {
 	if rec.ID == "" {
 		rec.ID = newID()
 	}
+	if rec.Time == 0 && rec.At.IsZero() {
+		rec.At = r.now()
+	}
 	if rec.Time == 0 {
-		rec.Time = r.now().Unix()
+		rec.Time = rec.At.Unix()
 	}
 	r.mu.Lock()
-	if r.consent.covers(rec.Time) {
+	r.reloadLocked()
+	if r.consent.covers(rec.At) {
 		r.queueReport(r.rel.crashEvent(rec))
 	} else {
 		_ = pending{r.path(pendingDir)}.add(rec)
@@ -269,13 +307,14 @@ func (r *Reporter) Record(rec Record) {
 }
 
 // queueReport puts an event in the outbox, which keeps the newest
-// maxOutbox; caller holds mu.
+// maxOutbox; caller holds mu. The file is named for the consent it was
+// queued under, and leaves only while that consent is in force.
 func (r *Reporter) queueReport(e event) {
 	data, err := json.Marshal(e)
 	if err != nil {
 		return
 	}
-	if writeFile(filepath.Join(r.path(outboxDir), e.EventID+".json"), data) != nil {
+	if writeFile(filepath.Join(r.path(outboxDir), period(r.consent.CrashesSince)+"-"+e.EventID+".json"), data) != nil {
 		return
 	}
 	if files := r.outbox(); len(files) > maxOutbox {
@@ -294,6 +333,10 @@ func (r *Reporter) SendPending(ctx context.Context) error {
 	r.mu.Lock()
 	records := pending{r.path(pendingDir)}.list()
 	r.mu.Unlock()
+	// Asked to send, so the place to send to may be looked up.
+	if len(records) > 0 {
+		r.fetchEndpoints(ctx)
+	}
 	var first error
 	for _, rec := range records {
 		if err := r.post(ctx, r.rel.crashEvent(rec)); err != nil {
@@ -335,6 +378,7 @@ func (r *Reporter) Report(ctx context.Context, text, log string) error {
 	if strings.TrimSpace(text) == "" {
 		return say.New("the report is empty")
 	}
+	r.fetchEndpoints(ctx)
 	return r.post(ctx, r.rel.reportEvent(text, log, r.now()))
 }
 
@@ -368,14 +412,11 @@ func (r *Reporter) loop() {
 		timer.Reset(d)
 		armed, next = true, at
 	}
-	watch := time.NewTicker(5 * time.Second)
 	collect := time.NewTicker(time.Hour)
 	for {
 		select {
 		case <-r.wake:
 			schedule(gather)
-		case <-watch.C:
-			r.reloadConsent()
 		case <-collect.C:
 			r.Collect()
 		case <-timer.C:
@@ -390,6 +431,17 @@ func (r *Reporter) loop() {
 	}
 }
 
+// watch takes changes of the consent made elsewhere, apart from the
+// sending, which may wait on the network.
+func (r *Reporter) watch() {
+	for range time.Tick(watchEvery) {
+		r.reloadConsent()
+	}
+}
+
+// watchEvery is how often the consent file is looked at.
+var watchEvery = 5 * time.Second
+
 // backoff is 30 s, 1 min, 2 min, … up to an hour.
 func backoff(failures int) time.Duration {
 	d := 30 * time.Second << min(failures-1, 20)
@@ -398,32 +450,26 @@ func backoff(failures int) time.Duration {
 
 // send sends the outbox and the statistics; false when it should be tried
 // again later.
-func (r *Reporter) send(ctx context.Context) bool {
+func (r *Reporter) send(parent context.Context) bool {
+	ctx, cancel := context.WithCancel(parent)
 	r.mu.Lock()
+	r.reloadLocked()
 	c := r.consent
+	r.stopSending = cancel
 	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.stopSending = nil
+		r.mu.Unlock()
+		cancel()
+	}()
 	if !c.CrashesOn() && !c.StatsOn() {
 		return true
 	}
 	r.fetchEndpoints(ctx)
 	ok := true
 	if c.CrashesOn() && r.endpoints().crashesOn() {
-		r.mu.Lock()
-		files := r.outbox()
-		r.mu.Unlock()
-		for _, path := range files {
-			data, err := os.ReadFile(path)
-			var e event
-			if err != nil || json.Unmarshal(data, &e) != nil {
-				os.Remove(path)
-				continue
-			}
-			if err := r.post(ctx, e); err != nil {
-				ok = false
-				break
-			}
-			os.Remove(path)
-		}
+		ok = r.sendOutbox(ctx)
 	}
 	if !r.flushStats(ctx) {
 		ok = false
@@ -432,7 +478,55 @@ func (r *Reporter) send(ctx context.Context) bool {
 	r.recount()
 	r.mu.Unlock()
 	r.changed()
+	if ctx.Err() != nil && parent.Err() == nil {
+		// Stopped as consent was taken back: what is left is for the new
+		// consent, if any, to send.
+		r.poke()
+		return true
+	}
 	return ok
+}
+
+// sendOutbox sends the crash reports waiting; false when it should be tried
+// again later. Before each, the consent is read again, and a report queued
+// under a consent no longer in force is dropped. A report the collector
+// will never take is dropped too, and the rest still go.
+func (r *Reporter) sendOutbox(ctx context.Context) bool {
+	r.mu.Lock()
+	files := r.outbox()
+	r.mu.Unlock()
+	for _, path := range files {
+		r.mu.Lock()
+		r.reloadLocked()
+		on, current := r.consent.CrashesOn(), period(r.consent.CrashesSince)
+		r.mu.Unlock()
+		if !on || ctx.Err() != nil {
+			return true
+		}
+		if !strings.HasPrefix(filepath.Base(path), current+"-") {
+			os.Remove(path)
+			continue
+		}
+		data, err := os.ReadFile(path)
+		var e event
+		if err != nil || json.Unmarshal(data, &e) != nil {
+			os.Remove(path)
+			continue
+		}
+		if err := r.post(ctx, e); err != nil && !refused(err) {
+			return false
+		}
+		os.Remove(path)
+	}
+	return true
+}
+
+// period names the consent turned on at since.
+func period(since *time.Time) string {
+	if since == nil {
+		return "0"
+	}
+	return strconv.FormatInt(since.UnixNano(), 10)
 }
 
 // endpoints are where to send now.
@@ -441,7 +535,8 @@ func (r *Reporter) endpoints() Endpoints {
 }
 
 // fetchEndpoints reads endpoints.json from the repository, at most once a
-// day, and only while the person sends something.
+// day, and only while the person sends something: with a switch on, or
+// once, when asked to send.
 func (r *Reporter) fetchEndpoints(ctx context.Context) {
 	now := r.now()
 	due := false

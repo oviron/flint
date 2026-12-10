@@ -33,6 +33,11 @@ func (s *Supervisor) coreCommand(tunnel bool) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
+// LocalCoreCrashLog is the crash file of the core the app runs for the
+// proxy modes with home as RunLocal's: with no user to run as, the core
+// keeps its files in home itself.
+func LocalCoreCrashLog(home string) string { return CoreCrashLog(home) }
+
 // passVerdicts hands the core the pipe it answers on: a child on Windows
 // inherits handles, not descriptors, and is told which one to use.
 func passVerdicts(cmd *exec.Cmd, verdicts *os.File) error {

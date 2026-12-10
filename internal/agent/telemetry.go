@@ -39,7 +39,9 @@ func (a *Agent) StartTelemetry(lang string) {
 		},
 	}
 	if st, err := store.Open(); err == nil {
-		r.Sources = append(r.Sources, telemetry.Source{Process: "core", Path: helper.CoreCrashLog(st.CoreDir())})
+		// The same folder RunLocal is given, so the file is the one the
+		// core is told to write.
+		r.Sources = append(r.Sources, telemetry.Source{Process: "core", Path: helper.LocalCoreCrashLog(st.CoreDir())})
 	}
 	a.Telemetry = r
 	// What the file holds from before is read first; then this run's
@@ -48,7 +50,7 @@ func (a *Agent) StartTelemetry(lang string) {
 	if !telemetry.Enabled(build.Channel) {
 		return
 	}
-	crash.Output(filepath.Join(r.Dir, telemetry.HostCrashFile), false)
+	crash.Output(filepath.Join(r.Dir, telemetry.HostCrashFile))
 	a.Model.Track = r.Track
 	helper.OnLocalCoreDied(func(state *os.ProcessState, output []byte) {
 		r.Exited("core", state, output)

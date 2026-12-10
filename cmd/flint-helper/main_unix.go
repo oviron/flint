@@ -37,9 +37,15 @@ func main() {
 	if err := os.Chmod(helper.StateDir(), 0o711); err != nil {
 		log.Fatal(err)
 	}
-	// A fatal error of the helper goes to a file the app can read, as it
-	// reads the log, and sends; the helper itself sends nothing.
-	crash.Output(helper.HelperCrashLog(), true)
+	// A fatal error of the helper, or of the tunnel's core, goes to a file
+	// of the user it serves, which the app reads and sends; the helper itself
+	// sends nothing. No one else can read them.
+	for _, path := range []string{helper.HelperCrashLog(), helper.CoreCrashLog(helper.StateDir())} {
+		if err := crash.Own(path, *uid); err != nil {
+			log.Printf("crash file: %v", err)
+		}
+	}
+	crash.Output(helper.HelperCrashLog())
 	// The log is one file that only grows; a helper that starts finds it
 	// large and starts it anew. The system keeps the file open for appending,
 	// so cutting it here is safe.

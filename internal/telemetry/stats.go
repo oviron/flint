@@ -47,6 +47,7 @@ func (r *Reporter) Track(name string, props map[string]any) {
 		return
 	}
 	r.mu.Lock()
+	r.reloadLocked()
 	if !r.consent.StatsOn() {
 		os.Remove(r.path(statsFile))
 		r.mu.Unlock()
@@ -166,8 +167,13 @@ func (r *Reporter) flushStats(ctx context.Context) bool {
 	ends := r.endpoints()
 	for range maxEvents/statsBatch + 1 {
 		r.mu.Lock()
+		r.reloadLocked()
 		if !r.consent.StatsOn() {
 			os.Remove(r.path(statsFile))
+			r.mu.Unlock()
+			return true
+		}
+		if ctx.Err() != nil {
 			r.mu.Unlock()
 			return true
 		}
@@ -178,8 +184,9 @@ func (r *Reporter) flushStats(ctx context.Context) bool {
 			var e struct {
 				Timestamp time.Time `json:"timestamp"`
 			}
-			// A torn line goes with the expired ones.
-			if json.Unmarshal([]byte(line), &e) == nil && !e.Timestamp.Before(cutoff) {
+			// A torn line goes with the expired ones, and so does one
+			// queued under a consent taken back since.
+			if json.Unmarshal([]byte(line), &e) == nil && !e.Timestamp.Before(cutoff) && queuedIn(r.consent.StatsSince, e.Timestamp) {
 				fresh = append(fresh, line)
 			}
 		}

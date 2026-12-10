@@ -18,15 +18,11 @@ import (
 const maxFile = 1 << 20
 
 // Output makes the Go runtime write a fatal error of this program to path
-// as well as to stderr; only Flint's own builds do. The file is appended to.
-// The app reads the files of the helper and of its core, which run as root,
-// the way it reads the helper's log: they are shared (0644), and the folder
-// they are in decides who can reach them; the app's own is its alone (0600).
-func Output(path string, shared bool) {
-	mode := os.FileMode(0o600)
-	if shared {
-		mode = 0o644
-	}
+// as well as to stderr; only Flint's own builds do. The file is appended to
+// and readable by its owner alone, a file kept from before included: the
+// helper gives root's files to the user it serves (Own).
+func Output(path string) {
+	const mode = 0o600
 	if !build.Official() {
 		return
 	}
@@ -43,6 +39,25 @@ func Output(path string, shared bool) {
 	defer f.Close()
 	_ = f.Chmod(mode)
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+// Own makes the crash file at path, if there is none, and gives it to the
+// user uid, readable by them alone: the helper does so for its own file and
+// the tunnel core's, which run as root and which the app reads as the user.
+// A program of root's keeps writing to a file it does not own.
+func Own(path string, uid int) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := f.Chown(uid, -1); err != nil {
+		return err
+	}
+	return f.Chmod(0o600)
 }
 
 // Tail keeps the last bytes written to it: the end of a child's stderr,

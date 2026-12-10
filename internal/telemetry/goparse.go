@@ -106,7 +106,7 @@ func parseGoCrash(lines []string) (GoCrash, bool) {
 	found := false
 	for _, line := range lines {
 		if m := goHeader.FindStringSubmatch(line); m != nil {
-			c.Type, c.Value = m[1], Scrub(strings.TrimSpace(m[2]))
+			c.Type, c.Value = m[1], ScrubLog(strings.TrimSpace(m[2]))
 			found = true
 			break
 		}
@@ -218,7 +218,7 @@ func scrubbedRaw(lines []string) string {
 	out := make([]string, len(lines))
 	for i, line := range lines {
 		if i < end {
-			out[i] = Scrub(line)
+			out[i] = ScrubLog(line)
 		} else {
 			out[i] = ScrubPath(line)
 		}

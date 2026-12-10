@@ -21,21 +21,23 @@ const settle = 2 * time.Second
 // Collect reads what the crash files gained since they were last read: the
 // app's own, those of Sources and, on macOS, the system's crash reports of
 // the app. The files of root's programs cannot be cut, so how far each was
-// read is remembered.
-func (r *Reporter) Collect() {
+// read is remembered. It returns the crashes it found.
+func (r *Reporter) Collect() []Record {
 	if !r.enabled() {
-		return
+		return nil
 	}
 	r.collecting.Lock()
 	defer r.collecting.Unlock()
 	sources := append([]Source{{Process: "app", Path: r.path(HostCrashFile)}}, r.Sources...)
 	var appCrashes []int64
+	var found []Record
 	for _, s := range sources {
 		for _, rec := range r.readCrashFile(s) {
 			if rec.Process == "app" {
 				appCrashes = append(appCrashes, rec.Time)
 			}
 			r.Record(rec)
+			found = append(found, rec)
 		}
 	}
 	for _, rec := range r.collectIPS() {
@@ -45,8 +47,14 @@ func (r *Reporter) Collect() {
 			continue
 		}
 		r.Record(rec)
+		found = append(found, rec)
 	}
+	return found
 }
+
+// exitSettle is how long after a Go crash of a process the app ran its
+// crash file is read.
+var exitSettle = settle + time.Second
 
 // ipsNearGo is how close, in seconds, a system crash report of the app is
 // to a Go crash of the app to be the same crash.
@@ -86,22 +94,26 @@ func (r *Reporter) readCrashFile(s Source) []Record {
 		crashes = crashes[len(crashes)-MaxPending:]
 	}
 	records := make([]Record, 0, len(crashes))
-	for _, c := range crashes {
-		rec := Record{
-			Process: s.Process,
-			Kind:    "go",
-			Time:    info.ModTime().Unix(),
-			Type:    c.Type,
-			Summary: c.Value,
-			Frames:  c.Frames,
-			Detail:  c.Raw,
-		}
-		if c.Signal != "" {
-			rec.Tags = map[string]string{"signal": c.Signal}
+	for i, c := range crashes {
+		rec := goRecord(s.Process, c)
+		// The file says nothing of when each crash happened, only when it
+		// was last written: by the last of them. The others may be from
+		// before consent and stay for the person to decide.
+		rec.Time = info.ModTime().Unix()
+		if i == len(crashes)-1 {
+			rec.At = info.ModTime()
 		}
 		records = append(records, rec)
 	}
 	return records
+}
+
+func goRecord(process string, c GoCrash) Record {
+	rec := Record{Process: process, Kind: "go", Type: c.Type, Summary: c.Value, Frames: c.Frames, Detail: c.Raw}
+	if c.Signal != "" {
+		rec.Tags = map[string]string{"signal": c.Signal}
+	}
+	return rec
 }
 
 // Exited is told that a process the app ran ended by itself: the core of
@@ -118,10 +130,20 @@ func (r *Reporter) Exited(process string, state *os.ProcessState, output []byte)
 		return
 	}
 	text := strings.ReplaceAll(string(output), "\r\n", "\n")
-	if len(ParseGoCrashes(text, true)) > 0 {
+	if crashes := ParseGoCrashes(text, true); len(crashes) > 0 {
 		r.Track("process_exit", map[string]any{"process": process, "reason": "panic"})
-		// Read once the file has settled.
-		time.AfterFunc(settle+time.Second, r.Collect)
+		// The crash file has the whole report: read once it has settled.
+		// If it was not written, the end of stderr is the report.
+		fallback := goRecord(process, crashes[len(crashes)-1])
+		fallback.At = r.now()
+		time.AfterFunc(exitSettle, func() {
+			for _, rec := range r.Collect() {
+				if rec.Process == process && rec.Kind == "go" {
+					return
+				}
+			}
+			r.Record(fallback)
+		})
 		return
 	}
 	reason := "code"
@@ -209,7 +231,7 @@ func windowCrash(text string) (Record, bool) {
 	if !found {
 		typ, message = first, ""
 	}
-	rec := Record{Kind: "window", Type: typ, Summary: Scrub(message), Detail: scrubLines(body)}
+	rec := Record{Kind: "window", Type: typ, Summary: ScrubLog(message), Detail: scrubLines(body)}
 	var frames []Frame
 	for _, line := range lines[1:] {
 		m := netFrame.FindStringSubmatch(strings.TrimRight(line, "\r"))
@@ -240,7 +262,7 @@ func scrubLines(text string) string {
 	text = tailBytes(strings.TrimRight(text, "\n"), maxDetail)
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		lines[i] = Scrub(line)
+		lines[i] = ScrubLog(line)
 	}
 	return strings.Join(lines, "\n")
 }

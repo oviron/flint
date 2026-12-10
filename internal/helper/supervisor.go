@@ -522,7 +522,7 @@ func (s *Supervisor) start(tunnel bool) error {
 	var tail *crash.Tail
 	if s.Died != nil {
 		tail = crash.NewTail(64 << 10)
-		cmd.Stdout = io.MultiWriter(cmd.Stdout, tail)
+		cmd.Stdout = keepDraining{tail, cmd.Stdout}
 		cmd.Stderr = cmd.Stdout
 	}
 	err = cmd.Start()
@@ -927,4 +927,19 @@ func parseResolvers(text string) []string {
 		out = append(out, addr.String())
 	}
 	return out
+}
+
+// keepDraining hands what the core writes to the tail, then to the log. A
+// log that fails, as on a full disk, loses its copy and nothing more: the
+// pipe is still read, or the core would end on SIGPIPE, and the tail still
+// keeps the end for the record of a crash.
+type keepDraining struct {
+	tail *crash.Tail
+	log  io.Writer
+}
+
+func (w keepDraining) Write(p []byte) (int, error) {
+	w.tail.Write(p)
+	_, _ = w.log.Write(p)
+	return len(p), nil
 }
