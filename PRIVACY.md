@@ -71,7 +71,9 @@ Error texts, stack traces and a problem report's log are cleaned before
 sending. Links, IP addresses, host names, addresses with a port, UUIDs,
 e-mail addresses, the values of fields such as `password` or `uuid`, long
 key-like strings and the path of your home folder are replaced with
-placeholders such as `<host>`. The cleaning works by patterns, the same as in
+placeholders such as `<host>`; in the core's log and error output, the
+sources, destinations, rules and server names of connection lines are removed
+too. The cleaning works by patterns, the same as in
 Flint for Android, and an unusual name can slip past it; this is why the log
 goes with a problem report only when you choose so.
 
