@@ -10,14 +10,24 @@ func openPrivacy() {
 
 /// The one-time question about crash reports and statistics.
 enum TelemetryConsent {
-    /// Answered here, while the engine's word that it was answered is on its way.
-    private static var answered = false
+    private static var sheet: NSAlert?
+    private static var monitor: Any?
+    /// The question was closed without an answer, or failed: it is not put
+    /// again on this appearance of the window, only on the next.
+    private static var leftAlone = false
 
     /// Asks when this build can send and the person was never asked. Closing
-    /// the window is no answer: it is asked again when the window comes back.
-    static func askIfNeeded(on window: NSWindow) {
+    /// the sheet is no answer: it is asked again when the window next
+    /// appears (`appearing`), not on every change of the state.
+    static func askIfNeeded(on window: NSWindow, appearing: Bool = false) {
         let t = Model.shared.telemetry
-        guard t.enabled, !t.asked, !answered, window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else { return }
+        if appearing { leftAlone = false }
+        // Answered meanwhile, in Settings or elsewhere: the sheet is stale.
+        if let open = sheet {
+            if t.asked || !t.enabled { window.endSheet(open.window, returnCode: .abort) }
+            return
+        }
+        guard t.enabled, !t.asked, !leftAlone, window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = L("Help Improve Flint?")
         alert.informativeText = L("Flint can send its developers crash reports and usage statistics. Neither holds your servers, the sites you open or anything that identifies you or this computer. You can change this in Settings at any time.")
@@ -30,14 +40,32 @@ enum TelemetryConsent {
         link.contentTintColor = .linkColor
         link.sizeToFit()
         alert.accessoryView = link
+        sheet = alert
+        // Escape closes the sheet without an answer.
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53, let open = sheet else { return event }
+            window.endSheet(open.window, returnCode: .abort)
+            return nil
+        }
         alert.beginSheetModal(for: window) { response in
+            sheet = nil
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            leftAlone = true
+            let choice: (Bool, Bool)
             switch response {
-            case .alertFirstButtonReturn: Model.shared.setConsent(crashes: true, stats: true)
-            case .alertSecondButtonReturn: Model.shared.setConsent(crashes: true, stats: false)
-            case .alertThirdButtonReturn: Model.shared.setConsent(crashes: false, stats: false)
+            case .alertFirstButtonReturn: choice = (true, true)
+            case .alertSecondButtonReturn: choice = (true, false)
+            case .alertThirdButtonReturn: choice = (false, false)
             default: return
             }
-            answered = true
+            Model.shared.setConsent(crashes: choice.0, stats: choice.1) { error in
+                guard let error, window.isVisible, window.attachedSheet == nil else { return }
+                let failed = NSAlert()
+                failed.messageText = L("The setting was not changed")
+                failed.informativeText = error
+                failed.beginSheetModal(for: window)
+            }
         }
     }
 }
@@ -151,6 +179,8 @@ final class ReportSheet: NSObject, NSTextViewDelegate {
     private let send = NSButton(title: L("Send"), target: nil, action: nil)
     private let cancel = NSButton(title: L("Cancel"), target: nil, action: nil)
     private weak var parent: NSWindow?
+    /// The message is on its way: nothing can be changed or sent again.
+    private var sending = false
 
     static func present(on window: NSWindow) {
         guard current == nil, window.attachedSheet == nil else { return }
@@ -220,18 +250,26 @@ final class ReportSheet: NSObject, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
+        guard !sending else { return }
         send.isEnabled = !field.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     @objc private func sendClicked() {
         let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        guard !sending else { return }
         problem.isHidden = true
+        sending = true
         send.isEnabled = false
         cancel.isEnabled = false
+        field.isEditable = false
+        attach.isEnabled = false
         Model.shared.report(text, log: attach.state == .on) { [weak self] error in
             guard let self else { return }
+            self.sending = false
             self.cancel.isEnabled = true
+            self.field.isEditable = true
+            self.attach.isEnabled = true
             if let error {
                 // The text stays, to be sent again.
                 self.send.isEnabled = true

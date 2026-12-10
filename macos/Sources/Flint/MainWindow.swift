@@ -65,8 +65,9 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSSearc
     required init?(coder: NSCoder) { fatalError() }
 
     /// The question about reports, once, when the window is there.
-    @objc func askConsent() {
-        if let window { TelemetryConsent.askIfNeeded(on: window) }
+    @objc func askConsent(_ sender: Any? = nil) {
+        // Called by hand, the window has just appeared.
+        if let window { TelemetryConsent.askIfNeeded(on: window, appearing: !(sender is Notification)) }
     }
 
     @objc private func pageChanged() {

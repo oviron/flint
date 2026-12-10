@@ -319,11 +319,14 @@ final class Model {
 
     /// Sets the given switches; the first answer marks the question answered.
     /// A switch left nil stays as it is.
-    func setConsent(crashes: Bool? = nil, stats: Bool? = nil) {
+    func setConsent(crashes: Bool? = nil, stats: Bool? = nil, then done: ((String?) -> Void)? = nil) {
         var fields: [String: Any] = [:]
         if let crashes { fields["crashes"] = crashes }
         if let stats { fields["stats"] = stats }
-        send("consent", fields) { _ in NotificationCenter.default.post(name: .modelChanged, object: self) }
+        send("consent", fields) { reply in
+            NotificationCenter.default.post(name: .modelChanged, object: self)
+            done?(reply.error)
+        }
     }
 
     /// Sends the crashes kept on this computer, once, whatever the switch.
