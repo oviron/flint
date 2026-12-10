@@ -64,6 +64,10 @@ type Reporter struct {
 	// stopSending ends the requests of the send under way, when consent is
 	// taken back.
 	stopSending context.CancelFunc
+	// sendingPending keeps sends of the crashes kept here one at a time;
+	// stopPending ends the one under way when they are deleted.
+	sendingPending sync.Mutex
+	stopPending    context.CancelFunc
 	// collecting keeps reads of the crash files one at a time; marksMu
 	// the changes of the marks.
 	collecting sync.Mutex
@@ -330,15 +334,33 @@ func (r *Reporter) SendPending(ctx context.Context) error {
 	if !r.enabled() {
 		return errOff
 	}
+	r.sendingPending.Lock()
+	defer r.sendingPending.Unlock()
+	parent := ctx
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
 	r.mu.Lock()
 	records := pending{r.path(pendingDir)}.list()
+	r.stopPending = cancel
 	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.stopPending = nil
+		r.mu.Unlock()
+	}()
 	// Asked to send, so the place to send to may be looked up.
 	if len(records) > 0 {
 		r.fetchEndpoints(ctx)
 	}
 	var first error
 	for _, rec := range records {
+		// Deleted meanwhile: it does not leave.
+		r.mu.Lock()
+		kept := ctx.Err() == nil && pending{r.path(pendingDir)}.has(rec.ID)
+		r.mu.Unlock()
+		if !kept {
+			continue
+		}
 		if err := r.post(ctx, r.rel.crashEvent(rec)); err != nil {
 			if first == nil {
 				first = err
@@ -353,16 +375,24 @@ func (r *Reporter) SendPending(ctx context.Context) error {
 	r.recount()
 	r.mu.Unlock()
 	r.changed()
+	if ctx.Err() != nil && parent.Err() == nil {
+		// Deleted while it was sending: nothing is left to send.
+		return nil
+	}
 	return first
 }
 
-// DiscardPending deletes the crashes kept on this computer.
+// DiscardPending deletes the crashes kept on this computer, and stops a
+// send of them under way.
 func (r *Reporter) DiscardPending() error {
 	if !r.enabled() {
 		return errOff
 	}
 	r.mu.Lock()
 	clearDir(r.path(pendingDir))
+	if r.stopPending != nil {
+		r.stopPending()
+	}
 	r.recount()
 	r.mu.Unlock()
 	r.changed()
@@ -580,7 +610,18 @@ func (r *Reporter) http() *http.Client { return r.client }
 func directClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	return &http.Client{Transport: transport, Timeout: 20 * time.Second}
+	return &http.Client{Transport: transport, Timeout: 20 * time.Second, CheckRedirect: checkRedirect}
+}
+
+// checkRedirect follows no redirect of a report or of statistics: a 307 or
+// 308 would send the body again, maybe in the clear or to another host.
+// The fetch of endpoints.json follows one within its own host over HTTPS
+// alone, as GitHub's for a renamed repository.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if req.Method != http.MethodGet || len(via) >= 5 || req.URL.Scheme != "https" || req.URL.Host != via[0].URL.Host {
+		return http.ErrUseLastResponse
+	}
+	return nil
 }
 
 // marks are what the reporter remembers between starts beside the consent:
