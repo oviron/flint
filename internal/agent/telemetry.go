@@ -48,7 +48,7 @@ func (a *Agent) StartTelemetry(lang string) {
 	if !telemetry.Enabled(build.Channel) {
 		return
 	}
-	crash.Output(filepath.Join(r.Dir, telemetry.HostCrashFile))
+	crash.Output(filepath.Join(r.Dir, telemetry.HostCrashFile), false)
 	a.Model.Track = r.Track
 	helper.OnLocalCoreDied(func(state *os.ProcessState, output []byte) {
 		r.Exited("core", state, output)

@@ -175,13 +175,15 @@ func newWho(home, name string, windows bool) who {
 		}
 		w.home = regexp.MustCompile(flags + pattern + `\b`)
 	}
-	// A name of one or two letters would take parts of every word.
+	// A name of one or two letters would take parts of every word. Not in
+	// paths: those in the home folder are cut above, and a module path may
+	// hold the same word (github.com/name/...).
 	if len(name) >= 3 {
 		options := regexp2.RegexOptions(regexp2.RE2)
 		if windows {
 			options |= regexp2.IgnoreCase
 		}
-		re, err := regexp2.Compile(`(?<![\w.-])`+regexp2.Escape(name)+`(?![\w.-])`, options)
+		re, err := regexp2.Compile(`(?<![\w./\\-])`+regexp2.Escape(name)+`(?![\w./\\-])`, options)
 		if err == nil {
 			re.MatchTimeout = scrubTimeout
 			w.user = re

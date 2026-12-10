@@ -73,7 +73,7 @@ func start(sid, corePath string, console io.Writer) (*running, error) {
 	}
 	// A fatal error of the helper goes to a file the user it serves can
 	// read, as the log, for the app to send; the helper itself sends nothing.
-	crash.Output(helper.HelperCrashLog())
+	crash.Output(helper.HelperCrashLog(), true)
 	r := &running{}
 	var out io.Writer = console
 	if console == nil {

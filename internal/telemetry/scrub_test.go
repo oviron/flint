@@ -51,6 +51,10 @@ func TestScrubHomeAndUser(t *testing.T) {
 			t.Errorf("Scrub(%q) = %q, want %q", in, got, want)
 		}
 	}
+	// A module path may hold the same word as the user name.
+	if got := ScrubPath("github.com/tester/flint/main.go:3"); got != "github.com/tester/flint/main.go:3" {
+		t.Errorf("ScrubPath took a module path: %q", got)
+	}
 	withIdentity(t, `C:\Users\Tester`, `HOST\Tester`, true)
 	for in, want := range map[string]string{
 		`open c:\users\tester\AppData\Local\flint\state.json`: `open ~\AppData\Local\flint\state.json`,

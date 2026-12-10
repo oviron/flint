@@ -39,7 +39,7 @@ func main() {
 	}
 	// A fatal error of the helper goes to a file the app can read, as it
 	// reads the log, and sends; the helper itself sends nothing.
-	crash.Output(helper.HelperCrashLog())
+	crash.Output(helper.HelperCrashLog(), true)
 	// The log is one file that only grows; a helper that starts finds it
 	// large and starts it anew. The system keeps the file open for appending,
 	// so cutting it here is safe.

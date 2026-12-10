@@ -63,7 +63,7 @@ func main() {
 
 	// A fatal error of the core goes to a file beside its own, which the
 	// app reads at its next start.
-	crash.Output(helper.CoreCrashLog(cmp.Or(*home, helper.StateDir())))
+	crash.Output(helper.CoreCrashLog(cmp.Or(*home, helper.StateDir())), true)
 	// A dev build crashes on purpose when asked, to check that the crash
 	// reaches the collector; see cmd/flintctl telemetry.
 	crashTest := build.Dev() && os.Getenv("FLINT_CRASH_TEST") == "core"

@@ -1,9 +1,15 @@
 package telemetry
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oviron/flint/internal/build"
 )
 
 func TestErrorKind(t *testing.T) {
@@ -94,5 +100,41 @@ func TestParseIPS(t *testing.T) {
 	}
 	if _, ok := parseIPS([]byte(sampleIPS), "io.github.oviron.flint", time.Now()); ok {
 		t.Error("the other bundle's report was taken")
+	}
+}
+
+// A Go crash of the app also leaves a system crash report on macOS: one
+// crash, one record.
+func TestIPSOfAGoCrashIsLeftOut(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	r := newReporter(t, newCollector(t), "dev")
+	// The first time only marks, here five minutes ago.
+	r.now = func() time.Time { return time.Now().Add(-5 * time.Minute) }
+	r.Collect()
+	r.now = time.Now
+	crashed := time.Now().Add(-time.Minute)
+	host := r.path(HostCrashFile)
+	os.WriteFile(host, []byte(samplePanic), 0o600)
+	os.Chtimes(host, crashed, crashed)
+	header := fmt.Sprintf(`{"timestamp":"%s","bundleID":%q,"bug_type":"309"}`, crashed.Add(time.Second).Format("2006-01-02 15:04:05.00 -0700"), build.AppID())
+	ips := filepath.Join(r.ipsDir, "Flint-1.ips")
+	os.WriteFile(ips, []byte(header+"\n"+`{"exception":{"type":"EXC_CRASH","signal":"SIGABRT"}}`), 0o600)
+	later := time.Now().Add(-30 * time.Second)
+	os.Chtimes(ips, later, later)
+	r.Collect()
+	if p := r.State().Pending; len(p) != 1 || p[0].Kind != "go" {
+		t.Fatalf("%+v", p)
+	}
+	// Another, far from any Go crash, is taken.
+	header = fmt.Sprintf(`{"timestamp":"%s","bundleID":%q,"bug_type":"309"}`, crashed.Add(-time.Hour).Format("2006-01-02 15:04:05.00 -0700"), build.AppID())
+	ips = filepath.Join(r.ipsDir, "Flint-2.ips")
+	os.WriteFile(ips, []byte(header+"\n"+`{"exception":{"type":"EXC_BAD_ACCESS","signal":"SIGSEGV"}}`), 0o600)
+	later = time.Now().Add(-10 * time.Second)
+	os.Chtimes(ips, later, later)
+	r.Collect()
+	if p := r.State().Pending; len(p) != 2 {
+		t.Fatalf("%+v", p)
 	}
 }

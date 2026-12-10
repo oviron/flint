@@ -29,15 +29,28 @@ func (r *Reporter) Collect() {
 	r.collecting.Lock()
 	defer r.collecting.Unlock()
 	sources := append([]Source{{Process: "app", Path: r.path(HostCrashFile)}}, r.Sources...)
+	var appCrashes []int64
 	for _, s := range sources {
 		for _, rec := range r.readCrashFile(s) {
+			if rec.Process == "app" {
+				appCrashes = append(appCrashes, rec.Time)
+			}
 			r.Record(rec)
 		}
 	}
 	for _, rec := range r.collectIPS() {
+		// A Go crash of the app ends in abort(), and the system reports it
+		// too: the Go report says more.
+		if slices.ContainsFunc(appCrashes, func(t int64) bool { return rec.Time >= t-ipsNearGo && rec.Time <= t+ipsNearGo }) {
+			continue
+		}
 		r.Record(rec)
 	}
 }
+
+// ipsNearGo is how close, in seconds, a system crash report of the app is
+// to a Go crash of the app to be the same crash.
+const ipsNearGo = 60
 
 func (r *Reporter) readCrashFile(s Source) []Record {
 	info, err := os.Stat(s.Path)

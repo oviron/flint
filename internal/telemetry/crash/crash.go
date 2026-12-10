@@ -18,11 +18,15 @@ import (
 const maxFile = 1 << 20
 
 // Output makes the Go runtime write a fatal error of this program to path
-// as well as to stderr; only Flint's own builds do. The file is appended to
-// and is readable by others (0644): the app reads the files of the helper
-// and of its core, which run as root, the way it reads the helper's log, so
-// the folder it is in decides who can reach it.
-func Output(path string) {
+// as well as to stderr; only Flint's own builds do. The file is appended to.
+// The app reads the files of the helper and of its core, which run as root,
+// the way it reads the helper's log: they are shared (0644), and the folder
+// they are in decides who can reach them; the app's own is its alone (0600).
+func Output(path string, shared bool) {
+	mode := os.FileMode(0o600)
+	if shared {
+		mode = 0o644
+	}
 	if !build.Official() {
 		return
 	}
@@ -32,12 +36,12 @@ func Output(path string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, mode)
 	if err != nil {
 		return
 	}
 	defer f.Close()
-	_ = f.Chmod(0o644)
+	_ = f.Chmod(mode)
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
