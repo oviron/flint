@@ -13,10 +13,10 @@ godebug (
 
 require (
 	github.com/dlclark/regexp2 v1.12.0
-	github.com/godbus/dbus/v5 v5.2.2
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/metacubex/mihomo v1.19.34
 	github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55
-	golang.org/x/sys v0.49.0
+	golang.org/x/sys v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
