@@ -409,11 +409,48 @@ namespace Flint {
         }
     }
 
+    public class Crash : Object {
+        public string id;
+        public string process;
+        public string kind;
+        public int64 time;
+        public string summary;
+
+        public Crash.from_json (Json.Object o) {
+            id = J.str (o, "id");
+            process = J.str (o, "process");
+            kind = J.str (o, "kind");
+            time = J.num (o, "time");
+            summary = J.str (o, "summary");
+        }
+    }
+
+    public class TelemetryState : Object {
+        public bool enabled;
+        public bool asked;
+        public bool crashes;
+        public bool stats;
+        public GenericArray<Crash> pending = new GenericArray<Crash> ();
+        public int queued;
+        public string privacy;
+
+        public TelemetryState.from_json (Json.Object o) {
+            enabled = J.flag (o, "enabled");
+            asked = J.flag (o, "asked");
+            crashes = J.flag (o, "crashes");
+            stats = J.flag (o, "stats");
+            J.each_obj (o, "pending", (it) => pending.add (new Crash.from_json (it)));
+            queued = (int) J.num (o, "queued");
+            privacy = J.str (o, "privacy");
+        }
+    }
+
     public class AppInfo : Object {
         public string lang = "";
         public bool login;
         public string version = "";
         public UpdateState? update;
+        public TelemetryState? telemetry;
 
         public AppInfo () {}
 
@@ -423,6 +460,8 @@ namespace Flint {
             version = J.str (o, "version");
             var u = J.obj (o, "update");
             update = u != null ? new UpdateState.from_json (u) : null;
+            var t = J.obj (o, "telemetry");
+            telemetry = t != null ? new TelemetryState.from_json (t) : null;
         }
     }
 

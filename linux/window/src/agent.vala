@@ -347,6 +347,24 @@ public class Flint.Agent : Object {
         send ("autoUpdate", (b) => b.set_member_name ("on").add_boolean_value (on));
     }
 
+    public async Reply consent (bool? crashes, bool? stats) {
+        return yield ask ("consent", (b) => {
+            if (crashes != null) {
+                b.set_member_name ("crashes").add_boolean_value (crashes);
+            }
+            if (stats != null) {
+                b.set_member_name ("stats").add_boolean_value (stats);
+            }
+        });
+    }
+
+    public async Reply report (string text, bool log) {
+        return yield ask ("report", (b) => {
+            b.set_member_name ("text").add_string_value (text);
+            b.set_member_name ("on").add_boolean_value (log);
+        });
+    }
+
     public async Reply set_login (bool on) {
         return yield ask ("login", (b) => b.set_member_name ("on").add_boolean_value (on));
     }

@@ -23,6 +23,10 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     Gtk.SearchEntry search;
     Gtk.MenuButton main_menu;
     Adw.Banner banner;
+    CrashBanner crashes;
+    Adw.AlertDialog? consent_dialog;
+    bool asking_consent;
+    bool left_alone;
     Gtk.Box body;
     Gtk.Stack stack;
     Page? current;
@@ -57,7 +61,7 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
             if (token != "") {
                 set_startup_id (token);
             }
-            present ();
+            present_window ();
         });
         // The command line may have changed the lists while the window was aside.
         notify["is-active"].connect (() => {
@@ -75,6 +79,40 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
             }
             return false;
         });
+    }
+
+    public void present_window () {
+        // Raising the window from the tray is still the same showing.
+        if (!visible) {
+            left_alone = false;
+        }
+        present ();
+        if (!left_alone && !asking_consent && visible_dialog == null && needs_consent ()) {
+            ask_consent.begin ();
+        }
+    }
+
+    bool needs_consent () {
+        var state = agent.app.telemetry;
+        return state != null && state.enabled && !state.asked;
+    }
+
+    async void ask_consent () {
+        asking_consent = true;
+        var dialog = Telemetry.consent_question (this);
+        consent_dialog = dialog;
+        var answer = yield Ui.choose (dialog);
+        consent_dialog = null;
+        if (answer != "no" && answer != "crashes" && answer != "all") {
+            left_alone = true;
+        } else if (needs_consent ()) {
+            var reply = yield agent.consent (answer != "no", answer == "all");
+            if (!reply.ok) {
+                left_alone = true;
+                Ui.toast (Markup.escape_text (reply.error));
+            }
+        }
+        asking_consent = false;
     }
 
     void build () {
@@ -165,6 +203,8 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         // height of a banner on one line, and a wrapped one covered it.
         body = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         body.append (banner);
+        crashes = new CrashBanner (agent);
+        body.append (crashes);
         body.append (stack);
 
         var content_view = new Adw.ToolbarView ();
@@ -365,6 +405,10 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     }
 
     void redraw (bool force) {
+        var dialog = consent_dialog;
+        if (dialog != null && !needs_consent ()) {
+            dialog.force_close ();
+        }
         if (L.current () != shown_lang) {
             // The words are taken when things are made: in another language
             // the header and the pages are made again.
@@ -378,6 +422,7 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
         title = agent.s.test ? "Flint — " + L.t ("Test environment") : "Flint";
         header.view.visible = current.shows_status;
         header.update (current.shows_status);
+        crashes.update ();
         current.update (force);
         update_toolbar ();
     }
