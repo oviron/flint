@@ -12,11 +12,17 @@ import (
 // app's own texts and keep what reads as code, so a host written as
 // Office.example:443 or a name of one label stays; the core puts the
 // addresses of servers and destinations in its errors and its connection
-// lines. So first every name with a port, the source, the destination and
-// the proxy of a connection line, the two ends of a sniffed connection and
-// the name after "lookup" are taken out, and then the text goes through
-// Scrub.
+// lines. So first links go whole, as Scrub's first rule takes them, before
+// a name in one is replaced and the rest of it kept; then every name with
+// a port, the source, the destination and the proxy of a connection line,
+// the two ends of a sniffed connection, the name after "lookup" and the
+// text of a certificate error are taken out; and then the text goes
+// through Scrub.
 func ScrubLog(text string) string {
+	text, err := urlRule().Replace(text, "<url>", -1, -1)
+	if err != nil {
+		return "<text removed: it took too long to clean>"
+	}
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		lines[i] = scrubAddresses(line)
@@ -37,10 +43,11 @@ var (
 	dateHour = regexp.MustCompile(`^\d[\d\-]*T\d+$`)
 	// portOf: the port at the end of an address.
 	portOf = regexp.MustCompile(`:\d{1,5}$`)
-	// The names in the errors of a certificate check and of a dial.
-	validFor    = regexp.MustCompile(`(certificate is valid for ).*?(, not )[^\s"]+`)
-	wantedMatch = regexp.MustCompile(`(but wanted to match )[^\s"]+`)
-	dialName    = regexp.MustCompile(`(\bdial (?:tcp|udp)[46]? )[^\s:"]*\p{L}[^\s:"]*`)
+	// x509Error: the text of a certificate error, to the end of the line;
+	// the quote that ends the core's quoted message stays.
+	x509Error = regexp.MustCompile(`\bx509: .*?("?)$`)
+	// dialName: the name of a dial's error.
+	dialName = regexp.MustCompile(`(\bdial (?:tcp|udp)[46]? )[^\s:"]*\p{L}[^\s:"]*`)
 	// dottedName: a name of two labels or more, as the error of a
 	// connection holds no code.
 	dottedName = regexp.MustCompile(`[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+`)
@@ -51,10 +58,27 @@ func scrubAddresses(line string) string {
 	line = scrubConnection(line)
 	line = sniffed.ReplaceAllLiteralString(line, "[<address>]-->[<address>]")
 	line = lookup.ReplaceAllLiteralString(line, "lookup <host>")
-	line = validFor.ReplaceAllString(line, "${1}<host>${2}<host>")
-	line = wantedMatch.ReplaceAllString(line, "${1}<host>")
+	if m := x509Error.FindStringSubmatchIndex(line); m != nil {
+		line = line[:m[0]] + x509Category(line[m[0]:m[3]]) + line[m[2]:m[3]]
+	}
 	line = dialName.ReplaceAllString(line, "${1}<host>")
 	return scrubHostPorts(line)
+}
+
+// x509Category is what a certificate error says, in a fixed phrase: Go's
+// messages hold the names the certificate is for and the one wanted, of
+// one label or more, and the names of authorities.
+func x509Category(text string) string {
+	switch {
+	case strings.Contains(text, "valid for") || strings.Contains(text, "none matched") ||
+		strings.Contains(text, "IP SANs") || strings.Contains(text, "Common Name"):
+		return "x509: certificate name mismatch"
+	case strings.Contains(text, "unknown authority"):
+		return "x509: unknown authority"
+	case strings.Contains(text, "expired or is not yet valid"):
+		return "x509: expired"
+	}
+	return "x509: certificate error"
 }
 
 // scrubErrorNames takes every dotted name out of the error of a

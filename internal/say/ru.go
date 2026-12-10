@@ -207,6 +207,7 @@ var ru = map[string]string{
 	"the collector did not answer: %w":                              "сервер отчётов не ответил: %w",
 	"the collector answered %s":                                     "сервер отчётов ответил: %s",
 	"the report is empty":                                           "сообщение пустое",
+	"the crash reports are being sent already":                      "отчёты о сбоях уже отправляются",
 
 	// Updates.
 	"GitHub did not answer: %w":                                                     "GitHub не ответил: %w",

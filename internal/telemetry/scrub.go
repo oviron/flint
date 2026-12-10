@@ -75,6 +75,12 @@ type scrubRule struct {
 	evaluate    regexp2.MatchEvaluator
 }
 
+// urlRule: scheme://anything up to a space, quote or bracket; trailing
+// punctuation stays outside. ScrubLog runs it first as well.
+var urlRule = sync.OnceValue(func() *regexp2.Regexp {
+	return scrubRegex(`(?<![\w+.-])[A-Za-z][A-Za-z0-9+.-]*://[^ \t\r\n"'`+"`"+`<>(){}]*[^ \t\r\n"'`+"`"+`<>(){}.,;:!?]`, 0)
+})
+
 var scrubRuleList = sync.OnceValue(func() []scrubRule {
 	// `key: value`, `key=value`, `"key":"value"`; case-insensitive. The key,
 	// the separator and the quotes stay, the value goes.
@@ -90,8 +96,7 @@ var scrubRuleList = sync.OnceValue(func() []scrubRule {
 		return key + separator + quote + "<secret>" + quote
 	}
 	return []scrubRule{
-		// scheme://anything up to a space, quote or bracket; trailing punctuation stays outside.
-		{re: scrubRegex(`(?<![\w+.-])[A-Za-z][A-Za-z0-9+.-]*://[^ \t\r\n"'`+"`"+`<>(){}]*[^ \t\r\n"'`+"`"+`<>(){}.,;:!?]`, 0), placeholder: "<url>"},
+		{re: urlRule(), placeholder: "<url>"},
 		{re: keyValue, evaluate: maskValue},
 		{re: scrubRegex(`(?<![\w.+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![\w-])`, 0), placeholder: "<email>"},
 		{re: scrubRegex(`(?<![\w-])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\w-])`, 0), placeholder: "<uuid>"},
