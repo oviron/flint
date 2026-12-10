@@ -24,7 +24,9 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     Gtk.MenuButton main_menu;
     Adw.Banner banner;
     CrashBanner crashes;
+    Adw.AlertDialog? consent_dialog;
     bool asking_consent;
+    bool left_alone;
     Gtk.Box body;
     Gtk.Stack stack;
     Page? current;
@@ -80,12 +82,37 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     }
 
     public void present_window () {
-        present ();
-        var state = agent.app.telemetry;
-        if (state != null && state.enabled && !state.asked && !asking_consent && visible_dialog == null) {
-            asking_consent = true;
-            Telemetry.ask_consent.begin (this, () => asking_consent = false);
+        // Raising the window from the tray is still the same showing.
+        if (!visible) {
+            left_alone = false;
         }
+        present ();
+        if (!left_alone && !asking_consent && visible_dialog == null && needs_consent ()) {
+            ask_consent.begin ();
+        }
+    }
+
+    bool needs_consent () {
+        var state = agent.app.telemetry;
+        return state != null && state.enabled && !state.asked;
+    }
+
+    async void ask_consent () {
+        asking_consent = true;
+        var dialog = Telemetry.consent_question (this);
+        consent_dialog = dialog;
+        var answer = yield Ui.choose (dialog);
+        consent_dialog = null;
+        if (answer != "no" && answer != "crashes" && answer != "all") {
+            left_alone = true;
+        } else if (needs_consent ()) {
+            var reply = yield agent.consent (answer != "no", answer == "all");
+            if (!reply.ok) {
+                left_alone = true;
+                Ui.toast (Markup.escape_text (reply.error));
+            }
+        }
+        asking_consent = false;
     }
 
     void build () {
@@ -378,6 +405,10 @@ public class Flint.MainWindow : Adw.ApplicationWindow {
     }
 
     void redraw (bool force) {
+        var dialog = consent_dialog;
+        if (dialog != null && !needs_consent ()) {
+            dialog.force_close ();
+        }
         if (L.current () != shown_lang) {
             // The words are taken when things are made: in another language
             // the header and the pages are made again.

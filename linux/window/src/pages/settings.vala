@@ -267,9 +267,13 @@ public class Flint.SettingsView : Object, Flint.Page {
         reports_actions.max_children_per_line = 3;
         reports_actions.column_spacing = 6;
         reports_actions.row_spacing = 6;
-        reports_actions.append (report);
-        reports_actions.append (delete_unsent);
-        reports_actions.append (what_is_sent);
+        Gtk.Button[] buttons = { report, delete_unsent, what_is_sent };
+        foreach (var button in buttons) {
+            var child = new Gtk.FlowBoxChild ();
+            child.focusable = false;
+            child.child = button;
+            reports_actions.append (child);
+        }
 
         reports_note = Ui.label ("", { "dim-label", "caption" });
         reports_note.wrap = true;

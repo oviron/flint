@@ -1,5 +1,5 @@
 namespace Flint.Telemetry {
-    public async void ask_consent (MainWindow window) {
+    public Adw.AlertDialog consent_question (MainWindow window) {
         var dialog = new Adw.AlertDialog (L.t ("Help Improve Flint?"),
             L.t ("Flint can send its developers crash reports and usage statistics. Neither holds your servers, the sites you open or anything that identifies you or this computer. You can change this in Settings at any time."));
         dialog.add_response ("no", L.t ("Don't Send"));
@@ -19,13 +19,7 @@ namespace Flint.Telemetry {
             });
             dialog.extra_child = link;
         }
-        var answer = yield Ui.choose (dialog);
-        if (answer == "no" || answer == "crashes" || answer == "all") {
-            var reply = yield window.agent.consent (answer != "no", answer == "all");
-            if (!reply.ok) {
-                Ui.toast (Markup.escape_text (reply.error));
-            }
-        }
+        return dialog;
     }
 }
 
