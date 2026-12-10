@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -47,12 +48,24 @@ public static class App
     [STAThread]
     static int Main()
     {
-        // What breaks is written down where it can be found, beside the window's settings.
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception x) Note(x); };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Crash(e.ExceptionObject);
         // --debug writes down every exception, also those that are handled.
         if (Debug) AppDomain.CurrentDomain.FirstChanceException += (_, e) => Note(e.Exception);
-        try { return Run(); }
-        catch (Exception e) { Note(e); throw; }
+        return Run();
+    }
+
+    static void Crash(object exception)
+    {
+        try { if (exception is Exception error) Note(error); }
+        catch (Exception) { }
+        try
+        {
+            using var stderr = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false));
+            stderr.WriteLine("FLINT-WINDOW-CRASH");
+            stderr.WriteLine(exception.ToString());
+            stderr.Flush();
+        }
+        finally { Environment.Exit(70); }
     }
 
     static int Run()
@@ -83,7 +96,11 @@ public static class App
         // graphics driver would add some 25 MB to the process.
         System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-        app.DispatcherUnhandledException += (_, e) => Note(e.Exception);
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            Crash(e.Exception);
+        };
         // What the window awaits before the loop runs comes back to this thread too.
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         app.Resources = Ui.Styles();

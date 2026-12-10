@@ -28,6 +28,11 @@ public sealed class SettingsPage : IPage
     Button hotKey = null!, removeHelper = null!, updateButton = null!;
     CheckBox autoUpdate = null!;
     TextBlock updateTitle = null!, updateNote = null!;
+    FrameworkElement telemetryGroup = null!, telemetryDisabled = null!;
+    CheckBox sendCrashReports = null!, sendUsageStats = null!;
+    TextBlock telemetryQueue = null!;
+    Button clearTelemetry = null!;
+    bool settingConsent, clearingTelemetry;
     bool filling, fillingTabs, recording, built, saying, removing;
     string shownLang = "";
 
@@ -186,6 +191,7 @@ public sealed class SettingsPage : IPage
         Ui.Add(system, Group(
             Row(updateTitle, updateNote, updateButton),
             Row(L.T("Check for updates automatically"), L.T("Once a day, on GitHub."), autoUpdate)), 14);
+        Ui.Add(system, MakeTelemetry(), 14);
         var saveBackup = new Button { Content = L.T("Save a Backup…"), Margin = new Thickness(0, 0, 8, 4) };
         var restoreBackup = new Button { Content = L.T("Restore from a Backup…"), Margin = new Thickness(0, 0, 0, 4) };
         saveBackup.Click += (_, _) => SaveBackup();
@@ -261,13 +267,15 @@ public sealed class SettingsPage : IPage
     }
 
     /// A row whose buttons sit cleanly under its full-width description.
-    static FrameworkElement StackedRow(string title, string note, FrameworkElement footer)
+    static FrameworkElement StackedRow(string title, TextBlock note, FrameworkElement? footer = null)
     {
-        var stack = Ui.Column(8,
-            Ui.Column(3, Ui.Text(title, 14, null, null, wrap: true), Ui.Text(note, 12, null, Ui.Secondary, wrap: true)),
-            footer);
+        var stack = Ui.Column(3, Ui.Text(title, 14, null, null, wrap: true), note);
+        if (footer != null) Ui.Add(stack, footer, 8);
         return new Border { Padding = new Thickness(16, 12, 16, 12), Child = stack };
     }
+
+    static FrameworkElement StackedRow(string title, string note, FrameworkElement? footer = null) =>
+        StackedRow(title, Ui.Text(note, 12, null, Ui.Secondary, wrap: true), footer);
 
     /// Rows that belong together, on one rounded panel with lines between them.
     static FrameworkElement Group(params FrameworkElement[] rows)
@@ -329,6 +337,7 @@ public sealed class SettingsPage : IPage
         removeHelper.IsEnabled = s.Status.Installed && !s.Status.Running && !s.Status.Blocked && !s.Busy && !removing;
         if (!recording) ShowHotKey();
         ShowUpdate();
+        ShowTelemetry();
         filling = false;
         // A value the engine refused is said once, by the window.
         if (!string.IsNullOrEmpty(s.Problem) && !saying) Problem(s.Problem!);
@@ -367,6 +376,76 @@ public sealed class SettingsPage : IPage
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u.Page!) { UseShellExecute = true }); }
             catch (Exception) { }
         }
+    }
+
+    FrameworkElement MakeTelemetry()
+    {
+        var crashLabel = L.T("Send crash reports");
+        var statsLabel = L.T("Send usage statistics");
+        sendCrashReports = Switch();
+        sendUsageStats = Switch();
+        AutomationProperties.SetName(sendCrashReports, crashLabel);
+        AutomationProperties.SetName(sendUsageStats, statsLabel);
+        Toggled(sendCrashReports, on => SetConsent(crashes: on));
+        Toggled(sendUsageStats, on => SetConsent(stats: on));
+
+        var reportProblem = new Button { Content = L.T("Report a Problem…") };
+        clearTelemetry = new Button { Content = L.T("Delete Unsent") };
+        var privacy = new Button { Content = L.T("What Is Sent…") };
+        reportProblem.Click += async (_, _) => await TelemetryDialogs.Report(A);
+        clearTelemetry.Click += (_, _) => ClearTelemetry();
+        privacy.Click += (_, _) => TelemetryDialogs.OpenPrivacy(A);
+        var buttons = new WrapPanel();
+        foreach (var button in new[] { reportProblem, clearTelemetry, privacy })
+        {
+            button.Margin = new Thickness(0, 0, 8, 4);
+            buttons.Children.Add(button);
+        }
+
+        var title = L.T("Reports and statistics");
+        telemetryQueue = Ui.Text("", 12, null, Ui.Secondary, wrap: true);
+        telemetryGroup = Group(
+            Row(crashLabel, L.T("When Flint, its core or its helper fails. Otherwise a crash stays on this computer and Flint offers to send it."), sendCrashReports),
+            Row(statsLabel, L.T("Short events such as a start or a connection, with fixed labels: no names, addresses or IDs."), sendUsageStats),
+            StackedRow(title, telemetryQueue, buttons));
+        telemetryDisabled = Group(StackedRow(title, L.T("This build sends nothing: only Flint's own builds send reports.")));
+        return Ui.Column(0, telemetryGroup, telemetryDisabled);
+    }
+
+    void ShowTelemetry()
+    {
+        var state = A.App.Telemetry;
+        var enabled = state?.Enabled == true;
+        telemetryGroup.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        telemetryDisabled.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        if (state == null || !enabled) return;
+        sendCrashReports.IsChecked = state.Crashes;
+        sendUsageStats.IsChecked = state.Stats;
+        sendCrashReports.IsEnabled = sendUsageStats.IsEnabled = !settingConsent;
+        telemetryQueue.Text = state.Queued > 0
+            ? L.F("Waiting to be sent: %d", state.Queued)
+            : L.T("Nothing is waiting to be sent.");
+        clearTelemetry.IsEnabled = state.Queued > 0 && !clearingTelemetry;
+    }
+
+    async void SetConsent(bool? crashes = null, bool? stats = null)
+    {
+        settingConsent = true;
+        sendCrashReports.IsEnabled = sendUsageStats.IsEnabled = false;
+        var reply = await A.SetConsent(crashes, stats);
+        settingConsent = false;
+        Update(false);
+        if (!string.IsNullOrEmpty(reply.Error)) await Ui.Say(L.T("The setting was not changed"), reply.Error!);
+    }
+
+    async void ClearTelemetry()
+    {
+        clearingTelemetry = true;
+        clearTelemetry.IsEnabled = false;
+        var reply = await A.ClearTelemetry();
+        clearingTelemetry = false;
+        Update(false);
+        if (!string.IsNullOrEmpty(reply.Error)) await Ui.Say(L.T("The setting was not changed"), reply.Error!);
     }
 
     async void Problem(string text)

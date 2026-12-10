@@ -151,6 +151,7 @@ public sealed class AppInfo
     public bool Login { get; set; }
     public string Version { get; set; } = "";
     public UpdateState? Update { get; set; }
+    public TelemetryState? Telemetry { get; set; }
 }
 
 /// Where updating stands, as internal/update keeps it.
@@ -168,6 +169,27 @@ public sealed class UpdateState
     public bool CanInstall { get; set; }
     public bool Installing { get; set; }
     public string? Error { get; set; }
+}
+
+/// What the host keeps and what this build can send.
+public sealed class TelemetryState
+{
+    public bool Enabled { get; set; }
+    public bool Asked { get; set; }
+    public bool Crashes { get; set; }
+    public bool Stats { get; set; }
+    public List<TelemetryCrash>? Pending { get; set; }
+    public int Queued { get; set; }
+    public string? Privacy { get; set; }
+}
+
+public sealed class TelemetryCrash
+{
+    public string? Id { get; set; }
+    public string? Process { get; set; }
+    public string? Kind { get; set; }
+    public long Time { get; set; }
+    public string? Summary { get; set; }
 }
 
 public sealed class Failure
@@ -244,6 +266,7 @@ public sealed class Message
     public bool Quiet { get; set; }
     public Request? Request { get; set; }
     public HotKey? HotKey { get; set; }
+    public string? Text { get; set; }
 }
 
 public sealed class AgentEvent
