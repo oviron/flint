@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.5] - 2026-12-10
+
+Optional crash reports and usage statistics, off until you agree.
+
+- All systems: the first time the window opens, Flint asks whether it may send crash reports and short usage statistics, and sends nothing until you answer. **Settings › System** has a switch for each, **Report a Problem…** and **Delete Unsent**; `flintctl telemetry status | on | off` does the same from the command line. What is sent, where it goes and how long it is kept: [PRIVACY.md](PRIVACY.md).
+- All systems: a failure of the app, the core, the helper or the window (and on macOS a crash the system recorded) is kept on the computer; the window offers to send it. Texts are cleaned of servers, keys, addresses and home paths before they leave. Only official release and dev builds send anything.
+
 ## [0.2.4] - 2026-12-09
 
 XHTTP share links with padding and connection reuse parameters.
