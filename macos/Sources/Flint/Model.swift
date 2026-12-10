@@ -62,6 +62,8 @@ final class Model {
 
     /// Where crash reports and statistics stand; not enabled until the engine says.
     private(set) var telemetry = TelemetryState()
+    /// A send or a discard of the kept crashes is on its way; every banner reads it.
+    private(set) var crashesBusy = false
 
     var selectedServer: Server? { view.servers.first { $0.id == view.selected } }
 
@@ -331,14 +333,18 @@ final class Model {
 
     /// Sends the crashes kept on this computer, once, whatever the switch.
     func sendCrashes(then done: ((String?) -> Void)? = nil) {
-        send("sendCrashes") { reply in
+        crashesBusy = true
+        send("sendCrashes") { [self] reply in
+            crashesBusy = false
             NotificationCenter.default.post(name: .modelChanged, object: self)
             done?(reply.error)
         }
     }
 
     func discardCrashes(then done: ((String?) -> Void)? = nil) {
-        send("discardCrashes") { reply in
+        crashesBusy = true
+        send("discardCrashes") { [self] reply in
+            crashesBusy = false
             NotificationCenter.default.post(name: .modelChanged, object: self)
             done?(reply.error)
         }

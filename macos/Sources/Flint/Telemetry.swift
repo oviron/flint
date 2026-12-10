@@ -83,8 +83,6 @@ final class CrashBanner: NSView {
     private let summary = NSTextField(labelWithString: "")
     private let send = NSButton(title: L("Send"), target: nil, action: nil)
     private let discard = NSButton(title: L("Don't Send"), target: nil, action: nil)
-    /// A send or a discard is on its way: neither button can be clicked.
-    private var busy = false
 
     init() {
         super.init(frame: .zero)
@@ -164,24 +162,24 @@ final class CrashBanner: NSView {
         count.isHidden = crashes.count < 2
         summary.stringValue = crashes.first?.summary ?? ""
         summary.isHidden = summary.stringValue.isEmpty
-        send.isEnabled = !busy
-        discard.isEnabled = !busy
+        // A send or a discard is on its way: neither button can be clicked.
+        send.isEnabled = !Model.shared.crashesBusy
+        discard.isEnabled = !Model.shared.crashesBusy
     }
 
-    /// The state comes before the reply, so a done request has already taken
-    /// the banner away; one that failed keeps it, with the buttons back.
-    private func run(_ action: (@escaping (String?) -> Void) -> Void) {
-        guard !busy else { return }
-        busy = true
+    // The state comes before the reply, so a done request has already taken
+    // the banner away; one that failed keeps it, with the buttons back.
+    @objc private func sendClicked() {
+        guard !Model.shared.crashesBusy else { return }
+        Model.shared.sendCrashes()
         update()
-        action { [weak self] _ in
-            self?.busy = false
-            self?.update()
-        }
     }
 
-    @objc private func sendClicked() { run { Model.shared.sendCrashes(then: $0) } }
-    @objc private func discardClicked() { run { Model.shared.discardCrashes(then: $0) } }
+    @objc private func discardClicked() {
+        guard !Model.shared.crashesBusy else { return }
+        Model.shared.discardCrashes()
+        update()
+    }
 }
 
 /// The sheet for a message to the developers.
