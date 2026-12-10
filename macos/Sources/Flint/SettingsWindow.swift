@@ -79,6 +79,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let updateNote = WrappingLabel(text: "")
     private let updateButton = NSButton(title: L("Check Now"), target: nil, action: nil)
     private let autoUpdate = NSSwitch()
+    private let crashesSwitch = NSSwitch()
+    private let statsSwitch = NSSwitch()
+    private let reportsNote = WrappingLabel(text: "")
+    private let reportButton = NSButton(title: L("Report a Problem…"), target: nil, action: nil)
+    private let clearButton = NSButton(title: L("Delete Unsent"), target: nil, action: nil)
+    private let privacyButton = NSButton(title: L("What Is Sent…"), target: nil, action: nil)
+    private var telemetryOn: NSView!
+    private var telemetryOff: NSView!
     private let pirateIcon = NSSwitch()
     private let saveBackupButton = NSButton(title: L("Save a Backup…"), target: nil, action: nil)
     private let restoreBackupButton = NSButton(title: L("Restore from a Backup…"), target: nil, action: nil)
@@ -122,6 +130,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         updateButton.action = #selector(updateClicked)
         autoUpdate.target = self
         autoUpdate.action = #selector(autoUpdateChanged)
+        for (control, action) in [(crashesSwitch, #selector(crashesChanged)), (statsSwitch, #selector(statsChanged))] {
+            control.target = self
+            control.action = action
+        }
+        for (button, action) in [(reportButton, #selector(reportClicked)), (clearButton, #selector(clearClicked)), (privacyButton, #selector(privacyClicked))] {
+            button.target = self
+            button.action = action
+        }
         pirateIcon.target = self
         pirateIcon.action = #selector(pirateIconChanged)
         saveBackupButton.target = self
@@ -159,11 +175,29 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let backupButtons = NSStackView(views: [saveBackupButton, restoreBackupButton])
         backupButtons.orientation = .horizontal
         backupButtons.spacing = 8
+        let reportButtons = NSStackView(views: [reportButton, clearButton, privacyButton])
+        reportButtons.orientation = .horizontal
+        reportButtons.spacing = 8
+        telemetryOn = group([
+            row(L("Send crash reports"),
+                L("When Flint, its core or its helper fails. Otherwise a crash stays on this computer and Flint offers to send it."),
+                crashesSwitch),
+            row(L("Send usage statistics"),
+                L("Short events such as a start or a connection, with fixed labels: no names, addresses or IDs."),
+                statsSwitch),
+            stackedRow(WrappingLabel(text: L("Reports and statistics")), reportsNote, reportButtons),
+        ])
+        telemetryOff = group([
+            stackedRow(WrappingLabel(text: L("Reports and statistics")),
+                       WrappingLabel(text: L("This build sends nothing: only Flint's own builds send reports.")), nil),
+        ])
         let system = tabPage([
             group([
                 row(updateTitle, updateNote, updateButton),
                 row(L("Check for updates automatically"), L("Once a day, on GitHub."), autoUpdate),
             ]),
+            telemetryOn,
+            telemetryOff,
             group([
                 stackedRow(L("Backup"),
                     L("The backup holds the keys of your servers and the addresses of your subscriptions. Keep it where others cannot read it."),
@@ -330,11 +364,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     /// A row whose action buttons sit cleanly below its full-width description.
     private func stackedRow(_ title: String, _ note: String, _ footer: NSView) -> NSView {
-        let heading = WrappingLabel(text: title)
-        let body = WrappingLabel(text: note)
+        stackedRow(WrappingLabel(text: title), WrappingLabel(text: note), footer)
+    }
+
+    /// The same with labels the caller keeps; with no footer it is words alone.
+    private func stackedRow(_ heading: NSTextField, _ body: NSTextField, _ footer: NSView?) -> NSView {
         body.font = .systemFont(ofSize: 11)
         body.textColor = .secondaryLabelColor
-        let column = NSStackView(views: [heading, body, footer])
+        let column = NSStackView(views: [heading, body] + (footer.map { [$0] } ?? []))
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 8
@@ -415,6 +452,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         saveBackupButton.isEnabled = !Model.shared.busy
         restoreBackupButton.isEnabled = !Model.shared.busy
         updateUpdate()
+        updateTelemetry()
         removeHelper.isEnabled = Model.shared.status.installed && !Model.shared.status.running && !Model.shared.status.blocked && !Model.shared.busy && !removing
         // A value the engine refused is said once, by the window.
         if let problem = Model.shared.problem, let window, window.attachedSheet == nil, window.isKeyWindow {
@@ -457,6 +495,34 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         autoUpdate.state = u.auto ? .on : .off
         autoUpdate.isEnabled = u.enabled
     }
+
+    private func updateTelemetry() {
+        let t = Model.shared.telemetry
+        telemetryOn.isHidden = !t.enabled
+        telemetryOff.isHidden = t.enabled
+        crashesSwitch.state = t.crashes ? .on : .off
+        statsSwitch.state = t.stats ? .on : .off
+        reportsNote.stringValue = t.queued > 0
+            ? String(format: L("Waiting to be sent: %d"), t.queued)
+            : L("Nothing is waiting to be sent.")
+        clearButton.isEnabled = t.queued > 0
+    }
+
+    @objc private func crashesChanged() {
+        Model.shared.setConsent(crashes: crashesSwitch.state == .on)
+    }
+
+    @objc private func statsChanged() {
+        Model.shared.setConsent(stats: statsSwitch.state == .on)
+    }
+
+    @objc private func reportClicked() {
+        if let window { ReportSheet.present(on: window) }
+    }
+
+    @objc private func clearClicked() { Model.shared.clearTelemetry() }
+
+    @objc private func privacyClicked() { openPrivacy() }
 
     @objc private func updateClicked() {
         let u = Model.shared.update

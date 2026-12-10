@@ -60,6 +60,9 @@ final class Model {
     /// Where updating stands: a newer release, a check or an install on its way.
     private(set) var update = UpdateState()
 
+    /// Where crash reports and statistics stand; not enabled until the engine says.
+    private(set) var telemetry = TelemetryState()
+
     var selectedServer: Server? { view.servers.first { $0.id == view.selected } }
 
     /// What waits for a reply, by the ID of its message.
@@ -83,6 +86,7 @@ final class Model {
     /// What the engine keeps beside the model.
     fileprivate struct AppInfo: Decodable {
         var update: UpdateState? = nil
+        var telemetry: TelemetryState? = nil
     }
 
     fileprivate struct Snapshot: Decodable {
@@ -114,6 +118,10 @@ final class Model {
         }
         if let update = event.app?.update, update != self.update {
             self.update = update
+            NotificationCenter.default.post(name: .modelChanged, object: self)
+        }
+        if let telemetry = event.app?.telemetry, telemetry != self.telemetry {
+            self.telemetry = telemetry
             NotificationCenter.default.post(name: .modelChanged, object: self)
         }
         if let snapshot = event.model { take(snapshot) }
@@ -309,6 +317,31 @@ final class Model {
     /// quits for that. Nil is no error.
     func installUpdate(then done: @escaping (String?) -> Void) { send("installUpdate") { done($0.error) } }
 
+    /// Sets the given switches; the first answer marks the question answered.
+    /// A switch left nil stays as it is.
+    func setConsent(crashes: Bool? = nil, stats: Bool? = nil, then done: ((String?) -> Void)? = nil) {
+        var fields: [String: Any] = [:]
+        if let crashes { fields["crashes"] = crashes }
+        if let stats { fields["stats"] = stats }
+        send("consent", fields) { reply in
+            NotificationCenter.default.post(name: .modelChanged, object: self)
+            done?(reply.error)
+        }
+    }
+
+    /// Sends the crashes kept on this computer, once, whatever the switch.
+    func sendCrashes() { send("sendCrashes") { _ in NotificationCenter.default.post(name: .modelChanged, object: self) } }
+
+    func discardCrashes() { send("discardCrashes") { _ in NotificationCenter.default.post(name: .modelChanged, object: self) } }
+
+    /// Deletes the reports and events that wait to be sent.
+    func clearTelemetry() { send("clearTelemetry") { _ in NotificationCenter.default.post(name: .modelChanged, object: self) } }
+
+    /// Sends the person's message, with the end of the log when asked; nil is no error.
+    func report(_ text: String, log: Bool, then done: @escaping (String?) -> Void) {
+        send("report", ["text": text, "on": log]) { done($0.error) }
+    }
+
     func removeSubscription(_ name: String) { request("do", ["op": "subRemove", "name": name]) }
 }
 
@@ -335,6 +368,27 @@ struct UpdateState: Decodable, Equatable {
     var canInstall = false
     var installing = false
     var error: String? = nil
+}
+
+/// Where crash reports and statistics stand, as internal/telemetry keeps it.
+struct TelemetryState: Decodable, Equatable {
+    /// This build can send; when not, the window never asks.
+    var enabled = false
+    var asked = false
+    var crashes = false
+    var stats = false
+    /// Crashes kept on this computer, newest first.
+    var pending: [TelemetryCrash]? = nil
+    var queued = 0
+    var privacy = ""
+}
+
+struct TelemetryCrash: Decodable, Equatable {
+    var id = ""
+    var process = ""
+    var kind = ""
+    var time: Int64 = 0
+    var summary = ""
 }
 
 extension TunnelStatus {
