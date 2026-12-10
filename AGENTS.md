@@ -161,7 +161,10 @@ make app-dev      # CHANNEL=dev: dist/Flint Dev.app (io.github.oviron.flint.dev,
 
 A change to telemetry also runs the shared scrub cases (`go test ./internal/telemetry`)
 and, in a test run with a scratch `FLINT_HOME`, checks that nothing is queued
-before consent and that the queues hold their limits.
+before consent and that the queues hold their limits. A dev build
+(`CHANNEL=dev`) started with `FLINT_CRASH_TEST=app` (or `core`) crashes on
+purpose, to check that the report reaches Bugsink at the next start; other
+builds ignore it.
 
 The app needs only the Command Line Tools to build. Look at a change to the
 window in the running app before calling it done: `open dist/Flint.app`.

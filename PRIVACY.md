@@ -1,10 +1,12 @@
 # Privacy
 
-Flint sends nothing about you or your computer unless you agree to it. Two
-kinds of data can be sent, and each has its own switch in
+Flint sends no crash reports and no usage statistics unless you agree to it.
+(Checking for updates is separate: it asks GitHub for the latest release and
+has its own switch.) Two kinds of data can be sent, and each has its own switch in
 **Settings › System › Reports and statistics**. Flint asks about them once,
 the first time the window opens. Closing the question without an answer is
-not an answer: Flint asks again at the next start, and sends nothing meanwhile.
+not an answer: Flint asks again the next time the window opens, and sends
+nothing meanwhile.
 The same switches are in the command line: `flintctl telemetry status`,
 `on` (add `-crashes-only` for reports alone) and `off`.
 
@@ -42,10 +44,10 @@ Usage statistics are short events. Their values are fixed labels:
 | Event | What it says |
 |---|---|
 | `app_open` | the app was opened; the mode (port only, system proxy or tunnel); how many servers there are, as a range (0, 1, 2–5, 6+) |
-| `connect` | a connection started or failed; the mode; the protocol type (for example `vless`); how long it took; for a failure, its kind as a fixed label, never its text |
-| `disconnect` | how many minutes the connection lasted and why it ended |
+| `connect` | a connection started or failed; the mode; the protocol type (for example `vless`); how long it took; for a failure, its kind (`port`, `tun`, `helper`, `system_proxy`, `guard`, `config`, `core`, `no_server` or `other`), never its text |
+| `disconnect` | how many minutes the connection lasted; whether it was turned off, dropped or ended by quitting |
 | `helper_install` | the result of installing the helper: ok, cancelled or error |
-| `process_exit` | which of Flint's programs ended unexpectedly and the reason |
+| `process_exit` | which program ended unexpectedly (the core or the window) and how: a panic, an exit code, an unhandled error or the name of a signal |
 
 Every event also carries the app version and channel, the operating system and
 its version, the CPU architecture, the app's language and a session number.
@@ -60,14 +62,18 @@ The following is never sent:
 - profile, policy or server names (unless you attach the log to a problem
   report yourself);
 - the sites you open, or what you look up or browse;
-- your IP address, network names, your computer's name, your user name, or
-  anything else that identifies you or your computer (no advertising ID or
-  install ID).
+- network names, your computer's name, your user name, or an identifier of
+  you or your computer (no advertising ID or install ID). Reports and events
+  hold no IP address; like any request on the internet, they reach the
+  servers from an address, which the servers do not store (see below).
 
 Error texts, stack traces and a problem report's log are cleaned before
-sending. Links, IP addresses, host names, UUIDs, e-mail addresses, the values
-of fields such as `password` or `uuid`, long key-like strings and the path of
-your home folder are replaced with placeholders such as `<host>`.
+sending. Links, IP addresses, host names, addresses with a port, UUIDs,
+e-mail addresses, the values of fields such as `password` or `uuid`, long
+key-like strings and the path of your home folder are replaced with
+placeholders such as `<host>`. The cleaning works by patterns, the same as in
+Flint for Android, and an unusual name can slip past it; this is why the log
+goes with a problem report only when you choose so.
 
 ## Reporting a problem
 
@@ -85,12 +91,19 @@ run themselves, and only from the app, never from the window or the helper:
   `flint-errors.mooo.com`;
 - statistics: [Aptabase](https://aptabase.com) at `flint-stats.mooo.com`.
 
-They are sent directly, not through Flint's own tunnel or proxy. No third party
-receives them. While either switch is on, Flint also reads, at most once a day,
-the list of these addresses from its own GitHub repository
-(`telemetry/endpoints.json`); that request carries nothing about you. The list
-can move reporting to another address or stop it for every installed copy. The
-servers do not store the sender's IP address. The statistics server uses the
+They do not wait for Flint to connect and do not go through Flint's local
+port. In TUN mode the whole computer's traffic, Flint's own included, goes
+through the tunnel, so reports and events then leave through your server like
+everything else; while there is no network they wait. No third party receives
+them.
+
+While either switch is on, Flint also reads, at most once a day, the list of
+these addresses from its own GitHub repository (`telemetry/endpoints.json`);
+that request carries nothing about you. A list read in the last 30 days is the
+one used: it can move reporting to another address, or stop it with
+`"enabled": false`. Without a fresh list, a copy uses the addresses it was
+built with, for 180 days after its build, and then sends nothing. The servers
+do not store the sender's IP address. The statistics server uses the
 address once, when an event arrives, to find its country and region, and then
 discards it.
 
@@ -113,5 +126,6 @@ The limits there are:
 - at most 50 reports;
 - at most 500 statistics events, none older than 23 hours.
 
-**Delete Unsent** removes the waiting reports and events. Turning a switch off
-also drops what is waiting for it.
+**Delete Unsent** removes the reports and events waiting for the network.
+Crashes kept for your answer are removed with **Don't Send** on the window's
+notice. Turning a switch off also drops what is waiting for it.
