@@ -24,6 +24,15 @@ public sealed class Dialog
     public Func<Dialog, Task<bool>>? OnClose;
     public Func<bool>? CanSubmit;
     public Button? PrimaryButton { get; internal set; }
+    internal bool Cancelled { get; private set; }
+    internal Action? OnCancel { get; set; }
+
+    /// Withdraws a question even if it is still waiting for another dialog.
+    internal void Cancel()
+    {
+        Cancelled = true;
+        OnCancel?.Invoke();
+    }
 }
 
 public static class Dialogs
@@ -49,11 +58,15 @@ public static class Dialogs
     /// the primary button closed it.
     public static async Task<bool> Show(Dialog d)
     {
-        while (open) await Task.Delay(100);
-        if (layer == null) return false;
+        while (open && !d.Cancelled) await Task.Delay(100);
+        if (layer == null || d.Cancelled) return false;
         open = true;
         try { return await Present(layer, d); }
-        finally { open = false; }
+        finally
+        {
+            d.OnCancel = null;
+            open = false;
+        }
     }
 
     static Task<bool> Present(Grid host, Dialog d)
@@ -125,11 +138,13 @@ public static class Dialogs
         }
         async Task Choose(Func<Dialog, Task<bool>>? action, bool result)
         {
+            if (done.Task.IsCompleted || d.Cancelled) return;
             if (action != null)
             {
                 if (primary != null) primary.IsEnabled = false;
                 if (secondary != null) secondary.IsEnabled = false;
                 if (d.OnClose != null) close.IsEnabled = false;
+                if (dismiss != null) dismiss.IsEnabled = false;
                 try
                 {
                     if (!await action(d)) return;
@@ -139,10 +154,12 @@ public static class Dialogs
                     if (primary != null) primary.IsEnabled = d.CanSubmit?.Invoke() ?? true;
                     if (secondary != null) secondary.IsEnabled = true;
                     if (d.OnClose != null) close.IsEnabled = true;
+                    if (dismiss != null) dismiss.IsEnabled = true;
                 }
             }
             Finish(result);
         }
+        d.OnCancel = () => Finish(false);
         if (dismiss != null) dismiss.Click += (_, _) => Finish(false);
         close.Click += async (_, _) => await Choose(d.OnClose, false);
         if (primary != null) primary.Click += async (_, _) => await Choose(d.OnPrimary, true);

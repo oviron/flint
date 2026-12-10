@@ -48,7 +48,8 @@ public sealed class MainWindow : Window
     readonly TextBox search = Ui.Field("", "", 220);
     readonly Grid dialogs = new();
     readonly CrashBanner crashBanner;
-    bool consentOffered, consentOpen;
+    bool consentOffered;
+    Dialog? consentDialog;
     IPage current;
     string page = "servers";
     string shownLang = "";
@@ -312,13 +313,18 @@ public sealed class MainWindow : Window
 
     async void OfferConsent()
     {
-        if (consentOffered || !IsVisible || WindowState == WindowState.Minimized ||
-            Agent.App.Telemetry is not { Enabled: true, Asked: false }) return;
+        if (!TelemetryDialogs.NeedsConsent(Agent))
+        {
+            consentDialog?.Cancel();
+            return;
+        }
+        if (consentOffered || !IsVisible || WindowState == WindowState.Minimized) return;
         consentOffered = true;
-        if (consentOpen) return;
-        consentOpen = true;
-        try { await TelemetryDialogs.OfferConsent(Agent); }
-        finally { consentOpen = false; }
+        if (consentDialog != null) return;
+        var dialog = TelemetryDialogs.Consent(Agent);
+        consentDialog = dialog;
+        try { await Dialogs.Show(dialog); }
+        finally { consentDialog = null; }
     }
 
     public void UpdateToolbar()

@@ -15,7 +15,9 @@ internal static class TelemetryDialogs
         catch (Exception) { }
     }
 
-    public static Task<bool> OfferConsent(Agent agent)
+    public static bool NeedsConsent(Agent agent) => agent.App.Telemetry is { Enabled: true, Asked: false };
+
+    public static Dialog Consent(Agent agent)
     {
         var link = new Hyperlink(new Run(L.T("What Is Sent…")));
         link.SetResourceReference(Hyperlink.ForegroundProperty, "AccentText");
@@ -26,11 +28,12 @@ internal static class TelemetryDialogs
 
         async Task<bool> Choose(bool crashes, bool stats)
         {
+            if (!NeedsConsent(agent)) return true;
             var reply = await agent.SetConsent(crashes, stats);
             return ShowError(error, L.T("The setting was not changed"), reply);
         }
 
-        return Dialogs.Show(new Dialog
+        return new Dialog
         {
             Title = L.T("Help Improve Flint?"),
             Content = Ui.Column(8,
@@ -43,7 +46,7 @@ internal static class TelemetryDialogs
             OnSecondary = _ => Choose(true, false),
             OnClose = _ => Choose(false, false),
             MaxWidth = 720,
-        });
+        };
     }
 
     public static async Task Report(Agent agent)
@@ -116,6 +119,8 @@ internal sealed class CrashBanner
     readonly Button send = new();
     readonly Button discard = new();
     readonly StackPanel buttons;
+    bool answering;
+    List<TelemetryCrash>? answered;
 
     public CrashBanner(Agent agent)
     {
@@ -143,6 +148,7 @@ internal sealed class CrashBanner
 
     public void Update(bool show)
     {
+        UpdateButtons();
         var state = agent.App.Telemetry;
         var crashes = state?.Pending;
         if (!show || state?.Enabled != true || crashes == null || crashes.Count == 0)
@@ -165,13 +171,30 @@ internal sealed class CrashBanner
 
     async Task Answer(bool sendReport)
     {
+        var pending = agent.App.Telemetry?.Pending;
+        if (!buttons.IsEnabled || pending == null || pending.Count == 0) return;
+        answering = true;
         buttons.IsEnabled = false;
         try
         {
             var reply = await (sendReport ? agent.SendCrashes() : agent.DiscardCrashes());
-            if (!string.IsNullOrEmpty(reply.Error))
+            if (string.IsNullOrEmpty(reply.Error)) answered = pending;
+            else
                 await Ui.Say(sendReport ? L.T("Could not send the report") : L.T("The setting was not changed"), reply.Error!);
         }
-        finally { buttons.IsEnabled = true; }
+        finally
+        {
+            answering = false;
+            UpdateButtons();
+        }
+    }
+
+    void UpdateButtons()
+    {
+        // A reply may arrive before the list changes. Still wait for the model.
+        var pending = agent.App.Telemetry?.Pending;
+        if (answered != null && (pending == null || !answered.Select(c => c.Id).SequenceEqual(pending.Select(c => c.Id))))
+            answered = null;
+        buttons.IsEnabled = !answering && answered == null;
     }
 }

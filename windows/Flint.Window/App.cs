@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -55,11 +56,14 @@ public static class App
 
     static void Crash(object exception)
     {
+        try { if (exception is Exception error) Note(error); }
+        catch (Exception) { }
         try
         {
-            Console.Error.WriteLine("FLINT-WINDOW-CRASH");
-            Console.Error.WriteLine(exception.ToString());
-            Console.Error.Flush();
+            using var stderr = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false));
+            stderr.WriteLine("FLINT-WINDOW-CRASH");
+            stderr.WriteLine(exception.ToString());
+            stderr.Flush();
         }
         finally { Environment.Exit(70); }
     }
