@@ -157,13 +157,18 @@ public sealed class MainWindow : Window
         };
         Agent.Changed += () => { Redraw(false); OfferConsent(); };
         Agent.Activate += p => { if (!string.IsNullOrEmpty(p)) Show(p!); Front(); };
-        Agent.Lost += Close;
+        var agentLost = false;
+        Agent.Lost += () => { agentLost = true; Close(); };
 
         // The command line may have changed the lists while the window was aside.
         Activated += (_, _) => Agent.Refresh();
         IsVisibleChanged += (_, _) => CheckConsent();
         StateChanged += (_, _) => CheckConsent();
-        Closing += (_, _) => SavePrefs();
+        Closing += (_, e) =>
+        {
+            if (!agentLost && Dialogs.BlocksWindowClose) e.Cancel = true;
+            else SavePrefs();
+        };
         Closed += (_, _) => { current.Hidden(); Agent.Finish(500); Agent.Close(); };
         Select(startPage ?? "servers");
     }

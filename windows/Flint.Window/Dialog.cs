@@ -23,6 +23,7 @@ public sealed class Dialog
     /// With a choice on the close button, Escape and the title button dismiss it.
     public Func<Dialog, Task<bool>>? OnClose;
     public Func<bool>? CanSubmit;
+    public bool HoldOpenWhileSubmitting;
     public Button? PrimaryButton { get; internal set; }
     internal bool Cancelled { get; private set; }
     internal Action? OnCancel { get; set; }
@@ -42,6 +43,7 @@ public static class Dialogs
 
     /// A dialog is in front: the window's keys wait.
     public static bool Open => open;
+    internal static bool BlocksWindowClose { get; private set; }
 
     /// The layer of the window the dialogs are drawn on.
     public static void Attach(Grid host)
@@ -138,12 +140,14 @@ public static class Dialogs
         }
         async Task Choose(Func<Dialog, Task<bool>>? action, bool result)
         {
-            if (done.Task.IsCompleted || d.Cancelled) return;
+            if (done.Task.IsCompleted || d.Cancelled || BlocksWindowClose) return;
             if (action != null)
             {
+                var lockClose = d.OnClose != null || d.HoldOpenWhileSubmitting;
+                BlocksWindowClose = d.HoldOpenWhileSubmitting;
                 if (primary != null) primary.IsEnabled = false;
                 if (secondary != null) secondary.IsEnabled = false;
-                if (d.OnClose != null) close.IsEnabled = false;
+                if (lockClose) close.IsEnabled = false;
                 if (dismiss != null) dismiss.IsEnabled = false;
                 try
                 {
@@ -151,9 +155,10 @@ public static class Dialogs
                 }
                 finally
                 {
+                    BlocksWindowClose = false;
                     if (primary != null) primary.IsEnabled = d.CanSubmit?.Invoke() ?? true;
                     if (secondary != null) secondary.IsEnabled = true;
-                    if (d.OnClose != null) close.IsEnabled = true;
+                    if (lockClose) close.IsEnabled = true;
                     if (dismiss != null) dismiss.IsEnabled = true;
                 }
             }
