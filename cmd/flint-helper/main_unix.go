@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/oviron/flint/internal/helper"
+	"github.com/oviron/flint/internal/telemetry/crash"
 )
 
 func main() {
@@ -36,6 +37,9 @@ func main() {
 	if err := os.Chmod(helper.StateDir(), 0o711); err != nil {
 		log.Fatal(err)
 	}
+	// A fatal error of the helper goes to a file the app can read, as it
+	// reads the log, and sends; the helper itself sends nothing.
+	crash.Output(helper.HelperCrashLog())
 	// The log is one file that only grows; a helper that starts finds it
 	// large and starts it anew. The system keeps the file open for appending,
 	// so cutting it here is safe.

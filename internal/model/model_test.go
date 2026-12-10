@@ -149,3 +149,55 @@ func TestQuitComesAfterQueuedChanges(t *testing.T) {
 		t.Fatalf("got %v, running %v", changes, e.running)
 	}
 }
+
+// The statistics hear the app open, a connection come up, and the person
+// turn it off; with fixed labels only.
+func TestTrack(t *testing.T) {
+	e := &engine{}
+	m := New("en")
+	m.Call = e.call
+	var mu sync.Mutex
+	var names []string
+	var props []map[string]any
+	m.Track = func(name string, p map[string]any) {
+		mu.Lock()
+		names, props = append(names, name), append(props, p)
+		mu.Unlock()
+	}
+	seen := func(n int) bool {
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			mu.Lock()
+			got := len(names)
+			mu.Unlock()
+			if got >= n {
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	m.Refresh()
+	if !seen(1) {
+		t.Fatal("no app_open")
+	}
+	m.Toggle()
+	if !seen(2) {
+		t.Fatal("no connect")
+	}
+	m.Toggle()
+	if !seen(3) {
+		t.Fatal("no disconnect")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if names[0] != "app_open" || props[0]["servers"] != "1" {
+		t.Errorf("%s %v", names[0], props[0])
+	}
+	if names[1] != "connect" || props[1]["result"] != "ok" || props[1]["mode"] != "proxy" {
+		t.Errorf("%s %v", names[1], props[1])
+	}
+	if names[2] != "disconnect" || props[2]["reason"] != "user" {
+		t.Errorf("%s %v", names[2], props[2])
+	}
+}

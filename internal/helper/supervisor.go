@@ -24,6 +24,7 @@ import (
 	"github.com/oviron/flint/internal/ingest"
 	"github.com/oviron/flint/internal/policy"
 	"github.com/oviron/flint/internal/say"
+	"github.com/oviron/flint/internal/telemetry/crash"
 )
 
 // tunPrefix is the address range of the tunnel device the core creates.
@@ -78,6 +79,9 @@ type Supervisor struct {
 	ResumePath string
 	// OnExit, when set, is called when a core exits and nothing remains active.
 	OnExit func()
+	// Died, when set, is told how a core that was not asked to stop ended,
+	// with the last of what it wrote, for the record of a crash.
+	Died func(state *os.ProcessState, output []byte)
 
 	mu      sync.Mutex
 	core    *exec.Cmd
@@ -515,6 +519,12 @@ func (s *Supervisor) start(tunnel bool) error {
 	if s.Log != nil {
 		cmd.Stdout, cmd.Stderr = s.Log, s.Log
 	}
+	var tail *crash.Tail
+	if s.Died != nil {
+		tail = crash.NewTail(64 << 10)
+		cmd.Stdout = io.MultiWriter(cmd.Stdout, tail)
+		cmd.Stderr = cmd.Stdout
+	}
 	err = cmd.Start()
 	verdicts.Close()
 	if s.closeAfterStart != nil {
@@ -531,7 +541,7 @@ func (s *Supervisor) start(tunnel bool) error {
 		log.Printf("core exited: %v", err)
 		replies.Close()
 		close(exited)
-		s.coreExited(cmd)
+		s.coreExited(cmd, tail)
 	}()
 	s.core, s.toCore, s.replies, s.exited = cmd, stdin, bufio.NewReader(replies), exited
 	return nil
@@ -539,9 +549,13 @@ func (s *Supervisor) start(tunnel bool) error {
 
 // coreExited is told of every end of a core. One that the supervisor ended
 // itself is no longer its core by then; what is left is a core that died.
-func (s *Supervisor) coreExited(cmd *exec.Cmd) {
+func (s *Supervisor) coreExited(cmd *exec.Cmd, tail *crash.Tail) {
 	var onExit func()
+	var died func(*os.ProcessState, []byte)
 	defer func() {
+		if died != nil {
+			died(cmd.ProcessState, tail.Bytes())
+		}
 		if onExit != nil {
 			onExit()
 		}
@@ -550,6 +564,9 @@ func (s *Supervisor) coreExited(cmd *exec.Cmd) {
 	defer s.mu.Unlock()
 	if s.core != cmd {
 		return
+	}
+	if tail != nil {
+		died = s.Died
 	}
 	s.core, s.toCore, s.replies = nil, nil, nil
 	if s.status.Mode == ModeTUN || s.last.Mode == ModeTUN {

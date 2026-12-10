@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -28,6 +29,7 @@ import (
 	"github.com/oviron/flint/internal/model"
 	"github.com/oviron/flint/internal/say"
 	"github.com/oviron/flint/internal/store"
+	"github.com/oviron/flint/internal/telemetry/crash"
 )
 
 type host struct {
@@ -41,6 +43,8 @@ type host struct {
 
 	mu     sync.Mutex
 	window *os.Process
+	// quitting: the window is ended on purpose, not by a failure.
+	quitting atomic.Bool
 
 	hotKeyMu sync.Mutex
 }
@@ -118,6 +122,7 @@ func main() {
 		SetLogin:      h.setLogin,
 		Quit:          h.quit,
 	}
+	h.agent.StartTelemetry(h.lang)
 	h.startUpdater()
 	go h.agent.Serve(listener)
 	h.model.Start()
@@ -174,6 +179,10 @@ func (h *host) open(page string) {
 		args = append(args, "--page", page)
 	}
 	cmd := exec.Command(path, args...)
+	// The end of what the window writes is kept: an error it did not handle
+	// is written there, for the record of the crash.
+	tail := crash.NewTail(64 << 10)
+	cmd.Stderr = tail
 	if err := cmd.Start(); err != nil {
 		go messageBox(build.AppName(), say.In(h.lang, say.Errorf("the window did not open: %w", err)))
 		return
@@ -185,10 +194,14 @@ func (h *host) open(page string) {
 		h.mu.Lock()
 		h.window = nil
 		h.mu.Unlock()
+		if !h.quitting.Load() {
+			h.agent.Telemetry.Exited("window", cmd.ProcessState, tail.Bytes())
+		}
 	}()
 }
 
 func (h *host) quit() {
+	h.quitting.Store(true)
 	h.agent.Close()
 	h.mu.Lock()
 	if h.window != nil {
@@ -224,6 +237,9 @@ func (h *host) prefs() prefs {
 
 func (h *host) app() agent.App {
 	a := agent.App{Lang: h.lang, HotKey: h.prefs().HotKey, Login: h.login(), Version: build.Version}
+	if h.agent != nil {
+		a.Telemetry = h.agent.TelemetryState()
+	}
 	if h.agent != nil && h.agent.Updater != nil {
 		s := h.agent.Updater.State()
 		a.Update = &s

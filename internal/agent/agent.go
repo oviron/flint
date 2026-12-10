@@ -147,6 +147,9 @@ type Agent struct {
 	Quit       func()
 	// Updater finds and installs new releases.
 	Updater *update.Updater
+	// Telemetry keeps and sends crash reports and statistics; see
+	// StartTelemetry.
+	Telemetry *telemetry.Reporter
 	// A host that does one of these itself leaves it nil, and the action
 	// is refused.
 
@@ -444,7 +447,7 @@ func (a *Agent) SetMode(mode string, reply func(bridge.Reply)) {
 			change()
 			return
 		}
-		err := a.InstallHelper()
+		err := a.installHelper()
 		a.Model.Refresh()
 		switch {
 		case err == nil:
@@ -597,7 +600,7 @@ func (a *Agent) handle(c *client, m Message) {
 		if refused(a.InstallHelper != nil) {
 			return
 		}
-		go func() { errReply(a.helperWork(a.InstallHelper, nil)) }()
+		go func() { errReply(a.helperWork(a.installHelper, nil)) }()
 	case "removeHelper":
 		if refused(a.RemoveHelper != nil) {
 			return
@@ -635,6 +638,11 @@ func (a *Agent) handle(c *client, m Message) {
 		if !refused(a.Updater != nil) {
 			a.Updater.SetAuto(m.On)
 		}
+	case "consent", "sendCrashes", "discardCrashes", "report", "clearTelemetry":
+		if refused(a.Telemetry != nil) {
+			return
+		}
+		a.telemetry(m, errReply)
 	case "quit":
 		if !refused(a.Quit != nil) {
 			a.Quit()

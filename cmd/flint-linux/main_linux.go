@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -28,6 +29,7 @@ import (
 	"github.com/oviron/flint/internal/model"
 	"github.com/oviron/flint/internal/say"
 	"github.com/oviron/flint/internal/store"
+	"github.com/oviron/flint/internal/telemetry/crash"
 )
 
 // appID names the app to the desktop: its .desktop file, icon and window.
@@ -138,6 +140,7 @@ func main() {
 			h.packageChanged()
 		}
 	}()
+	h.agent.StartTelemetry(lang)
 	h.model.OnChange(h.keepOn)
 	// The host connects by itself, not the model, which tries once: started
 	// again after an upgrade, what was on before decides; otherwise the
@@ -263,7 +266,10 @@ func (h *host) openToken(page, token string) error {
 		}
 		cmd.Env = append(cmd.Env, name+"="+token)
 	}
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	// The end of what the window writes is kept, for the record of a crash;
+	// the terminal, if any, still shows it all.
+	tail := crash.NewTail(64 << 10)
+	cmd.Stdout, cmd.Stderr = os.Stdout, io.MultiWriter(os.Stderr, tail)
 	if err := cmd.Start(); err != nil {
 		go alert(say.In(h.lang, say.Errorf("the window did not open: %w", err)))
 		return nil
@@ -275,8 +281,12 @@ func (h *host) openToken(page, token string) error {
 		cmd.Wait()
 		h.mu.Lock()
 		h.window, h.later = nil, nil
+		closing := h.closing
 		h.mu.Unlock()
 		close(gone)
+		if !closing {
+			h.agent.Telemetry.Exited("window", cmd.ProcessState, tail.Bytes())
+		}
 	}()
 	return nil
 }
@@ -317,6 +327,9 @@ func (h *host) app() agent.App {
 	// There is no system-wide shortcut on Linux yet: Wayland gives one only
 	// through a portal.
 	a := agent.App{Lang: h.lang, Login: h.login(), NoHotKey: true, Version: build.Version}
+	if h.agent != nil {
+		a.Telemetry = h.agent.TelemetryState()
+	}
 	if h.agent != nil && h.agent.Updater != nil {
 		s := h.agent.Updater.State()
 		a.Update = &s

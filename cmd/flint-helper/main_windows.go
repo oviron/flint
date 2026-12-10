@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 
 	"github.com/oviron/flint/internal/helper"
+	"github.com/oviron/flint/internal/telemetry/crash"
 )
 
 // ServiceName is the name the helper is installed under.
@@ -70,6 +71,9 @@ func start(sid, corePath string, console io.Writer) (*running, error) {
 	if err := helper.PrepareDirs(sid); err != nil {
 		return nil, err
 	}
+	// A fatal error of the helper goes to a file the user it serves can
+	// read, as the log, for the app to send; the helper itself sends nothing.
+	crash.Output(helper.HelperCrashLog())
 	r := &running{}
 	var out io.Writer = console
 	if console == nil {
