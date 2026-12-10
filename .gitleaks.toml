@@ -1,0 +1,8 @@
+# The default rules, plus one file of made-up secrets: the cases the crash
+# report scrubber is tested against, shared with Flint for Android.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Made-up keys the telemetry scrubber is tested against"
+paths = ['''^internal/telemetry/testdata/telemetry_scrub_cases\.json$''']
