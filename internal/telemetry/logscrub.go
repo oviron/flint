@@ -37,6 +37,13 @@ var (
 	dateHour = regexp.MustCompile(`^\d[\d\-]*T\d+$`)
 	// portOf: the port at the end of an address.
 	portOf = regexp.MustCompile(`:\d{1,5}$`)
+	// The names in the errors of a certificate check and of a dial.
+	validFor    = regexp.MustCompile(`(certificate is valid for ).*?(, not )[^\s"]+`)
+	wantedMatch = regexp.MustCompile(`(but wanted to match )[^\s"]+`)
+	dialName    = regexp.MustCompile(`(\bdial (?:tcp|udp)[46]? )[^\s:"]*\p{L}[^\s:"]*`)
+	// dottedName: a name of two labels or more, as the error of a
+	// connection holds no code.
+	dottedName = regexp.MustCompile(`[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+`)
 )
 
 // scrubAddresses takes the addresses and names out of one line.
@@ -44,7 +51,23 @@ func scrubAddresses(line string) string {
 	line = scrubConnection(line)
 	line = sniffed.ReplaceAllLiteralString(line, "[<address>]-->[<address>]")
 	line = lookup.ReplaceAllLiteralString(line, "lookup <host>")
+	line = validFor.ReplaceAllString(line, "${1}<host>${2}<host>")
+	line = wantedMatch.ReplaceAllString(line, "${1}<host>")
+	line = dialName.ReplaceAllString(line, "${1}<host>")
 	return scrubHostPorts(line)
+}
+
+// scrubErrorNames takes every dotted name out of the error of a
+// connection, whatever its case: Office.example reads as code to the
+// Android rules, and such an error has no code in it. Addresses of numbers
+// alone are left to Scrub.
+func scrubErrorNames(text string) string {
+	return dottedName.ReplaceAllStringFunc(text, func(name string) string {
+		if !strings.ContainsFunc(name, unicode.IsLetter) {
+			return name
+		}
+		return "<host>"
+	})
 }
 
 // scrubConnection keeps of a connection line of the core
@@ -52,8 +75,8 @@ func scrubAddresses(line string) string {
 //	[TCP] 127.0.0.1:50000(app) --> host:443 match DomainSuffix(host) using Proxy[name]
 //	[TCP] dial name (match DomainSuffix/host) 127.0.0.1:50000 --> host:443 error: …
 //
-// the shape, the destination's port and the error: the proxy, the source,
-// the destination and the rule are the person's.
+// the shape, the destination's port and the error without its names: the
+// proxy, the source, the destination and the rule are the person's.
 func scrubConnection(line string) string {
 	at := connection.FindStringIndex(line)
 	if at == nil {
@@ -72,7 +95,7 @@ func scrubConnection(line string) string {
 	}
 	out += "<source> --> <address>" + portOf.FindString(destination)
 	if _, err, found := strings.Cut(after, "error: "); found {
-		return out + " error: " + err
+		return out + " error: " + scrubErrorNames(err)
 	}
 	if strings.HasSuffix(line, `"`) {
 		out += `"`

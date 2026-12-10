@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/oviron/flint/internal/build"
@@ -88,7 +89,10 @@ type Supervisor struct {
 	toCore  io.WriteCloser
 	replies *bufio.Reader
 	exited  chan struct{}
-	status  Status
+	// killed is set when halt has to kill the core that runs: its end is
+	// then the supervisor's doing, not the core's.
+	killed *atomic.Bool
+	status Status
 	// directDNS is what Resolvers gave when the core was started. It is read
 	// only then: with the tunnel up the system resolver is the core itself.
 	directDNS []string
@@ -536,20 +540,25 @@ func (s *Supervisor) start(tunnel bool) error {
 		return say.Errorf("the core did not start: %w", err)
 	}
 	exited := make(chan struct{})
+	killed := new(atomic.Bool)
 	go func() {
 		err := cmd.Wait()
 		log.Printf("core exited: %v", err)
 		replies.Close()
 		close(exited)
-		s.coreExited(cmd, tail)
+		s.coreExited(cmd, tail, killed)
 	}()
-	s.core, s.toCore, s.replies, s.exited = cmd, stdin, bufio.NewReader(replies), exited
+	s.core, s.toCore, s.replies, s.exited, s.killed = cmd, stdin, bufio.NewReader(replies), exited, killed
 	return nil
 }
 
 // coreExited is told of every end of a core. One that the supervisor ended
 // itself is no longer its core by then; what is left is a core that died.
-func (s *Supervisor) coreExited(cmd *exec.Cmd, tail *crash.Tail) {
+// A core that failed by itself is told to Died even when the supervisor
+// has let go of it already, as when it ended before answering its first
+// config and the supervisor gave up on it: a core asked to stop ends
+// cleanly, or is killed.
+func (s *Supervisor) coreExited(cmd *exec.Cmd, tail *crash.Tail, killed *atomic.Bool) {
 	var onExit func()
 	var died func(*os.ProcessState, []byte)
 	defer func() {
@@ -563,6 +572,9 @@ func (s *Supervisor) coreExited(cmd *exec.Cmd, tail *crash.Tail) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.core != cmd {
+		if tail != nil && !killed.Load() && !cmd.ProcessState.Success() {
+			died = s.Died
+		}
 		return
 	}
 	if tail != nil {
@@ -858,7 +870,7 @@ func (s *Supervisor) Reassert() {
 
 // halt ends the core process and nothing else. Caller holds mu.
 func (s *Supervisor) halt() {
-	cmd, toCore, exited := s.core, s.toCore, s.exited
+	cmd, toCore, exited, killed := s.core, s.toCore, s.exited, s.killed
 	if cmd == nil {
 		return
 	}
@@ -869,6 +881,7 @@ func (s *Supervisor) halt() {
 	select {
 	case <-exited:
 	case <-time.After(5 * time.Second):
+		killed.Store(true)
 		_ = cmd.Process.Kill()
 		<-exited
 	}

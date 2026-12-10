@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"strings"
@@ -145,5 +146,36 @@ func TestScrubHomeOfAnyScript(t *testing.T) {
 		if got := ScrubPath(in); got != want {
 			t.Errorf("ScrubPath(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// What reaches the collector, from the core's lines with names of any case.
+func TestScrubLogInTheEvent(t *testing.T) {
+	withIdentity(t, "/home/tester", "tester", false)
+	log := strings.Join([]string{
+		`level=warning msg="[TCP] dial Work (match Match/) 127.0.0.1:50000 --> Proxy.example:443 error: tls: failed to verify certificate: x509: certificate is valid for Other.example, Second.example, not Proxy.example"`,
+		`level=warning msg="[TCP] dial Work 127.0.0.1:50001 --> Wanted.example:443 error: x509: certificate is not valid for any names, but wanted to match Wanted.example"`,
+		`level=warning msg="[UDP] dial Work 127.0.0.1:50002 --> 203.0.113.9:53 error: connect to Edge.example failed"`,
+		`x509: certificate is valid for Other.example, not Proxy.example`,
+		`dial tcp Gateway: i/o timeout`,
+	}, "\n")
+	rel := release{Version: "1.2.3", Channel: "dev", OS: "macOS", Arch: "arm64"}
+	report, _ := json.Marshal(rel.reportEvent("it broke", log, time.Now()))
+	crashes := ParseGoCrashes("panic: x509: certificate is valid for Other.example, not Proxy.example\n\ngoroutine 1 [running]:\nmain.main()\n\t/src/main.go:3 +0x1\n", true)
+	if len(crashes) != 1 {
+		t.Fatal(crashes)
+	}
+	crash, _ := json.Marshal(rel.crashEvent(goRecord("core", crashes[0])))
+	for _, data := range [][]byte{report, crash} {
+		for _, name := range []string{"Proxy", "Other", "Second", "Wanted", "Edge", "Gateway", "Work"} {
+			if bytes.Contains(data, []byte(name)) {
+				t.Errorf("%q is left in %s", name, data)
+			}
+		}
+	}
+	var e event
+	json.Unmarshal(report, &e)
+	if !strings.Contains(e.Extra["log"], "certificate is valid for <host>, not <host>") {
+		t.Errorf("the error's shape went: %s", e.Extra["log"])
 	}
 }

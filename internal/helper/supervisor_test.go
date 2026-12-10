@@ -840,3 +840,34 @@ func TestCoreOutputIsDrainedWhenTheLogFails(t *testing.T) {
 		t.Fatalf("%q", tail.Bytes())
 	}
 }
+
+// A core that fails by itself before it answers its first config is told
+// to Died, though the supervisor gives up on it; a core asked to stop is
+// not.
+func TestDiedTellsAFailureFromAStop(t *testing.T) {
+	s := supervisor(t, true)
+	ends := make(chan *os.ProcessState, 4)
+	s.Died = func(state *os.ProcessState, _ []byte) { ends <- state }
+	if err := s.do(request("die-now", 1)); err == nil {
+		t.Fatal("no error")
+	}
+	select {
+	case state := <-ends:
+		if state.ExitCode() != 3 {
+			t.Fatalf("%v", state)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the early end was not told")
+	}
+	if err := s.do(request("first", 2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.do(Request{Op: OpStop}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case state := <-ends:
+		t.Fatalf("a stop was told as a failure: %v", state)
+	case <-time.After(300 * time.Millisecond):
+	}
+}

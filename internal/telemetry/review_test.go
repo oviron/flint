@@ -309,3 +309,92 @@ func TestExitedFallsBackToStderr(t *testing.T) {
 	r.Exited("core", state, []byte(samplePanic))
 	wait(r, 1)
 }
+
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		elsewhere.Add(1)
+	}))
+	t.Cleanup(other.Close)
+	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			http.Redirect(w, req, other.URL+req.URL.Path, status)
+		}))
+		t.Cleanup(first.Close)
+		r := newReporter(t, newCollector(t), "dev")
+		host := strings.TrimPrefix(first.URL, "http://")
+		r.builtIn = &Endpoints{DSN: "http://publickey@" + host + "/2", StatsURL: first.URL, StatsKey: "A-TEST-1"}
+		r.remoteURL = first.URL + "/remote"
+		r.SetConsent(on(), on())
+		r.Record(Record{Process: "app", Kind: "exit"})
+		r.Track("app_open", nil)
+		if r.send(context.Background()) {
+			t.Errorf("%d: a redirect counted as sent", status)
+		}
+		if err := r.Report(context.Background(), "it broke", ""); err == nil {
+			t.Errorf("%d: a redirect counted as sent", status)
+		}
+	}
+	if n := elsewhere.Load(); n != 0 {
+		t.Fatalf("%d requests reached the other server", n)
+	}
+	// The endpoints' fetch may follow one within its host over HTTPS.
+	get := func(from, to string) error {
+		via, _ := http.NewRequest(http.MethodGet, from, nil)
+		req, _ := http.NewRequest(http.MethodGet, to, nil)
+		return checkRedirect(req, []*http.Request{via})
+	}
+	if get("https://api.example/a", "https://api.example/b") != nil ||
+		get("https://api.example/a", "https://other.example/b") == nil ||
+		get("https://api.example/a", "http://api.example/b") == nil {
+		t.Fatal("checkRedirect")
+	}
+}
+
+func TestDiscardStopsSendingPending(t *testing.T) {
+	arrived := make(chan struct{}, 10)
+	release := make(chan struct{})
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !strings.HasSuffix(req.URL.Path, "/envelope/") {
+			http.NotFound(w, req)
+			return
+		}
+		io.Copy(io.Discard, req.Body)
+		posts.Add(1)
+		arrived <- struct{}{}
+		select {
+		case <-req.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+	r := newReporter(t, newCollector(t), "dev")
+	host := strings.TrimPrefix(server.URL, "http://")
+	r.builtIn = &Endpoints{DSN: "http://publickey@" + host + "/2"}
+	r.remoteURL = server.URL + "/remote"
+	for range 3 {
+		r.Record(Record{Process: "app", Kind: "exit"})
+	}
+	done := make(chan error)
+	go func() { done <- r.SendPending(context.Background()) }()
+	<-arrived
+	if err := r.DiscardPending(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the send went on")
+	}
+	if n := posts.Load(); n != 1 {
+		t.Fatalf("%d posts", n)
+	}
+	if p := r.State().Pending; len(p) != 0 {
+		t.Fatalf("pending %d", len(p))
+	}
+}

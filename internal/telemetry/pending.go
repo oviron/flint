@@ -103,6 +103,12 @@ func (p pending) list() []Record {
 	return records
 }
 
+// has reports whether the record is still kept.
+func (p pending) has(id string) bool {
+	_, err := os.Stat(filepath.Join(p.dir, id+".json"))
+	return err == nil
+}
+
 func (p pending) remove(records []Record) {
 	for _, r := range records {
 		os.Remove(filepath.Join(p.dir, r.ID+".json"))
