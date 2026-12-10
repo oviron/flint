@@ -12,17 +12,15 @@ import (
 // app's own texts and keep what reads as code, so a host written as
 // Office.example:443 or a name of one label stays; the core puts the
 // addresses of servers and destinations in its errors and its connection
-// lines. So first links go whole, as Scrub's first rule takes them, before
-// a name in one is replaced and the rest of it kept; then every name with
+// lines. So first links go whole, to the next space or quote, brackets in
+// their query included (Scrub's link rule stops at a bracket), before a
+// name in one is replaced and the rest of it kept; then every name with
 // a port, the source, the destination and the proxy of a connection line,
 // the two ends of a sniffed connection, the name after "lookup" and the
 // text of a certificate error are taken out; and then the text goes
 // through Scrub.
 func ScrubLog(text string) string {
-	text, err := urlRule().Replace(text, "<url>", -1, -1)
-	if err != nil {
-		return "<text removed: it took too long to clean>"
-	}
+	text = wholeLink.ReplaceAllLiteralString(text, "<url>")
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		lines[i] = scrubAddresses(line)
@@ -31,6 +29,9 @@ func ScrubLog(text string) string {
 }
 
 var (
+	// wholeLink: a link of any scheme, to the next space, quote or angle
+	// bracket.
+	wholeLink = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s"'<>]+`)
 	// connection: "[TCP] " or "[UDP] " ahead of "source --> destination".
 	connection = regexp.MustCompile(`\[(?:TCP|UDP)\] `)
 	// sniffed: "[source]-->[destination]" of the sniffer's lines.

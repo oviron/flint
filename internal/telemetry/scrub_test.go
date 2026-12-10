@@ -193,6 +193,13 @@ func TestScrubLogTakesLinksWhole(t *testing.T) {
 	if got := ScrubLog("Get \"https://Edge.example/sub/private-path\": EOF"); got != `Get "<url>": EOF` {
 		t.Errorf("%q", got)
 	}
+	// A value with brackets in a link's query goes with the link.
+	got := ScrubLog(`[TCP] 127.0.0.1:50000 --> Edge.example:443 error: Get "https://Edge.example/fetch?token=team(opaque-secret)": EOF`)
+	for _, secret := range []string{"Edge", "team", "opaque-secret", "fetch"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("%q is left in %q", secret, got)
+		}
+	}
 }
 
 func TestX509ErrorsAreCategories(t *testing.T) {
