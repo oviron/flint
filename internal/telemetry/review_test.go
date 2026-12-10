@@ -398,3 +398,82 @@ func TestDiscardStopsSendingPending(t *testing.T) {
 		t.Fatalf("pending %d", len(p))
 	}
 }
+
+func TestNoRedirectOfAPostWithinTheHost(t *testing.T) {
+	for _, status := range []int{301, 302, 303, 307, 308} {
+		var moved atomic.Int32
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			switch {
+			case strings.HasPrefix(req.URL.Path, "/moved"):
+				moved.Add(1)
+			case req.URL.Path == "/remote":
+				http.NotFound(w, req)
+			default:
+				http.Redirect(w, req, "/moved"+req.URL.Path, status)
+			}
+		}))
+		t.Cleanup(server.Close)
+		r := newReporter(t, newCollector(t), "dev")
+		client := server.Client()
+		client.CheckRedirect = checkRedirect
+		r.client = client
+		host := strings.TrimPrefix(server.URL, "https://")
+		r.builtIn = &Endpoints{DSN: "https://publickey@" + host + "/2", StatsURL: server.URL, StatsKey: "A-TEST-1"}
+		r.remoteURL = server.URL + "/remote"
+		r.SetConsent(on(), on())
+		r.Record(Record{Process: "app", Kind: "exit"})
+		r.Track("app_open", nil)
+		if r.send(context.Background()) {
+			t.Errorf("%d: a redirect counted as sent", status)
+		}
+		if s := r.State(); s.Queued != 2 {
+			t.Errorf("%d: queued %d", status, s.Queued)
+		}
+		if n := moved.Load(); n != 0 {
+			t.Errorf("%d: %d requests followed the redirect", status, n)
+		}
+	}
+}
+
+func TestSendPendingTakesWhatWasKeptWhenAsked(t *testing.T) {
+	arrived := make(chan struct{}, 10)
+	release := make(chan struct{})
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !strings.HasSuffix(req.URL.Path, "/envelope/") {
+			http.NotFound(w, req)
+			return
+		}
+		io.Copy(io.Discard, req.Body)
+		posts.Add(1)
+		arrived <- struct{}{}
+		select {
+		case <-req.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+	r := newReporter(t, newCollector(t), "dev")
+	host := strings.TrimPrefix(server.URL, "http://")
+	r.builtIn = &Endpoints{DSN: "http://publickey@" + host + "/2"}
+	r.remoteURL = server.URL + "/remote"
+	r.Record(Record{Process: "app", Kind: "exit"})
+	done := make(chan error)
+	go func() { done <- r.SendPending(context.Background()) }()
+	<-arrived
+	// A second send while the first runs is refused, not queued.
+	if err := r.SendPending(context.Background()); err == nil {
+		t.Fatal("a second send was taken")
+	}
+	r.DiscardPending()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// A crash after it waits for its own answer.
+	r.Record(Record{Process: "app", Kind: "exit"})
+	time.Sleep(50 * time.Millisecond)
+	if n, p := posts.Load(), len(r.State().Pending); n != 1 || p != 1 {
+		t.Fatalf("%d posts, %d pending", n, p)
+	}
+}

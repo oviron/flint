@@ -175,7 +175,44 @@ func TestScrubLogInTheEvent(t *testing.T) {
 	}
 	var e event
 	json.Unmarshal(report, &e)
-	if !strings.Contains(e.Extra["log"], "certificate is valid for <host>, not <host>") {
+	if !strings.Contains(e.Extra["log"], "x509: certificate name mismatch") {
 		t.Errorf("the error's shape went: %s", e.Extra["log"])
+	}
+}
+
+func TestScrubLogTakesLinksWhole(t *testing.T) {
+	withIdentity(t, "/home/tester", "tester", false)
+	log := `level=warning msg="[TCP] dial Work 127.0.0.1:50000 --> Edge.example:443 error: parse \"wss://Edge.example/private-access-value%ZZ\": invalid URL escape \"%ZZ\""`
+	rel := release{Version: "1.2.3", Channel: "dev", OS: "macOS", Arch: "arm64"}
+	data, _ := json.Marshal(rel.reportEvent("it broke", log, time.Now()))
+	for _, secret := range []string{"Edge", "private-access-value", "wss://"} {
+		if bytes.Contains(data, []byte(secret)) {
+			t.Errorf("%q is left in %s", secret, data)
+		}
+	}
+	if got := ScrubLog("Get \"https://Edge.example/sub/private-path\": EOF"); got != `Get "<url>": EOF` {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestX509ErrorsAreCategories(t *testing.T) {
+	withIdentity(t, "/home/tester", "tester", false)
+	for in, want := range map[string]string{
+		"tls: failed to verify certificate: x509: certificate is valid for Other, Second, not Gateway":                                                                   "tls: failed to verify certificate: x509: certificate name mismatch",
+		"x509: certificate is valid for 100 names, but none matched Gateway":                                                                                             "x509: certificate name mismatch",
+		"x509: certificate is not valid for any names, but wanted to match Gateway":                                                                                      "x509: certificate name mismatch",
+		"x509: cannot validate certificate for 203.0.113.9 because it doesn't contain any IP SANs":                                                                       "x509: certificate name mismatch",
+		`x509: certificate signed by unknown authority (possibly because of "x509: invalid signature" while trying to verify candidate authority certificate "Home CA")`: "x509: unknown authority",
+		"x509: certificate has expired or is not yet valid: current time 2026-12-10T12:00:00Z is after 2026-01-01T00:00:00Z":                                             "x509: expired",
+		"x509: certificate is not authorized to sign other certificates (Gateway)":                                                                                       "x509: certificate error",
+	} {
+		if got := ScrubLog(in); got != want {
+			t.Errorf("ScrubLog(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// In the core's quoted message, the quote stays.
+	line := `level=warning msg="[TCP] dial Work 127.0.0.1:50000 --> 203.0.113.9:443 error: x509: certificate is valid for 100 names, but none matched Gateway"`
+	if got := ScrubLog(line); !strings.HasSuffix(got, `error: x509: certificate name mismatch"`) {
+		t.Errorf("%q", got)
 	}
 }

@@ -334,7 +334,11 @@ func (r *Reporter) SendPending(ctx context.Context) error {
 	if !r.enabled() {
 		return errOff
 	}
-	r.sendingPending.Lock()
+	// One at a time, and only the crashes kept when it was asked for: a
+	// crash that comes later waits for its own answer.
+	if !r.sendingPending.TryLock() {
+		return say.New("the crash reports are being sent already")
+	}
 	defer r.sendingPending.Unlock()
 	parent := ctx
 	ctx, cancel := context.WithCancel(parent)
@@ -614,11 +618,12 @@ func directClient() *http.Client {
 }
 
 // checkRedirect follows no redirect of a report or of statistics: a 307 or
-// 308 would send the body again, maybe in the clear or to another host.
-// The fetch of endpoints.json follows one within its own host over HTTPS
-// alone, as GitHub's for a renamed repository.
+// 308 would send the body again, maybe in the clear or to another host, and
+// the GET a 301, 302 or 303 turns it into would read as delivered. The
+// fetch of endpoints.json, the one GET, follows one within its own host
+// over HTTPS alone, as GitHub's for a renamed repository.
 func checkRedirect(req *http.Request, via []*http.Request) error {
-	if req.Method != http.MethodGet || len(via) >= 5 || req.URL.Scheme != "https" || req.URL.Host != via[0].URL.Host {
+	if via[0].Method != http.MethodGet || len(via) >= 5 || req.URL.Scheme != "https" || req.URL.Host != via[0].URL.Host {
 		return http.ErrUseLastResponse
 	}
 	return nil
