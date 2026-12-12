@@ -98,6 +98,9 @@ type Manager struct {
 	// Changed is told when the state changes, the progress of a download
 	// too; Settled only when a choice or a core on disk did.
 	Changed, Settled func()
+	// Running, when set, says which line the core that runs now is, ""
+	// when none runs: that core is not removed.
+	Running func() string
 
 	// api is the GitHub API, a test server in tests; keys check the sums.
 	api  string
@@ -105,8 +108,12 @@ type Manager struct {
 	// goos and goarch name the system the cores are for.
 	goos, goarch string
 
+	once        sync.Once
 	mu          sync.Mutex
 	builtIn     string // mihomo version of the built-in core, once known
+	// choices counts the choices made, so that a download that ends late
+	// does not undo a newer one.
+	choices int
 	downloading map[string]*Line
 	errs        map[string]string
 	// hashes caches the SHA-256 of a core file by path, size and time.
@@ -123,7 +130,9 @@ type choice struct {
 	Line string `json:"line"`
 }
 
-func (m *Manager) init() {
+func (m *Manager) init() { m.once.Do(m.setup) }
+
+func (m *Manager) setup() {
 	if m.api == "" {
 		m.api = "https://api.github.com"
 	}
@@ -147,6 +156,14 @@ func (m *Manager) Start() {
 		for _, e := range entries {
 			if e.IsDir() && e.Name() != m.Version {
 				_ = os.RemoveAll(filepath.Join(m.Dir, e.Name()))
+			}
+		}
+	}
+	// What a download that broke off left.
+	if entries, err := os.ReadDir(filepath.Join(m.Dir, m.Version)); err == nil {
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".new") {
+				_ = os.RemoveAll(filepath.Join(m.Dir, m.Version, e.Name()))
 			}
 		}
 	}
@@ -292,8 +309,14 @@ func (m *Manager) readyLocked(line string) bool {
 	if !m.Release {
 		return false
 	}
-	_, err := os.Stat(m.program(line))
-	return err == nil
+	// The folder is put in place whole; a program left without its
+	// archive, as Windows may leave a file in use, is not a core to run.
+	for _, path := range []string{m.program(line), filepath.Join(m.dir(line), gzName)} {
+		if _, err := os.Stat(path); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // Path is the core to run now: the chosen one once it is ready, else the
@@ -386,6 +409,10 @@ func (m *Manager) Select(ctx context.Context, line string) error {
 	if line != BuiltIn && !m.Release {
 		return say.New("this copy was built by hand: other cores come with releases")
 	}
+	m.mu.Lock()
+	m.choices++
+	choice := m.choices
+	m.mu.Unlock()
 	// A download of the line already under way, as after an update, is
 	// waited for rather than refused.
 	for m.busy(line) {
@@ -400,6 +427,13 @@ func (m *Manager) Select(ctx context.Context, line string) error {
 			return err
 		}
 	}
+	// A newer choice made while this one downloaded stands.
+	m.mu.Lock()
+	newer := m.choices != choice
+	m.mu.Unlock()
+	if newer {
+		return nil
+	}
 	err := m.save(line)
 	m.settled()
 	return err
@@ -410,11 +444,22 @@ func (m *Manager) save(line string) error {
 		return err
 	}
 	b, _ := json.Marshal(choice{Line: line})
-	tmp := filepath.Join(m.Dir, "selected.json.new")
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	// A name of its own: the app and the command line may write at once.
+	f, err := os.CreateTemp(m.Dir, "selected-*.json")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(m.Dir, "selected.json"))
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), filepath.Join(m.Dir, "selected.json"))
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
 }
 
 // Remove deletes a downloaded core that is not chosen.
@@ -425,6 +470,9 @@ func (m *Manager) Remove(line string) error {
 	}
 	if m.Selected() == line {
 		return say.New("the chosen core cannot be removed; choose another first")
+	}
+	if m.Running != nil && m.Running() == line {
+		return say.New("the core runs; it can be removed once the connection is off")
 	}
 	m.mu.Lock()
 	if m.downloading[line] != nil {
@@ -553,9 +601,11 @@ func (m *Manager) download(ctx context.Context, line string, progress *Line) err
 		return err
 	}
 	dir := m.dir(line)
-	tmp := dir + ".new"
-	_ = os.RemoveAll(tmp)
-	if err := os.MkdirAll(tmp, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), line+"-*.new")
+	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmp)
@@ -666,7 +716,7 @@ func verify(dir string, keys update.Keys, version, line, goos, goarch string) ([
 	// A core needs both signatures: what root runs is held to more than an
 	// update, which takes a release signed before ML-DSA-65 was added.
 	pqSig, err := read(pqSigName, 16<<10)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) || (err == nil && len(bytes.TrimSpace(pqSig)) == 0) {
 		return nil, say.New("the core is not signed with the project's key")
 	}
 	if err != nil {

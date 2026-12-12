@@ -83,7 +83,7 @@ func retry(f func() error) error {
 // cmdCore lists the cores or chooses one; the app and the helper take the
 // choice at the next start.
 func cmdCore(args []string) error {
-	m, err := coreManager()
+	m, err := coreManager(true)
 	if err != nil {
 		return err
 	}
@@ -112,13 +112,20 @@ func cmdCore(args []string) error {
 		if err := m.Select(context.Background(), args[1]); err != nil {
 			return err
 		}
-		fmt.Printf("the %s core runs from the next start; for the tunnel, install the helper again\n", args[1])
+		fmt.Printf("the %s core runs from the next start\n", args[1])
+		if dir, line := m.HelperCore(); dir != "" {
+			fmt.Printf("for the tunnel, install the helper with it: sudo flintctl helper install -core-dir %q -core-line %s\n", dir, line)
+		} else {
+			fmt.Println("for the tunnel, install the helper again: sudo flintctl helper install")
+		}
 		return nil
 	}
 	return errors.New("usage: flintctl core [list] | use " + strings.Join(cores.Lines(), " | "))
 }
 
-func coreManager() (*cores.Manager, error) {
+// coreManager is the choice of core as the app keeps it; asked, it learns
+// the built-in core's version, which takes running it.
+func coreManager(ask bool) (*cores.Manager, error) {
 	dir, err := store.Dir()
 	if err != nil {
 		return nil, err
@@ -133,6 +140,8 @@ func coreManager() (*cores.Manager, error) {
 		Release:     build.Released(),
 		BuiltInPath: filepath.Join(filepath.Dir(self), app.CoreName),
 	}
-	m.ReadBuiltIn()
+	if ask {
+		m.ReadBuiltIn()
+	}
 	return m, nil
 }

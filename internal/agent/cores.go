@@ -34,6 +34,12 @@ func (a *Agent) StartCores(dir string) {
 			a.Model.RefreshStatus()
 		}
 	}
+	m.Running = func() string {
+		if st := a.Model.Snapshot().Status; st.Running && st.Core != nil {
+			return st.Core.Line
+		}
+		return ""
+	}
 	a.Cores = m
 	helper.PickLocalCore(m.Path)
 	helper.ExpectedCore = m.Expected

@@ -162,6 +162,10 @@ func main() {
 		}
 		return
 	}
+	// Measurements run the chosen core, as the app's do.
+	if m, err := coreManager(false); err == nil {
+		app.ChosenCore = m.Path
+	}
 	command, ok := commands[os.Args[1]]
 	if !ok {
 		fmt.Fprint(os.Stderr, usage)

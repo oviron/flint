@@ -471,6 +471,15 @@ func (a *Agent) SetMode(mode string, reply func(bridge.Reply)) {
 		}
 		err := a.installHelper()
 		a.Model.Refresh()
+		if err == nil {
+			// What was installed is asked again: the choice of core may have
+			// changed while the prompt was up.
+			if h := helper.Probe(); h.Problem != nil {
+				err = h.Problem
+			} else if h.CorePending {
+				err = errors.New(say.In(a.Model.Lang, say.New("the helper was installed but does not run the chosen core")))
+			}
+		}
 		switch {
 		case err == nil:
 			change()

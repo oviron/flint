@@ -246,6 +246,10 @@ func TestVerifyNeedsBothSignatures(t *testing.T) {
 	if _, err := verify(dir, r.keys, "1.2.4", Full, runtime.GOOS, runtime.GOARCH); err == nil {
 		t.Fatal("a core of another version checks")
 	}
+	os.WriteFile(filepath.Join(dir, pqSigName), []byte("\n"), 0o600)
+	if _, err := verify(dir, r.keys, "1.2.3", Full, runtime.GOOS, runtime.GOARCH); err == nil {
+		t.Fatal("a core with an empty ML-DSA-65 signature checks")
+	}
 	os.Remove(filepath.Join(dir, pqSigName))
 	if _, err := verify(dir, r.keys, "1.2.3", Full, runtime.GOOS, runtime.GOARCH); err == nil {
 		t.Fatal("a core without the ML-DSA-65 signature checks")

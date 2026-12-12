@@ -242,4 +242,6 @@ var ru = map[string]string{
 	"the core is not the one the release signed":                                    "ядро не то, что подписано в релизе",
 	"the core does not unpack: %w":                                                  "ядро не распаковывается: %w",
 	"the core is larger than expected":                                              "ядро больше ожидаемого",
+	"the core runs; it can be removed once the connection is off":                   "ядро работает; удалить его можно, когда подключение выключено",
+	"the helper was installed but does not run the chosen core":                     "помощник установлен, но запускает не выбранное ядро",
 }
