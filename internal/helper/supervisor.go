@@ -274,9 +274,7 @@ func (s *Supervisor) Status() Status {
 	if st.Running && s.started != "" {
 		path = s.started
 	}
-	s.mu.Unlock()
 	st.Core = identify(path)
-	s.mu.Lock()
 	return st
 }
 

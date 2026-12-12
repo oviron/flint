@@ -51,8 +51,9 @@ func PickCore(builtIn string) string {
 // coreIDs caches what a core is, by path, size and time: hashing and
 // asking it take a moment, and a status is asked for every few seconds.
 var coreIDs struct {
-	mu sync.Mutex
-	m  map[string]cachedID
+	mu   sync.Mutex
+	m    map[string]cachedID
+	busy map[string]bool
 }
 
 type cachedID struct {
@@ -61,7 +62,9 @@ type cachedID struct {
 	id   CoreID
 }
 
-// identify says what the core at path is; nil when it cannot be read.
+// identify says what the core at path is, as far as is known: the first
+// time it starts finding out in the background, where hashing and asking the
+// core take a moment, and answers nil; a status never waits for it.
 func identify(path string) *CoreID {
 	if path == "" {
 		return nil
@@ -71,25 +74,46 @@ func identify(path string) *CoreID {
 		return nil
 	}
 	coreIDs.mu.Lock()
+	defer coreIDs.mu.Unlock()
 	if c, ok := coreIDs.m[path]; ok && c.size == st.Size() && c.mod.Equal(st.ModTime()) {
-		coreIDs.mu.Unlock()
 		id := c.id
 		return &id
 	}
-	coreIDs.mu.Unlock()
-	sum, err := cores.HashFile(path)
-	if err != nil {
-		return nil
+	if coreIDs.busy == nil {
+		coreIDs.busy = map[string]bool{}
 	}
-	id := CoreID{SHA256: sum}
-	if info, err := cores.Run(path); err == nil {
-		id.Line, id.Mihomo = info.Line, info.Mihomo
+	if !coreIDs.busy[path] {
+		coreIDs.busy[path] = true
+		go learn(path, st)
+	}
+	return nil
+}
+
+// LearnCore finds out what the core at path is now, so that the first
+// status already says it: the helper calls it at start.
+func LearnCore(path string) {
+	if st, err := os.Stat(path); err == nil {
+		learn(path, st)
+	}
+}
+
+func learn(path string, st os.FileInfo) {
+	id := CoreID{}
+	sum, err := cores.HashFile(path)
+	if err == nil {
+		id.SHA256 = sum
+		if info, err := cores.Run(path); err == nil {
+			id.Line, id.Mihomo = info.Line, info.Mihomo
+		}
 	}
 	coreIDs.mu.Lock()
+	defer coreIDs.mu.Unlock()
+	delete(coreIDs.busy, path)
+	if err != nil {
+		return
+	}
 	if coreIDs.m == nil {
 		coreIDs.m = map[string]cachedID{}
 	}
 	coreIDs.m[path] = cachedID{size: st.Size(), mod: st.ModTime(), id: id}
-	coreIDs.mu.Unlock()
-	return &id
 }

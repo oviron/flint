@@ -73,6 +73,7 @@ func main() {
 	// The core chosen in place of the built-in one, when it is of this build.
 	core := helper.PickCore(*corePath)
 	log.Printf("core: %s", core)
+	helper.LearnCore(core)
 	sup := &helper.Supervisor{CorePath: core, TunnelOnly: true, Guard: helper.NewGuard(), SystemProxy: helper.NewSystemProxy(), UserUID: *uid, AfterTunnel: helper.ClearTunnel}
 	if sup.Guard != nil {
 		// The guard tells the core from everyone else by its group.

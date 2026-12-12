@@ -101,6 +101,7 @@ func start(sid, corePath string, console io.Writer) (*running, error) {
 	builtIn := corePath
 	corePath = helper.PickCore(corePath)
 	log.Printf("core: %s", corePath)
+	helper.LearnCore(corePath)
 	r.sup = &helper.Supervisor{
 		CorePath:    corePath,
 		TunnelOnly:  true,

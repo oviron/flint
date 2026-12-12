@@ -12,7 +12,8 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: '1.27'
+  # The patch release too: the runners' cached Go may lag behind a security fix.
+  GO_VERSION: '1.27.5'
 
 jobs:
   # A version the file versions and the installer can carry: X.Y.Z, or
