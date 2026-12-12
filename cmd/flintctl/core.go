@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/oviron/flint/internal/app"
 	"github.com/oviron/flint/internal/build"
@@ -48,10 +49,12 @@ func (f chosenCoreFlags) check() ([]byte, error) {
 func placeChosenCore(program []byte) error {
 	path := helper.ChosenCorePath()
 	if program == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
+		return retry(func() error {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return nil
+		})
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -60,7 +63,21 @@ func placeChosenCore(program []byte) error {
 	if err := os.WriteFile(tmp, program, 0o700); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return retry(func() error { return os.Rename(tmp, path) })
+}
+
+// retry tries for a while: on Windows a program cannot be replaced or
+// removed while it runs, and the core of the helper just stopped may take a
+// moment to end.
+func retry(f func() error) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := f()
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // cmdCore lists the cores or chooses one; the app and the helper take the
