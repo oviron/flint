@@ -23,8 +23,8 @@ import (
 
 func TestLinesAndVersions(t *testing.T) {
 	lines := Lines()
-	if len(lines) < 3 || lines[0] != Compat {
-		t.Fatalf("Lines() = %v, want compat first and the others after", lines)
+	if len(lines) != 3 || lines[0] != Compat || lines[1] != Mainline || lines[2] != Full {
+		t.Fatalf("Lines() = %v, want compat, mainline, full", lines)
 	}
 	for _, line := range lines[1:] {
 		if v := mihomoOf(line); !strings.HasPrefix(v, "v1.") {

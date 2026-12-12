@@ -27,6 +27,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -210,7 +211,8 @@ func (m *Manager) settled() {
 	}
 }
 
-// Lines are the lines, the built-in one first.
+// Lines are the lines: the built-in one, then mainline, full and any other
+// in the order of their names.
 func Lines() []string {
 	lines := []string{BuiltIn}
 	entries, _ := lineFiles.ReadDir("lines")
@@ -219,6 +221,13 @@ func Lines() []string {
 			lines = append(lines, name)
 		}
 	}
+	rank := func(line string) int {
+		if i := slices.Index([]string{Mainline, Full}, line); i >= 0 {
+			return i
+		}
+		return 2
+	}
+	slices.SortStableFunc(lines[1:], func(a, b string) int { return cmp.Compare(rank(a), rank(b)) })
 	return lines
 }
 
@@ -643,6 +652,11 @@ func (m *Manager) get(ctx context.Context, client *http.Client, url string, limi
 	req.Header.Set("User-Agent", "Flint/"+m.Version)
 	resp, err := client.Do(req)
 	if err != nil {
+		// The address says nothing to the person; what went wrong does.
+		var uerr *neturl.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
 		return nil, say.Errorf("GitHub did not answer: %w", err)
 	}
 	defer resp.Body.Close()
