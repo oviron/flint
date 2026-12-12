@@ -108,12 +108,12 @@ type Manager struct {
 	// goos and goarch name the system the cores are for.
 	goos, goarch string
 
-	once        sync.Once
-	mu          sync.Mutex
-	builtIn     string // mihomo version of the built-in core, once known
+	once    sync.Once
+	mu      sync.Mutex
+	builtIn string // mihomo version of the built-in core, once known
 	// choices counts the choices made, so that a download that ends late
 	// does not undo a newer one.
-	choices int
+	choices     int
 	downloading map[string]*Line
 	errs        map[string]string
 	// hashes caches the SHA-256 of a core file by path, size and time.
