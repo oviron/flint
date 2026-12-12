@@ -138,7 +138,9 @@ public class Flint.CoresGroup : Object {
         r.error.label = line.error;
         r.error.visible = line.error != "";
 
-        var chosen = line.id == cores.selected && line.state == "ready";
+        // The line that runs from the next start: a chosen line not yet
+        // downloaded for this version does not look chosen.
+        var chosen = line.id == cores.active && line.state == "ready";
         var loading = line.state == "downloading";
         var waiting = line.id in working;
         r.in_use.visible = chosen;
@@ -197,11 +199,12 @@ public class Flint.CoresGroup : Object {
         if (!cores.can_download) {
             notes += L.t ("Other cores come with the releases on GitHub; this copy was built by hand.");
         }
-        if (st.running && st.core != null && st.core.line != "" && st.core.line != cores.active) {
-            notes += L.t ("Takes effect at the next connection.");
-        }
+        // In the tunnel the next connection takes the chosen core only once
+        // the helper is updated, so that is the one note then.
         if (st.core_pending) {
             notes += L.t ("The tunnel runs the chosen core once the helper is updated.");
+        } else if (st.running && st.core != null && st.core.line != "" && st.core.line != cores.active) {
+            notes += L.t ("Takes effect at the next connection.");
         }
         note.label = string.joinv ("\n", notes);
         note.visible = notes.length > 0;

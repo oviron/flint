@@ -502,8 +502,10 @@ public sealed class SettingsPage : IPage
         var st = A.S.Status;
         var notes = new List<string>();
         if (!c.CanDownload) notes.Add(L.T("Other cores come with the releases on GitHub; this copy was built by hand."));
-        if (st.Running && st.Core is { Line.Length: > 0 } running && running.Line != c.Active) notes.Add(L.T("Takes effect at the next connection."));
+        // In the tunnel the next connection takes the chosen core only once
+        // the helper is updated, so that is the one note then.
         if (st.CorePending) notes.Add(L.T("The tunnel runs the chosen core once the helper is updated."));
+        else if (st.Running && st.Core is { Line.Length: > 0 } running && running.Line != c.Active) notes.Add(L.T("Takes effect at the next connection."));
         coreNote.Text = string.Join("\n", notes);
         var shown = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         coreNoteRow.Visibility = shown;
