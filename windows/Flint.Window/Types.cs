@@ -70,6 +70,11 @@ public sealed class TunnelStatus
     public string Guard { get; set; } = "";
     public string GuardProblem { get; set; } = "";
     public bool Blocked { get; set; }
+    /// In the tunnel mode, the helper runs another core than the chosen one
+    /// and has to be installed again for the next start.
+    public bool CorePending { get; set; }
+    /// The core that runs, or that the next start runs when none does.
+    public CoreId? Core { get; set; }
 
     /// One line for people: what is true right now. Only the tunnel needs the
     /// helper, so only a mode that is not ready speaks of it.
@@ -79,6 +84,14 @@ public sealed class TunnelStatus
         : !Running ? L.T("Off")
         : !Captured ? L.T("Not working")
         : L.T("Connected");
+}
+
+/// Which core runs: its line, the version of mihomo and the program's hash.
+public sealed class CoreId
+{
+    public string Line { get; set; } = "";
+    public string Mihomo { get; set; } = "";
+    public string Sha256 { get; set; } = "";
 }
 
 public sealed class Connection
@@ -152,6 +165,8 @@ public sealed class AppInfo
     public string Version { get; set; } = "";
     public UpdateState? Update { get; set; }
     public TelemetryState? Telemetry { get; set; }
+    /// Null where the host offers no choice of the core.
+    public CoresState? Cores { get; set; }
 }
 
 /// Where updating stands, as internal/update keeps it.
@@ -181,6 +196,32 @@ public sealed class TelemetryState
     public List<TelemetryCrash>? Pending { get; set; }
     public int Queued { get; set; }
     public string? Privacy { get; set; }
+}
+
+/// The cores to choose from, as internal/cores keeps them.
+public sealed class CoresState
+{
+    /// The line the person chose.
+    public string Selected { get; set; } = "";
+    /// The line the next start runs: the chosen one once it is downloaded.
+    public string Active { get; set; } = "";
+    /// False in a copy built by hand: only the built-in core can be used.
+    public bool CanDownload { get; set; }
+    public List<CoreLine> Lines { get; set; } = new();
+}
+
+public sealed class CoreLine
+{
+    public string Id { get; set; } = "";
+    public bool BuiltIn { get; set; }
+    /// The version of mihomo; empty for a moment at start.
+    public string Mihomo { get; set; } = "";
+    /// "ready", "absent" or "downloading".
+    public string State { get; set; } = "";
+    public double Progress { get; set; }
+    public long Size { get; set; }
+    /// The last download failure, until the next try.
+    public string Error { get; set; } = "";
 }
 
 public sealed class TelemetryCrash

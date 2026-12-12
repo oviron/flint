@@ -32,6 +32,15 @@ public sealed class SettingsPage : IPage
     CheckBox sendCrashReports = null!, sendUsageStats = null!;
     TextBlock telemetryQueue = null!;
     Button clearTelemetry = null!;
+    FrameworkElement coreGroup = null!;
+    StackPanel coreRows = null!;
+    TextBlock coreNote = null!;
+    FrameworkElement coreNoteRow = null!;
+    readonly List<CoreRow> cores = new();
+    // What the rows were made for: they are made again when it changes.
+    string coresShape = "";
+    // The lines a useCore or removeCore waits on: their buttons wait too.
+    readonly HashSet<string> coreAsking = new();
     bool settingConsent, clearingTelemetry;
     bool filling, fillingTabs, recording, built, saying, removing;
     string shownLang = "";
@@ -191,6 +200,7 @@ public sealed class SettingsPage : IPage
         Ui.Add(system, Group(
             Row(updateTitle, updateNote, updateButton),
             Row(L.T("Check for updates automatically"), L.T("Once a day, on GitHub."), autoUpdate)), 14);
+        Ui.Add(system, MakeCores(), 14);
         Ui.Add(system, MakeTelemetry(), 14);
         var saveBackup = new Button { Content = L.T("Save a Backup…"), Margin = new Thickness(0, 0, 8, 4) };
         var restoreBackup = new Button { Content = L.T("Restore from a Backup…"), Margin = new Thickness(0, 0, 0, 4) };
@@ -283,7 +293,7 @@ public sealed class SettingsPage : IPage
         var stack = new StackPanel();
         for (int i = 0; i < rows.Length; i++)
         {
-            if (i > 0) stack.Children.Add(new Border { Height = 1, Background = Ui.B("Divider"), Margin = new Thickness(16, 0, 16, 0) });
+            if (i > 0) stack.Children.Add(Divider());
             stack.Children.Add(rows[i]);
         }
         return new Border
@@ -295,6 +305,8 @@ public sealed class SettingsPage : IPage
             Child = stack,
         };
     }
+
+    static Border Divider() => new() { Height = 1, Background = Ui.B("Divider"), Margin = new Thickness(16, 0, 16, 0) };
 
     public FrameworkElement View => root;
     public string Title => L.T("Settings");
@@ -338,6 +350,7 @@ public sealed class SettingsPage : IPage
         if (!recording) ShowHotKey();
         ShowUpdate();
         ShowTelemetry();
+        ShowCores();
         filling = false;
         // A value the engine refused is said once, by the window.
         if (!string.IsNullOrEmpty(s.Problem) && !saying) Problem(s.Problem!);
@@ -376,6 +389,169 @@ public sealed class SettingsPage : IPage
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u.Page!) { UseShellExecute = true }); }
             catch (Exception) { }
         }
+    }
+
+    /// One core to choose: what it is, where it stands, and what can be done with it.
+    sealed class CoreRow
+    {
+        public string Id = "";
+        public FrameworkElement View = null!;
+        public TextBlock Title = null!, Version = null!, Problem = null!, State = null!;
+        public FrameworkElement Check = null!;
+        public Button Use = null!, Remove = null!, Download = null!;
+    }
+
+    FrameworkElement MakeCores()
+    {
+        cores.Clear();
+        coresShape = "";
+        coreRows = new StackPanel();
+        coreNote = Ui.Text("", 12, null, Ui.Secondary, wrap: true);
+        coreNoteRow = new Border { Padding = new Thickness(16, 12, 16, 12), Child = coreNote };
+        coreGroup = Group(
+            StackedRow(L.T("Core"), L.T("Choose the build of mihomo that runs. Each one comes with this version of Flint and is checked against the release's signature.")),
+            coreRows);
+        return coreGroup;
+    }
+
+    /// The line's name is the product's, the same in every language.
+    static string CoreTitle(string id) => id.Length == 0 ? id : char.ToUpperInvariant(id[0]) + id.Substring(1);
+
+    static string CoreAbout(string id) => id switch
+    {
+        "compat" => L.T("Recommended. Flint's build of mihomo: the fork's browser fingerprints and fixes for Xray servers."),
+        "mainline" => L.T("mihomo as its authors release it, without the fork's fingerprints: chrome155 runs as chrome."),
+        "full" => L.T("Compat with the fork's Xray client features: Finalmask, Mux.Cool, MASQUE, XDRIVE. Flint's import does not write their settings yet."),
+        _ => "",
+    };
+
+    /// A small label beside a title, such as "Built in".
+    static FrameworkElement Plate(string text) => new Border
+    {
+        CornerRadius = new CornerRadius(3),
+        Padding = new Thickness(5, 0, 5, 1),
+        BorderThickness = new Thickness(1),
+        BorderBrush = Ui.B("Stroke"),
+        Background = Ui.B("FillSecondary"),
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock { Text = text, FontSize = 11, Foreground = Ui.Secondary },
+    };
+
+    CoreRow MakeCoreRow(CoreLine line)
+    {
+        var title = CoreTitle(line.Id);
+        var r = new CoreRow { Id = line.Id, Title = Ui.Text(title, 14) };
+        var head = Ui.Row(8, r.Title);
+        if (line.BuiltIn) Ui.Add(head, Plate(L.T("Built in")), 8);
+        r.Version = Ui.Text("", 12, null, Ui.Secondary);
+        // A failed download reads like a subscription that did not refresh.
+        r.Problem = Ui.Text("", 12, null, Ui.Brush(Tint.Orange), wrap: true);
+        var words = Ui.Column(3, head, r.Version);
+        var about = CoreAbout(line.Id);
+        if (about.Length > 0) Ui.Add(words, Ui.Text(about, 12, null, Ui.Secondary, wrap: true), 3);
+        Ui.Add(words, r.Problem, 3);
+        words.VerticalAlignment = VerticalAlignment.Center;
+
+        // The line in use is marked as the chosen policy is; the others have
+        // buttons, so one that is not downloaded never looks chosen.
+        r.Check = Ui.Glyph("\uEC61", 16, Ui.B("AccentText"));
+        r.State = Ui.Text("", 12, null, Ui.Secondary);
+        r.Remove = new Button { Content = L.T("Remove") };
+        r.Use = new Button { Content = L.T("Use") };
+        r.Download = new Button { Content = L.T("Download") };
+        foreach (var b in new[] { r.Remove, r.Use, r.Download }) AutomationProperties.SetHelpText(b, title);
+        r.Use.Click += (_, _) => UseCore(line.Id);
+        r.Download.Click += (_, _) => UseCore(line.Id);
+        r.Remove.Click += (_, _) => RemoveCore(line.Id);
+        var actions = Ui.Row(8, r.Check, r.State, r.Remove, r.Use, r.Download);
+        actions.VerticalAlignment = VerticalAlignment.Center;
+
+        var grid = Ui.Columns(-1, Ui.Auto);
+        grid.MinHeight = 40;
+        grid.Children.Add(words);
+        Ui.Place(grid, actions, 1, 16);
+        r.View = new Border { Padding = new Thickness(16, 12, 16, 12), MinHeight = 64, Child = grid };
+        return r;
+    }
+
+    void ShowCores()
+    {
+        var c = A.App.Cores;
+        coreGroup.Visibility = c == null ? Visibility.Collapsed : Visibility.Visible;
+        if (c == null) return;
+        // A copy built by hand can only run the core it carries.
+        var lines = c.CanDownload ? c.Lines : c.Lines.Where(l => l.BuiltIn).ToList();
+        var shape = string.Join(";", lines.Select(l => l.Id + (l.BuiltIn ? "+" : "")));
+        if (shape != coresShape)
+        {
+            coresShape = shape;
+            cores.Clear();
+            coreRows.Children.Clear();
+            foreach (var line in lines)
+            {
+                var row = MakeCoreRow(line);
+                if (cores.Count > 0) coreRows.Children.Add(Divider());
+                coreRows.Children.Add(row.View);
+                cores.Add(row);
+            }
+            coreRows.Children.Add(Divider());
+            coreRows.Children.Add(coreNoteRow);
+        }
+        for (int i = 0; i < lines.Count; i++) ShowCore(cores[i], lines[i], c);
+
+        var st = A.S.Status;
+        var notes = new List<string>();
+        if (!c.CanDownload) notes.Add(L.T("Other cores come with the releases on GitHub; this copy was built by hand."));
+        if (st.Running && st.Core is { Line.Length: > 0 } running && running.Line != c.Active) notes.Add(L.T("Takes effect at the next connection."));
+        if (st.CorePending) notes.Add(L.T("The tunnel runs the chosen core once the helper is updated."));
+        coreNote.Text = string.Join("\n", notes);
+        var shown = notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        coreNoteRow.Visibility = shown;
+        coreRows.Children[coreRows.Children.Count - 2].Visibility = shown;
+    }
+
+    void ShowCore(CoreRow r, CoreLine line, CoresState c)
+    {
+        // In use is what the next start runs: the chosen line once it is
+        // downloaded, the built-in one until then.
+        bool inUse = line.Id == c.Active && line.State == "ready";
+        bool downloading = line.State == "downloading";
+        bool ready = line.State == "ready";
+        bool asking = coreAsking.Contains(line.Id);
+        r.Title.FontWeight = inUse ? Ui.Semibold : FontWeights.Normal;
+        r.Version.Text = line.Mihomo.Length > 0 ? "mihomo " + line.Mihomo : "";
+        r.Version.Visibility = line.Mihomo.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        r.Problem.Text = line.Error;
+        r.Problem.Visibility = line.Error.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        r.Check.Visibility = inUse ? Visibility.Visible : Visibility.Collapsed;
+        r.State.Text = inUse ? L.T("In use")
+            : downloading ? L.F("Downloading… %d%%", (int)Math.Floor(Math.Max(0, Math.Min(1, line.Progress)) * 100))
+            : "";
+        r.State.Visibility = r.State.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        r.Use.Visibility = ready && !inUse ? Visibility.Visible : Visibility.Collapsed;
+        r.Remove.Visibility = ready && !inUse && !line.BuiltIn ? Visibility.Visible : Visibility.Collapsed;
+        r.Download.Visibility = line.State == "absent" ? Visibility.Visible : Visibility.Collapsed;
+        r.Use.IsEnabled = r.Remove.IsEnabled = r.Download.IsEnabled = !asking;
+    }
+
+    async void UseCore(string id)
+    {
+        if (!coreAsking.Add(id)) return;
+        Update(false);
+        var reply = await A.UseCore(id);
+        coreAsking.Remove(id);
+        Update(false);
+        if (!string.IsNullOrEmpty(reply.Error)) await Ui.Say(L.T("The core was not changed"), reply.Error!);
+    }
+
+    async void RemoveCore(string id)
+    {
+        if (!coreAsking.Add(id)) return;
+        Update(false);
+        var reply = await A.RemoveCore(id);
+        coreAsking.Remove(id);
+        Update(false);
+        if (!string.IsNullOrEmpty(reply.Error)) await Ui.Say(L.T("The core was not changed"), reply.Error!);
     }
 
     FrameworkElement MakeTelemetry()

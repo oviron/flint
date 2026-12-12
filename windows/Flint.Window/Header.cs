@@ -366,9 +366,13 @@ public sealed class Header
             noticeButton.Content = L.T("Install Helper…");
             noticeButton.IsEnabled = !installing;
         }
-        else if (!s.HelperReady && st.Outdated)
+        else if (!s.HelperReady && (st.Outdated || st.CorePending))
         {
-            notice.Text = L.T("The system helper is from another version of Flint and has to be installed again. A tunnel that is on will stop for a moment.");
+            // A helper of this version that runs another core asks for an
+            // install only for the next start: nothing runs then.
+            notice.Text = st.Outdated
+                ? L.T("The system helper is from another version of Flint and has to be installed again. A tunnel that is on will stop for a moment.")
+                : L.T("The system helper runs another core than the chosen one and has to be installed again.");
             noticeButton.Content = L.T("Update Helper…");
             noticeButton.IsEnabled = !installing;
         }
