@@ -61,7 +61,7 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
             ~/go/bin
-          key: go-ci-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-${{ hashFiles('go.sum') }}
+          key: go-ci-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-${{ hashFiles('go.sum', 'internal/cores/lines/*.sum') }}
           restore-keys: |
             go-ci-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-
             go-ci-linux-${{ runner.arch }}-${{ env.GO_VERSION }}-
@@ -103,6 +103,29 @@ jobs:
               GOOS=$os GOARCH=$arch "$bin" -tags no_easytier,no_zerotier ./...
             done
           done
+      # The other lines of the core: their module files follow go.mod, their
+      # cores build, test, scan clean and say what they are.
+      - name: The other cores
+        run: |
+          scripts/cores.sh tidy
+          if [ -n "$(git status --porcelain internal/cores/lines)" ]; then
+            git status --porcelain internal/cores/lines
+            echo "::error::internal/cores/lines does not follow go.mod: run scripts/cores.sh tidy and commit"
+            exit 1
+          fi
+          bin="$(go env GOPATH)/bin/govulncheck"
+          for mod in internal/cores/lines/*.mod; do
+            go vet -modfile="$mod" ./internal/core/... ./internal/cores/... ./cmd/flint-core/...
+            go test -modfile="$mod" ./internal/core/... ./internal/cores/... ./cmd/flint-core/...
+            for os in linux windows; do
+              for arch in amd64 arm64; do
+                GOFLAGS="-modfile=$mod" GOOS=$os GOARCH=$arch "$bin" -tags no_easytier,no_zerotier ./cmd/flint-core
+              done
+            done
+          done
+          scripts/cores.sh build linux amd64 cores 0.0.0-ci ''
+          scripts/cores.sh check cores 0.0.0-ci
+          rm -rf cores
       # Vala's warnings would be lost in the log: any of them fails the build.
       - name: Build the app and its packages
         run: |
@@ -179,7 +202,7 @@ jobs:
             ~/go/pkg/mod
             ~/Library/Caches/go-build
             ~/go/bin
-          key: go-ci-macos-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-${{ hashFiles('go.sum') }}
+          key: go-ci-macos-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-${{ hashFiles('go.sum', 'internal/cores/lines/*.sum') }}
           restore-keys: |
             go-ci-macos-${{ env.GO_VERSION }}-${{ env.GOVULNCHECK_VERSION }}-
             go-ci-macos-${{ env.GO_VERSION }}-
@@ -205,6 +228,9 @@ jobs:
             go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
           fi
           GOOS=darwin GOARCH=arm64 "$bin" -tags no_easytier,no_zerotier ./...
+          for mod in internal/cores/lines/*.mod; do
+            GOFLAGS="-modfile=$mod" GOOS=darwin GOARCH=arm64 "$bin" -tags no_easytier,no_zerotier ./cmd/flint-core
+          done
       - run: make -j4 app
       - name: Check the bundle
         run: |

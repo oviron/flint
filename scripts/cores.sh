@@ -15,6 +15,9 @@
 #       builds every line for one system into
 #       OUTDIR/Flint-VERSION-core-LINE-OS-ARCH.gz, with the flags the
 #       built-in core is built with.
+#   scripts/cores.sh check OUTDIR VERSION
+#       unpacks the cores built for this machine and checks that each says
+#       it is the line and the version it is named for.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -47,17 +50,12 @@ tidy() {
 build() {
 	[ $# -eq 5 ] || { echo "usage: $0 build GOOS GOARCH OUTDIR VERSION CHANNEL" >&2; exit 2; }
 	local goos=$1 goarch=$2 out=$3 version=$4 channel=$5 os arch ext=
-	case $goos in
-	darwin) os=macos ;;
-	windows) os=windows ext=.exe ;;
-	linux) os=linux ;;
-	*) echo "no cores for $goos" >&2; exit 2 ;;
+	case $goos/$goarch in
+	darwin/arm64 | windows/amd64 | windows/arm64 | linux/amd64 | linux/arm64) ;;
+	*) echo "no cores for $goos/$goarch" >&2; exit 2 ;;
 	esac
-	case $goarch in
-	amd64) arch=x64 ;;
-	arm64) arch=arm64 ;;
-	*) echo "no cores for $goarch" >&2; exit 2 ;;
-	esac
+	read -r os arch <<<"$(names "$goos" "$goarch")"
+	[ "$goos" = windows ] && ext=.exe
 	mkdir -p "$out"
 	out=$(cd "$out" && pwd)
 	cd "$root"
@@ -78,8 +76,35 @@ build() {
 	done
 }
 
+# names prints the system's name and architecture as the files say them.
+names() {
+	case $1 in darwin) printf macos ;; *) printf '%s' "$1" ;; esac
+	case $2 in amd64) printf ' x64' ;; *) printf ' %s' "$2" ;; esac
+}
+
+check() {
+	[ $# -eq 2 ] || { echo "usage: $0 check OUTDIR VERSION" >&2; exit 2; }
+	local out=$1 version=$2 os arch ext= work said
+	read -r os arch <<<"$(names "$(go env GOHOSTOS)" "$(go env GOHOSTARCH)")"
+	[ "$os" = windows ] && ext=.exe
+	work=$(mktemp -d)
+	trap 'rm -rf "$work"' RETURN
+	for entry in "${lines[@]}"; do
+		read -r name _ <<<"$entry"
+		gunzip -c "$out/Flint-$version-core-$name-$os-$arch.gz" >"$work/core$ext"
+		chmod +x "$work/core$ext"
+		said=$("$work/core$ext" -version)
+		echo "$name: $said"
+		if [[ $said != *"\"build\":\"$version\",\"line\":\"$name\""* ]]; then
+			echo "the $name core is not $name of $version" >&2
+			exit 1
+		fi
+	done
+}
+
 case ${1:-} in
 tidy) tidy ;;
 build) shift; build "$@" ;;
-*) echo "usage: $0 tidy | build GOOS GOARCH OUTDIR VERSION CHANNEL" >&2; exit 2 ;;
+check) shift; check "$@" ;;
+*) echo "usage: $0 tidy | build GOOS GOARCH OUTDIR VERSION CHANNEL | check OUTDIR VERSION" >&2; exit 2 ;;
 esac

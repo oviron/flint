@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+A choice of core, and mihomo v1.19.35.
+
+- All systems: the built-in core is now mihomo v1.19.35 (`oviron/mihomo` `v1.19.35-compat.2`). Among the upstream changes: PROCESS-NAME and PROCESS-PATH rules no longer miss when a process exits during the lookup, domains are lowercased before rule matching, expired XHTTP connections are no longer reused, ShadowTLS v2 works with X25519MLKEM768, and several IPv6 fixes in TUN.
+- All systems: **Settings › System › Core** chooses which mihomo runs: `compat` (built in, recommended), `mainline` (upstream mihomo v1.19.35) or `full` (`compat` plus the fork's Xray client features). `flintctl core [list] | use LINE` does the same. The other cores are downloaded from the release of the same Flint version, only once both release signatures (Ed25519 and ML-DSA-65) and the file's hash check, and again after each update. The choice takes effect at the next connection; for TUN, Flint asks once to install the helper again, which checks the download itself before running it and falls back to the built-in core whenever its copy is not of its version. See [Cores](README.md#cores).
+- All systems: `mainline` has no Chrome 155 fingerprint, which Flint writes for servers that ask for `chrome`; that core runs them as `chrome` and says so in its log. `full` runs imported servers as `compat` does: Flint's import does not write the settings of its extra features yet.
+- All systems: the helper is installed again after this update, because its protocol changed.
+
 ## [0.2.5] - 2026-12-10
 
 Optional crash reports and usage statistics, off until you agree.

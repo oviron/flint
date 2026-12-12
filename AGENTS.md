@@ -18,9 +18,26 @@ menu of Windows and Linux (`internal/tray`).
 
 ## Constraints
 
-- The core is the `compat` layer of `oviron/mihomo`, pinned by the `replace`
-  lines in `go.mod`, the same core the phone runs. Do not move to another layer
-  or to upstream without a decision.
+- The built-in core is the `compat` layer of `oviron/mihomo`, pinned by the
+  `replace` lines in `go.mod`, the same core the phone runs. Do not move it to
+  another layer or to upstream without a decision. The other lines the person
+  may choose (`mainline`, upstream mihomo, and `full`) are the alternate
+  module files in `internal/cores/lines`, written from `go.mod` by
+  `scripts/cores.sh tidy` (its table holds their versions); run it after any
+  change of `go.mod`, a dependency bump included, or CI fails.
+- A core speaks Flint's frames, so the app takes a downloaded core only from
+  the release of its own version (`internal/cores`), with `SHA256SUMS` signed
+  by both release keys. Root never runs what the user side can change: the
+  helper installer checks the download again itself and writes its own copy
+  (`helper.ChosenCorePath`), and the helper runs that copy only when it is of
+  the helper's build (`helper.PickCore`), the built-in core otherwise. A
+  choice takes effect at the next start: nothing drops a running connection,
+  and its guard, to switch. A helper with another core than the chosen one
+  is `CorePending`, which asks for an install only before the tunnel starts,
+  unlike `Outdated`.
+- A core whose mihomo lacks a fingerprint the import writes runs the one it
+  was made from (`core.adaptFingerprint`: `chrome155` → `chrome` on
+  `mainline`) and says so in its log.
 - An import never drops a field it does not understand: it refuses the entry and
   says which field. A profile that connects with a setting missing is worse
   than one that does not import.
@@ -85,6 +102,10 @@ menu of Windows and Linux (`internal/tray`).
 - `internal/policy` — routing policy documents.
 - `internal/compile` — server + policy → the config the core runs.
 - `internal/core` — mihomo inside a process.
+- `internal/cores` — the choice of core: the lines, downloads from this
+  version's release and their checks; `flint-core -version` says what a core
+  is. `scripts/cores.sh` writes the lines' module files, builds their cores
+  for the release and checks them.
 - `internal/helper` — the supervisor and its protocol: privileged in the
   helper for the tunnel, in the app for the other modes. It checks the server
   and the rules it is handed and builds the config itself; it links no core
@@ -157,7 +178,13 @@ menu of Windows and Linux (`internal/tray`).
 make check        # gofmt, go vet, go test
 make app          # tools, bridge, Swift build, dist/Flint.app (ad hoc signed)
 make app-dev      # CHANNEL=dev: dist/Flint Dev.app (io.github.oviron.flint.dev, flint-dev store/port/helper)
+scripts/cores.sh tidy   # after a change of go.mod: the other lines' module files
 ```
+
+A change that touches mihomo's side (`internal/core`, `cmd/flint-core`) is
+also tested on the other lines: `go test -modfile=internal/cores/lines/<line>.mod
+./internal/core/...`. A hand-built copy has no release and offers only the
+built-in core; the downloads are checked end to end on a pre-release tag.
 
 A change to telemetry also runs the shared scrub cases (`go test ./internal/telemetry`)
 and, in a test run with a scratch `FLINT_HOME`, checks that nothing is queued
@@ -206,7 +233,9 @@ with `nft` installed; CI skips it.
 CI (`.github/workflows/ci.yml`) runs on `main` and pull requests into
 it, but not for changes to the READMEs, `LICENSE` or `docs/` alone. It runs
 gitleaks; the Go checks on Linux (with `-race`), macOS and Windows; govulncheck
-for every build; and builds the three apps. The Linux job also runs
+for every build; and builds the three apps. It also checks that the other
+lines' module files follow `go.mod`, tests and scans their cores, and checks
+that each built core says the line it is. The Linux job also runs
 shellcheck on the scripts, builds the packages, validates the desktop file
 and the metainfo, runs lintian on the deb, and installs each x64 package in a
 clean Ubuntu, Fedora and Arch container, runs `flintctl version` and
@@ -216,11 +245,14 @@ the host, the window or the helper service.
 A `v*` tag runs `release.yml`: the version comes from the tag, the notes from
 the tag's section in `CHANGELOG.md` (rename `[Unreleased]` to the version
 before tagging). Linux packages are built on Ubuntu 24.04 runners of each
-architecture. Third-party actions are pinned by SHA. Only its builds carry
+architecture. Each system's job also builds the other lines' cores
+(`Flint-<version>-core-<line>-<os>-<arch>.gz`); the release has all ten or
+is not published. Third-party actions are pinned by SHA. Only its builds carry
 `build.Channel=release` and look for updates (`internal/update`): installed
 macOS and Windows copies install them, Linux and portable copies open the
 release page. After it publishes, `make sign-release TAG=v…` checks the
-attestation of `SHA256SUMS` and signs it with the Ed25519 key in the
-maintainer's keychain, which CI never gets. The public half is
-`update.PublicKey`; a release whose `SHA256SUMS.sig` is missing or does not
-check is not offered.
+attestation of `SHA256SUMS` and signs it with the Ed25519 and ML-DSA-65 keys
+in the maintainer's keychain, which CI never gets. The public halves are
+`update.PublicKey` and `update.MLDSA65PublicKey`; a release whose
+`SHA256SUMS.sig` is missing or does not check is not offered, and its cores
+are not downloaded until both signatures are there.
