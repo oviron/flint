@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0-rc.1] - 2026-12-13
+
+A pre-release to check the choice of core end to end before 0.3.0.
 
 A choice of core, and mihomo v1.19.35.
 
