@@ -413,8 +413,11 @@ final class HeaderView: NSView {
             noticeButton.isEnabled = !installing
             noticeButton.isHidden = false
             noticeRow.isHidden = false
-        } else if !model.helperReady && status.outdated {
-            notice.stringValue = L("The system helper is from another version of Flint and has to be installed again. A tunnel that is on will stop for a moment.")
+        } else if !model.helperReady && (status.outdated || status.corePending == true) {
+            // A helper of this version that runs another core asks the same, for another reason.
+            notice.stringValue = status.outdated
+                ? L("The system helper is from another version of Flint and has to be installed again. A tunnel that is on will stop for a moment.")
+                : L("The system helper runs another core than the chosen one and has to be installed again.")
             noticeButton.title = L("Update Helper…")
             noticeButton.isEnabled = !installing
             noticeButton.isHidden = false
