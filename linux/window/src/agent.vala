@@ -343,6 +343,16 @@ public class Flint.Agent : Object {
         return yield ask ("installUpdate");
     }
 
+    /// Chooses the core of a line, downloading it first if it is not there:
+    /// the reply waits for the download, and app.cores shows its progress.
+    public async Reply use_core (string line) {
+        return yield ask ("useCore", (b) => b.set_member_name ("text").add_string_value (line));
+    }
+
+    public async Reply remove_core (string line) {
+        return yield ask ("removeCore", (b) => b.set_member_name ("text").add_string_value (line));
+    }
+
     public void set_auto_update (bool on) {
         send ("autoUpdate", (b) => b.set_member_name ("on").add_boolean_value (on));
     }
