@@ -95,8 +95,9 @@ type Manager struct {
 	BuiltInPath string
 	// Proxy gives the local port while connected; see update.NewClient.
 	Proxy func() string
-	// Changed is told when the state changes.
-	Changed func()
+	// Changed is told when the state changes, the progress of a download
+	// too; Settled only when a choice or a core on disk did.
+	Changed, Settled func()
 
 	// api is the GitHub API, a test server in tests; keys check the sums.
 	api  string
@@ -185,6 +186,13 @@ func (m *Manager) changed() {
 	}
 }
 
+func (m *Manager) settled() {
+	m.changed()
+	if m.Settled != nil {
+		m.Settled()
+	}
+}
+
 // Lines are the lines, the built-in one first.
 func Lines() []string {
 	lines := []string{BuiltIn}
@@ -265,6 +273,12 @@ func programName(goos string) string {
 	return "flint-core"
 }
 
+func (m *Manager) busy(line string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.downloading[line] != nil
+}
+
 func (m *Manager) ready(line string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -312,13 +326,7 @@ func (m *Manager) HelperCore() (dir, line string) {
 	if selected == BuiltIn {
 		return "", ""
 	}
-	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); {
-		m.mu.Lock()
-		busy := m.downloading[selected] != nil
-		m.mu.Unlock()
-		if !busy {
-			break
-		}
+	for deadline := time.Now().Add(2 * time.Minute); m.busy(selected) && time.Now().Before(deadline); {
 		time.Sleep(250 * time.Millisecond)
 	}
 	if !m.ready(selected) {
@@ -375,16 +383,25 @@ func (m *Manager) Select(ctx context.Context, line string) error {
 	if !known(line) {
 		return say.Errorf("there is no core %q", line)
 	}
-	if line != BuiltIn && !m.ready(line) {
-		if !m.Release {
-			return say.New("this copy was built by hand: other cores come with releases")
+	if line != BuiltIn && !m.Release {
+		return say.New("this copy was built by hand: other cores come with releases")
+	}
+	// A download of the line already under way, as after an update, is
+	// waited for rather than refused.
+	for m.busy(line) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
 		}
+	}
+	if line != BuiltIn && !m.ready(line) {
 		if err := m.Download(ctx, line); err != nil {
 			return err
 		}
 	}
 	err := m.save(line)
-	m.changed()
+	m.settled()
 	return err
 }
 
@@ -417,7 +434,7 @@ func (m *Manager) Remove(line string) error {
 	delete(m.errs, line)
 	m.mu.Unlock()
 	err := os.RemoveAll(m.dir(line))
-	m.changed()
+	m.settled()
 	return err
 }
 
@@ -474,7 +491,7 @@ func (m *Manager) Download(ctx context.Context, line string) error {
 		m.errs[line] = err.Error()
 	}
 	m.mu.Unlock()
-	m.changed()
+	m.settled()
 	return err
 }
 

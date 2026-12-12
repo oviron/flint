@@ -27,9 +27,9 @@ func (a *Agent) StartCores(dir string) {
 		BuiltInPath: filepath.Join(dir, app.CoreName),
 		Proxy:       a.LocalProxy,
 	}
-	m.Changed = func() {
-		a.Changed()
-		// The helper's core is compared with the chosen one in the status.
+	m.Changed = a.Changed
+	// The helper's core is compared with the chosen one in the status.
+	m.Settled = func() {
 		if a.Model != nil {
 			a.Model.RefreshStatus()
 		}
