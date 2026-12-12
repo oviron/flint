@@ -1,5 +1,5 @@
 // The settings page: protection, the local port and the network, what
-// happens at start, updates, telemetry, backups, the helper and the license, as
+// happens at start, updates, the core, telemetry, backups, the helper and the license, as
 // SettingsPage.cs and SettingsWindow.swift lay them out, in the rows of
 // libadwaita. There is no shortcut to connect: the host offers none on Linux
 // (app.noHotKey), as Wayland gives one only through a portal.
@@ -33,6 +33,7 @@ public class Flint.SettingsView : Object, Flint.Page {
     Gtk.Button update_button;
     Gtk.Button install_helper;
     Gtk.Button remove_helper;
+    CoresGroup cores;
     bool filling;
     bool helper_working;
 
@@ -85,6 +86,8 @@ public class Flint.SettingsView : Object, Flint.Page {
         update_button = null;
         install_helper = null;
         remove_helper = null;
+        cores.close ();
+        cores = null;
     }
 
     public string name { get { return "settings"; } }
@@ -177,6 +180,8 @@ public class Flint.SettingsView : Object, Flint.Page {
         update_row.add_suffix (update_button);
         auto_update = switch_row (L.t ("Check for updates automatically"), L.t ("Once a day, on GitHub."), (on) => agent.set_auto_update (on));
         system_page.add (group ({ update_row, auto_update }));
+        cores = new CoresGroup (agent);
+        system_page.add (cores.group);
         system_page.add (telemetry_group ());
 
         var backup = group ({
@@ -475,6 +480,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         show_field (dns, s.view.dns);
         dns.entry.sensitive = !s.busy;
         show_update ();
+        cores.update ();
         show_telemetry ();
         show_helper ();
         filling = false;
@@ -545,13 +551,15 @@ public class Flint.SettingsView : Object, Flint.Page {
     }
 
     /// The helper is installed when it is missing, installed again when it is
-    /// from another version, and removed once it is there, an old one too.
-    /// Removing waits until nothing runs and no guard holds.
+    /// from another version or runs another core than the chosen one, and
+    /// removed once it is there, an old one too. Removing waits until nothing
+    /// runs and no guard holds.
     void show_helper () {
         var s = agent.s;
         var st = s.status;
-        install_helper.visible = !st.installed || st.outdated;
-        install_helper.label = st.outdated ? L.t ("Update Helper…") : L.t ("Install Helper…");
+        var stale = st.outdated || st.core_pending;
+        install_helper.visible = !st.installed || stale;
+        install_helper.label = stale ? L.t ("Update Helper…") : L.t ("Install Helper…");
         install_helper.sensitive = !helper_working && !s.busy;
         remove_helper.visible = st.installed;
         remove_helper.sensitive = !helper_working && !s.busy && !st.running && !st.blocked;

@@ -20,6 +20,13 @@
   padding: 12px 12px 12px 12px;
 }
 
+/* A small mark beside a title, such as the built-in core's. */
+.core-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: alpha(currentColor, 0.1);
+}
+
 .crash-banner {
   padding: 12px;
 }
