@@ -35,10 +35,15 @@ func (a *Agent) StartCores(dir string) {
 		}
 	}
 	m.Running = func() string {
-		if st := a.Model.Snapshot().Status; st.Running && st.Core != nil {
-			return st.Core.Line
+		st := a.Model.Snapshot().Status
+		switch {
+		case !st.Running:
+			return ""
+		case st.Core == nil || st.Core.Line == "":
+			// Not known yet: any core may be the one that runs.
+			return cores.Unknown
 		}
-		return ""
+		return st.Core.Line
 	}
 	a.Cores = m
 	helper.PickLocalCore(m.Path)

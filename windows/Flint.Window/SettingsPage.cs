@@ -530,8 +530,11 @@ public sealed class SettingsPage : IPage
             : downloading ? L.F("Downloading… %d%%", (int)Math.Floor(Math.Max(0, Math.Min(1, line.Progress)) * 100))
             : "";
         r.State.Visibility = r.State.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        r.Use.Visibility = ready && !inUse ? Visibility.Visible : Visibility.Collapsed;
-        r.Remove.Visibility = ready && !inUse && !line.BuiltIn ? Visibility.Visible : Visibility.Collapsed;
+        // A line in use that is not chosen runs only until the chosen one is
+        // downloaded, so it can still be chosen.
+        bool chosen = line.Id == c.Selected;
+        r.Use.Visibility = ready && !chosen ? Visibility.Visible : Visibility.Collapsed;
+        r.Remove.Visibility = ready && !inUse && !chosen && !line.BuiltIn ? Visibility.Visible : Visibility.Collapsed;
         r.Download.Visibility = line.State == "absent" ? Visibility.Visible : Visibility.Collapsed;
         r.Use.IsEnabled = r.Remove.IsEnabled = r.Download.IsEnabled = !asking;
     }

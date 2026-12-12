@@ -149,8 +149,11 @@ public class Flint.CoresGroup : Object {
         if (loading) {
             r.progress.label = L.f ("Downloading… %d%%", (int) Math.floor (line.progress * 100));
         }
-        r.use.visible = !chosen && line.state == "ready";
-        r.remove.visible = r.use.visible && !line.built_in;
+        // A line in use that is not chosen runs only until the chosen one is
+        // downloaded, so it can still be chosen.
+        var selected = line.id == cores.selected;
+        r.use.visible = !selected && line.state == "ready";
+        r.remove.visible = r.use.visible && !chosen && !line.built_in;
         r.download.visible = line.state == "absent";
         r.use.sensitive = r.remove.sensitive = r.download.sensitive = !waiting;
     }

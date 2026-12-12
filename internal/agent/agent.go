@@ -631,7 +631,17 @@ func (a *Agent) handle(c *client, m Message) {
 		if refused(a.InstallHelper != nil) {
 			return
 		}
-		go func() { errReply(a.helperWork(a.installHelper, nil)) }()
+		go func() {
+			errReply(a.helperWork(a.installHelper, func() error {
+				// Installing stops the helper, and the tunnel with its guard: a
+				// helper that only waits for the chosen core is updated with the
+				// connection off.
+				if st := a.Model.Snapshot().Status; st.CorePending && !st.Outdated && st.Mode == helper.ModeTUN && (st.Running || st.Blocked) {
+					return errors.New(say.In(a.Model.Lang, say.New("turn the tunnel off before updating the helper")))
+				}
+				return nil
+			}))
+		}()
 	case "removeHelper":
 		if refused(a.RemoveHelper != nil) {
 			return

@@ -244,4 +244,5 @@ var ru = map[string]string{
 	"the core is larger than expected":                                              "ядро больше ожидаемого",
 	"the core runs; it can be removed once the connection is off":                   "ядро работает; удалить его можно, когда подключение выключено",
 	"the helper was installed but does not run the chosen core":                     "помощник установлен, но запускает не выбранное ядро",
+	"turn the tunnel off before updating the helper":                                "выключите туннель, прежде чем обновлять помощник",
 }

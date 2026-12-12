@@ -51,6 +51,9 @@ const (
 // BuiltIn is the line the app carries.
 const BuiltIn = Compat
 
+// Unknown is what Running says when a core runs that is not known yet.
+const Unknown = "?"
+
 //go:embed lines/*.mod
 var lineFiles embed.FS
 
@@ -299,6 +302,13 @@ func programName(goos string) string {
 	return "flint-core"
 }
 
+func (m *Manager) runningLine() string {
+	if m.Running == nil {
+		return ""
+	}
+	return m.Running()
+}
+
 func (m *Manager) busy(line string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -422,6 +432,7 @@ func (m *Manager) Select(ctx context.Context, line string) error {
 	m.choices++
 	choice := m.choices
 	m.mu.Unlock()
+	before := m.Selected()
 	// A download of the line already under way, as after an update, is
 	// waited for rather than refused.
 	for m.busy(line) {
@@ -437,10 +448,11 @@ func (m *Manager) Select(ctx context.Context, line string) error {
 		}
 	}
 	// A newer choice made while this one downloaded stands.
+	// So does one the command line made meanwhile.
 	m.mu.Lock()
 	newer := m.choices != choice
 	m.mu.Unlock()
-	if newer {
+	if newer || m.Selected() != before {
 		return nil
 	}
 	err := m.save(line)
@@ -480,7 +492,7 @@ func (m *Manager) Remove(line string) error {
 	if m.Selected() == line {
 		return say.New("the chosen core cannot be removed; choose another first")
 	}
-	if m.Running != nil && m.Running() == line {
+	if running := m.runningLine(); running == line || running == Unknown {
 		return say.New("the core runs; it can be removed once the connection is off")
 	}
 	m.mu.Lock()

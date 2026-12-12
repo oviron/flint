@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -113,10 +114,14 @@ func cmdCore(args []string) error {
 			return err
 		}
 		fmt.Printf("the %s core runs from the next start\n", args[1])
+		run := "sudo flintctl"
+		if runtime.GOOS == "windows" {
+			run = "as administrator: flintctl"
+		}
 		if dir, line := m.HelperCore(); dir != "" {
-			fmt.Printf("for the tunnel, install the helper with it: sudo flintctl helper install -core-dir %q -core-line %s\n", dir, line)
+			fmt.Printf("for the tunnel, install the helper with it, %s helper install -core-dir %q -core-line %s\n", run, dir, line)
 		} else {
-			fmt.Println("for the tunnel, install the helper again: sudo flintctl helper install")
+			fmt.Printf("for the tunnel, install the helper again, %s helper install\n", run)
 		}
 		return nil
 	}

@@ -152,7 +152,9 @@ private final class CoreRow: NSView {
     /// The one in use is the one the next start runs, so a line that is
     /// chosen but not downloaded never looks chosen. waiting: a request for
     /// this line has no reply yet.
-    func show(_ line: CoreLine, inUse used: Bool, waiting: Bool) {
+    /// chosen: the person's choice. A line in use that is not chosen runs
+    /// only until the chosen one is downloaded, so it can still be chosen.
+    func show(_ line: CoreLine, inUse used: Bool, chosen: Bool, waiting: Bool) {
         let builtIn = line.builtIn ?? false
         builtInTag.isHidden = !builtIn
         version.stringValue = line.mihomo.isEmpty ? "" : "mihomo " + line.mihomo
@@ -164,8 +166,8 @@ private final class CoreRow: NSView {
         inUse.isHidden = !used
         progress.isHidden = used || !downloading
         progress.stringValue = String(format: L("Downloading… %d%%"), Int(((line.progress ?? 0) * 100).rounded(.down)))
-        use.isHidden = used || !ready
-        remove.isHidden = used || !ready || builtIn
+        use.isHidden = chosen || !ready
+        remove.isHidden = used || chosen || !ready || builtIn
         download.isHidden = used || ready || downloading
         for button in [use, remove, download] { button.isEnabled = !waiting }
     }
@@ -683,7 +685,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             corePanel = panel
         }
         for (row, line) in zip(coreRows, lines) {
-            row.show(line, inUse: line.id == cores.active, waiting: coreWaiting.contains(line.id))
+            row.show(line, inUse: line.id == cores.active, chosen: line.id == cores.selected, waiting: coreWaiting.contains(line.id))
         }
 
         let status = Model.shared.status
