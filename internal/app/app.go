@@ -580,7 +580,13 @@ func callCore(mode string, server ingest.Server, url string) (helper.CoreReply, 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), helper.DelayTimeout+5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(self), CoreName), mode)
+	// The core the person chose, as the app runs it; the one beside this
+	// program where nothing chooses, as in the command line.
+	core := helper.LocalCorePath()
+	if core == "" {
+		core = filepath.Join(filepath.Dir(self), CoreName)
+	}
+	cmd := exec.CommandContext(ctx, core, mode)
 	hide(cmd)
 	// The server goes in through stdin: its credentials stay out of the process list.
 	cmd.Stdin = bytes.NewReader(request)

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -123,6 +124,7 @@ func main() {
 		Quit:          h.quit,
 	}
 	h.agent.StartTelemetry(h.lang)
+	h.agent.StartCores(h.dir)
 	h.startUpdater()
 	go h.agent.Serve(listener)
 	h.model.Start()
@@ -296,7 +298,12 @@ func (h *host) setLogin(on bool) error {
 
 // installHelper installs the helper, through the system's prompt.
 func (h *host) installHelper() error {
-	return h.elevated("helper install -sid "+h.sid,
+	params := "helper install -sid " + h.sid
+	// The chosen core, if it is not the built-in one.
+	for _, arg := range h.agent.CoreArgs() {
+		params += " " + syscall.EscapeArg(arg)
+	}
+	return h.elevated(params,
 		say.Errorf("the helper was not installed; to see why, run %s as administrator", `flintctl helper install`))
 }
 

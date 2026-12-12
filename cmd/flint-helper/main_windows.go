@@ -94,6 +94,10 @@ func start(sid, corePath string, console io.Writer) (*running, error) {
 		return nil, err
 	}
 	r.listener = listener
+	// The core chosen in place of the built-in one, when it is of this
+	// build. The guard lets through the program that runs.
+	corePath = helper.PickCore(corePath)
+	log.Printf("core: %s", corePath)
 	r.sup = &helper.Supervisor{
 		CorePath:    corePath,
 		TunnelOnly:  true,

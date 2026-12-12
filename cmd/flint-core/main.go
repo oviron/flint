@@ -9,6 +9,8 @@
 // The answers go to descriptor 3, or where -verdicts says: on Windows a
 // child is handed a pipe by its handle.
 //
+// With -version it prints what it is (cores.Info) and exits.
+//
 // With -delay or -exit it does one thing and exits: reads the request from
 // stdin, measures the delay or asks where the server lets traffic out, writes
 // the answer to stdout. That needs no privileges; the app runs it so while
@@ -28,6 +30,7 @@ import (
 
 	"github.com/oviron/flint/internal/build"
 	"github.com/oviron/flint/internal/core"
+	"github.com/oviron/flint/internal/cores"
 	"github.com/oviron/flint/internal/helper"
 	"github.com/oviron/flint/internal/say"
 	"github.com/oviron/flint/internal/telemetry/crash"
@@ -44,7 +47,12 @@ func main() {
 	delayOnce := flag.Bool("delay", false, "measure the server on stdin and exit")
 	exitOnce := flag.Bool("exit", false, "ask through the server on stdin where it lets traffic out, and exit")
 	lang := flag.String("lang", "", "the language of the answers' errors, as the helper's requests say it")
+	version := flag.Bool("version", false, "print the build, the line and the mihomo version as JSON, and exit")
 	flag.Parse()
+	if *version {
+		_ = json.NewEncoder(os.Stdout).Encode(cores.Self())
+		return
+	}
 	if *delayOnce || *exitOnce {
 		// Stdout carries the answer alone.
 		log.SetLevel(log.SILENT)

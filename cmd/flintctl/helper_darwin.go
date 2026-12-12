@@ -24,17 +24,26 @@ func helperCore() string  { return build.Slug() + "-core" }
 
 func cmdHelper(args []string) error {
 	if len(args) == 0 || (args[0] != "install" && args[0] != "uninstall") {
-		return errors.New("usage: sudo flintctl helper install [-uid UID] | uninstall")
+		return errors.New("usage: sudo flintctl helper install [-uid UID] [-core-dir DIR -core-line LINE] | uninstall")
 	}
 	flags := flag.NewFlagSet("helper", flag.ContinueOnError)
 	// The app installs through the system's administrator prompt, which sets
 	// no SUDO_UID, so it says whom to serve.
 	uidFlag := flags.Int("uid", 0, "the user the helper serves; default: the one who ran sudo")
+	chosen := addChosenCoreFlags(flags)
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("run it with sudo: sudo flintctl helper %s", args[0])
+	}
+	// The chosen core is checked before anything stops.
+	var program []byte
+	if args[0] == "install" {
+		var err error
+		if program, err = chosen.check(); err != nil {
+			return err
+		}
 	}
 	// Stop what runs now; an error only means there was nothing to stop.
 	_ = exec.Command("launchctl", "bootout", "system/"+helperLabel()).Run()
@@ -75,6 +84,9 @@ func cmdHelper(args []string) error {
 		if err := copyFile(filepath.Join(filepath.Dir(self), pair[0]), filepath.Join(helperDir, pair[1])); err != nil {
 			return fmt.Errorf("%s must be next to flintctl: %w", pair[0], err)
 		}
+	}
+	if err := placeChosenCore(program); err != nil {
+		return err
 	}
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

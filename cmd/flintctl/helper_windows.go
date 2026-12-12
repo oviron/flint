@@ -30,17 +30,26 @@ func helperDir() string {
 
 func cmdHelper(args []string) error {
 	if len(args) == 0 || (args[0] != "install" && args[0] != "uninstall") {
-		return errors.New("usage (as administrator): flintctl helper install [-sid SID] | uninstall")
+		return errors.New("usage (as administrator): flintctl helper install [-sid SID] [-core-dir DIR -core-line LINE] | uninstall")
 	}
 	flags := flag.NewFlagSet("helper", flag.ContinueOnError)
 	// The app installs through the administrator prompt; an administrator
 	// other than the user may answer it, so the app says whom to serve.
 	sidFlag := flags.String("sid", "", "the user the helper serves; default: the one running this")
+	chosen := addChosenCoreFlags(flags)
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return fmt.Errorf("run it as administrator: flintctl helper %s", args[0])
+	}
+	// The chosen core is checked before anything stops.
+	var program []byte
+	if args[0] == "install" {
+		var err error
+		if program, err = chosen.check(); err != nil {
+			return err
+		}
 	}
 	m, err := mgr.Connect()
 	if err != nil {
@@ -93,6 +102,14 @@ func cmdHelper(args []string) error {
 		if err := copyFile(filepath.Join(filepath.Dir(self), name), filepath.Join(helperDir(), name)); err != nil {
 			return fmt.Errorf("%s must be next to flintctl: %w", name, err)
 		}
+	}
+	// Where only the system and administrators may write, as the helper
+	// keeps it.
+	if err := helper.PrepareDirs(sid); err != nil {
+		return err
+	}
+	if err := placeChosenCore(program); err != nil {
+		return err
 	}
 	exe := filepath.Join(helperDir(), "flint-helper.exe")
 	core := filepath.Join(helperDir(), "flint-core.exe")

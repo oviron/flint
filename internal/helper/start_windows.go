@@ -14,7 +14,7 @@ import (
 // the rights to make the device, and as the user for a proxy. Caller holds mu.
 func (s *Supervisor) coreCommand(tunnel bool) (*exec.Cmd, error) {
 	if tunnel || s.UserSID == "" {
-		cmd := exec.Command(s.CorePath, "-home", s.HomeDir)
+		cmd := exec.Command(s.started, "-home", s.HomeDir)
 		cmd.SysProcAttr = hidden()
 		return cmd, nil
 	}
@@ -23,7 +23,7 @@ func (s *Supervisor) coreCommand(tunnel bool) (*exec.Cmd, error) {
 	if err := secure(home, s.UserSID, "full"); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(s.CorePath, "-home", home)
+	cmd := exec.Command(s.started, "-home", home)
 	token, err := asUser(cmd, s.UserSID)
 	if err != nil {
 		return nil, err

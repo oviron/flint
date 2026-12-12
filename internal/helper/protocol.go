@@ -21,7 +21,7 @@ import (
 // Version says which requests the installed helper understands. Raise it
 // whenever the helper or the core it runs has to be reinstalled for the app to
 // work: a new rule type, a new server field, a change of this protocol.
-const Version = 13
+const Version = 14
 
 // Operations of Request.Op.
 const (
@@ -204,6 +204,9 @@ type Status struct {
 	// release may change the helper or the core it runs without a new
 	// protocol, so a helper of another build is installed again.
 	Build string `json:"build,omitempty"`
+	// Core is the core that runs, or that the next start runs when none
+	// does.
+	Core *CoreID `json:"core,omitempty"`
 }
 
 // Current says whether the helper that answered is the one this app carries.

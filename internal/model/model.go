@@ -245,16 +245,19 @@ func (m *Model) Snapshot() Snapshot {
 
 // helperReady: what the mode needs is there. Only the tunnel needs the
 // helper; the other modes run in the app. While something runs, its mode is
-// the one that counts.
+// the one that counts. A helper that runs another core than the chosen one
+// keeps what runs in the person's hands: it asks to be installed again only
+// for the next start.
 func (m *Model) helperReady() bool {
 	mode := m.view.Mode
-	if (m.status.Running || m.status.Blocked) && m.status.Mode != "" {
+	active := (m.status.Running || m.status.Blocked) && m.status.Mode != ""
+	if active {
 		mode = m.status.Mode
 	}
 	if mode != helper.ModeTUN {
 		return true
 	}
-	return m.status.Installed && !m.status.Outdated
+	return m.status.Installed && !m.status.Outdated && (active || !m.status.CorePending)
 }
 
 func (m *Model) changed() {

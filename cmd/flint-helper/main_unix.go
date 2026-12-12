@@ -70,7 +70,10 @@ func main() {
 		log.Fatal(err)
 	}
 
-	sup := &helper.Supervisor{CorePath: *corePath, TunnelOnly: true, Guard: helper.NewGuard(), SystemProxy: helper.NewSystemProxy(), UserUID: *uid, AfterTunnel: helper.ClearTunnel}
+	// The core chosen in place of the built-in one, when it is of this build.
+	core := helper.PickCore(*corePath)
+	log.Printf("core: %s", core)
+	sup := &helper.Supervisor{CorePath: core, TunnelOnly: true, Guard: helper.NewGuard(), SystemProxy: helper.NewSystemProxy(), UserUID: *uid, AfterTunnel: helper.ClearTunnel}
 	if sup.Guard != nil {
 		// The guard tells the core from everyone else by its group.
 		sup.CoreGID = helper.CoreGID

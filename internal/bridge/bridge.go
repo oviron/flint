@@ -59,6 +59,11 @@ type Status struct {
 	GuardProblem string `json:"guardProblem"`
 	// Blocked: the tunnel is gone and the guard holds the host closed.
 	Blocked bool `json:"blocked"`
+	// CorePending: the helper runs another core than the chosen one; the
+	// tunnel takes the chosen core once the helper is installed again.
+	CorePending bool `json:"corePending,omitempty"`
+	// Core is the core that runs, or that the next start runs.
+	Core *helper.CoreID `json:"core,omitempty"`
 }
 
 // Reply answers a Request.
@@ -85,7 +90,8 @@ type Reply struct {
 // only: the other modes run in the app itself.
 func toStatus(s helper.Status, h helper.HelperState) *Status {
 	out := &Status{Installed: h.Installed, Outdated: h.Outdated, Running: s.Running, Captured: s.Captured, Server: s.Server,
-		Policy: s.Policy, Mode: s.Mode, Port: s.Port, LAN: s.LAN, Guard: s.Guard, GuardProblem: s.GuardProblem, Blocked: s.Blocked}
+		Policy: s.Policy, Mode: s.Mode, Port: s.Port, LAN: s.LAN, Guard: s.Guard, GuardProblem: s.GuardProblem, Blocked: s.Blocked,
+		CorePending: h.CorePending, Core: s.Core}
 	if !s.Since.IsZero() {
 		out.Since = s.Since.Unix()
 	}
