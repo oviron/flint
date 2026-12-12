@@ -15,6 +15,10 @@
 #       builds every line for one system into
 #       OUTDIR/Flint-VERSION-core-LINE-OS-ARCH.gz, with the flags the
 #       built-in core is built with.
+#   scripts/cores.sh vulncheck GOVULNCHECK GOOS/GOARCH...
+#       runs govulncheck on each line's core for those systems, in a
+#       scratch copy of the tree where the line's module files are go.mod
+#       and go.sum: govulncheck takes no -modfile.
 #   scripts/cores.sh check OUTDIR VERSION
 #       unpacks the cores built for this machine and checks that each says
 #       it is the line and the version it is named for.
@@ -84,7 +88,7 @@ names() {
 
 check() {
 	[ $# -eq 2 ] || { echo "usage: $0 check OUTDIR VERSION" >&2; exit 2; }
-	local out=$1 version=$2 os arch ext= work said
+	local out=$1 version=$2 os arch ext='' work said
 	read -r os arch <<<"$(names "$(go env GOHOSTOS)" "$(go env GOHOSTARCH)")"
 	[ "$os" = windows ] && ext=.exe
 	work=$(mktemp -d)
@@ -102,9 +106,29 @@ check() {
 	done
 }
 
+vulncheck() {
+	[ $# -ge 2 ] || { echo "usage: $0 vulncheck GOVULNCHECK GOOS/GOARCH..." >&2; exit 2; }
+	local bin=$1 work system
+	shift
+	cd "$root"
+	work=$(mktemp -d)
+	trap 'git -C "$root" worktree remove --force "$work/tree" >/dev/null 2>&1; rm -rf "$work"' RETURN
+	git worktree add --detach "$work/tree" >/dev/null
+	for entry in "${lines[@]}"; do
+		read -r name _ <<<"$entry"
+		cp "$lines_dir/$name.mod" "$work/tree/go.mod"
+		cp "$lines_dir/$name.sum" "$work/tree/go.sum"
+		for system in "$@"; do
+			echo "$name $system"
+			(cd "$work/tree" && GOOS=${system%/*} GOARCH=${system#*/} "$bin" -tags "$core_tags" ./cmd/flint-core)
+		done
+	done
+}
+
 case ${1:-} in
 tidy) tidy ;;
+vulncheck) shift; vulncheck "$@" ;;
 build) shift; build "$@" ;;
 check) shift; check "$@" ;;
-*) echo "usage: $0 tidy | build GOOS GOARCH OUTDIR VERSION CHANNEL | check OUTDIR VERSION" >&2; exit 2 ;;
+*) echo "usage: $0 tidy | build GOOS GOARCH OUTDIR VERSION CHANNEL | check OUTDIR VERSION | vulncheck GOVULNCHECK GOOS/GOARCH..." >&2; exit 2 ;;
 esac

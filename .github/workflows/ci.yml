@@ -118,12 +118,8 @@ jobs:
           for mod in internal/cores/lines/*.mod; do
             go vet -modfile="$mod" ./internal/core/... ./internal/cores/... ./cmd/flint-core/...
             go test -modfile="$mod" ./internal/core/... ./internal/cores/... ./cmd/flint-core/...
-            for os in linux windows; do
-              for arch in amd64 arm64; do
-                GOFLAGS="-modfile=$mod" GOOS=$os GOARCH=$arch "$bin" -tags no_easytier,no_zerotier ./cmd/flint-core
-              done
-            done
           done
+          scripts/cores.sh vulncheck "$bin" linux/amd64 linux/arm64 windows/amd64 windows/arm64
           scripts/cores.sh build linux amd64 cores 0.0.0-ci ''
           scripts/cores.sh check cores 0.0.0-ci
           rm -rf cores
@@ -229,9 +225,7 @@ jobs:
             go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
           fi
           GOOS=darwin GOARCH=arm64 "$bin" -tags no_easytier,no_zerotier ./...
-          for mod in internal/cores/lines/*.mod; do
-            GOFLAGS="-modfile=$mod" GOOS=darwin GOARCH=arm64 "$bin" -tags no_easytier,no_zerotier ./cmd/flint-core
-          done
+          scripts/cores.sh vulncheck "$bin" darwin/arm64
       - run: make -j4 app
       - name: Check the bundle
         run: |
