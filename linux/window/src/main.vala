@@ -175,6 +175,19 @@ public class Flint.App : Adw.Application {
         });
     }
 
+    public override void startup () {
+        base.startup ();
+        // A Wayland desktop without the settings portal, as sway or a bare
+        // compositor, tells GTK no resolution: gtk-xft-dpi stays -1, and
+        // libadwaita, which sizes its columns in sp from it, shrinks every
+        // page of Settings to its narrowest. Text is drawn at 96 dpi then,
+        // so the columns are given the same.
+        var settings = Gtk.Settings.get_default ();
+        if (settings != null && settings.gtk_xft_dpi <= 0) {
+            settings.gtk_xft_dpi = 96 * 1024;
+        }
+    }
+
     public override void shutdown () {
         if (agent != null) {
             agent.close ();

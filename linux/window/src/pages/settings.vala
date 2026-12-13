@@ -267,7 +267,10 @@ public class Flint.SettingsView : Object, Flint.Page {
         });
         reports_actions = new Gtk.FlowBox ();
         reports_actions.selection_mode = Gtk.SelectionMode.NONE;
-        reports_actions.halign = Gtk.Align.START;
+        // The row's width, not the buttons' natural one: given only that, the
+        // box puts one button on a line, while the row was measured for one
+        // line of them, and the buttons spill over the next group.
+        reports_actions.halign = Gtk.Align.FILL;
         reports_actions.min_children_per_line = 1;
         reports_actions.max_children_per_line = 3;
         reports_actions.column_spacing = 6;
@@ -276,6 +279,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         foreach (var button in buttons) {
             var child = new Gtk.FlowBoxChild ();
             child.focusable = false;
+            child.halign = Gtk.Align.START;
             child.child = button;
             reports_actions.append (child);
         }
