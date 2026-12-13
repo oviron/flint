@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Linux: on a Wayland desktop without the settings portal, as sway or a bare compositor, Settings and the sidebar are no longer squeezed to their narrowest width: GTK reported no resolution there, and libadwaita sized its columns from it.
+- Linux: the buttons under **Reports and statistics** no longer spill over the Backup group when the window is wide; they share one line, or wrap and make the row taller.
+- Windows: the mode buttons and the tips of the status card follow a change of language while the window is open.
+
 ## [0.3.0] - 2026-12-13
 
 A choice of core, and mihomo v1.19.35.
