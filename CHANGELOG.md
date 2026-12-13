@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-13
 
 A choice of core, and mihomo v1.19.35.
 

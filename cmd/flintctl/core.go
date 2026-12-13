@@ -114,12 +114,12 @@ func cmdCore(args []string) error {
 			return err
 		}
 		fmt.Printf("the %s core runs from the next start\n", args[1])
-		run := "sudo flintctl"
+		run, quoted := "sudo flintctl", func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 		if runtime.GOOS == "windows" {
-			run = "as administrator: flintctl"
+			run, quoted = "as administrator: flintctl", func(s string) string { return `"` + s + `"` }
 		}
 		if dir, line := m.HelperCore(); dir != "" {
-			fmt.Printf("for the tunnel, install the helper with it, %s helper install -core-dir %q -core-line %s\n", run, dir, line)
+			fmt.Printf("for the tunnel, install the helper with it, %s helper install -core-dir %s -core-line %s\n", run, quoted(dir), line)
 		} else {
 			fmt.Printf("for the tunnel, install the helper again, %s helper install\n", run)
 		}
