@@ -1,6 +1,9 @@
 /flintctl
 /flint-helper
 /flint-core
+/flintctl.exe
+/flint-helper.exe
+/flint-core.exe
 /dist/
 /macos/.build/
 /macos/Bridge/

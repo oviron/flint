@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/oviron/flint/internal/bridge"
+	"github.com/oviron/flint/internal/cores"
 	"github.com/oviron/flint/internal/helper"
 	"github.com/oviron/flint/internal/model"
 	"github.com/oviron/flint/internal/say"
@@ -61,6 +62,11 @@ type Message struct {
 	//                         log when on; replied to
 	//   clearTelemetry        drops the reports and events waiting to be sent;
 	//                         replied to
+	//   useCore {text}        chooses the core of that line, downloading it
+	//                         first if needed; it runs from the next start;
+	//                         replied to
+	//   removeCore {text}     deletes a downloaded core that is not chosen;
+	//                         replied to
 	//   quit
 	Action  string          `json:"action"`
 	Server  string          `json:"server,omitempty"`
@@ -78,7 +84,8 @@ type Message struct {
 	// out stays as it is.
 	Crashes *bool `json:"crashes,omitempty"`
 	Stats   *bool `json:"stats,omitempty"`
-	// Text, with report, is the person's message.
+	// Text, with report, is the person's message; with useCore and
+	// removeCore, the line of the core.
 	Text string `json:"text,omitempty"`
 }
 
@@ -120,6 +127,9 @@ type App struct {
 	// Telemetry is where crash reports and statistics stand; nil where the
 	// host has none.
 	Telemetry *telemetry.State `json:"telemetry,omitempty"`
+	// Cores are the cores to choose from; nil where the host offers none.
+	// The agent fills it in.
+	Cores *cores.State `json:"cores,omitempty"`
 }
 
 // Agent answers clients.
@@ -147,6 +157,8 @@ type Agent struct {
 	Quit       func()
 	// Updater finds and installs new releases.
 	Updater *update.Updater
+	// Cores keeps the downloaded cores and the choice; see StartCores.
+	Cores *cores.Manager
 	// Telemetry keeps and sends crash reports and statistics; see
 	// StartTelemetry.
 	Telemetry *telemetry.Reporter
@@ -238,6 +250,16 @@ func (a *Agent) LocalProxy() string {
 		return ""
 	}
 	return "127.0.0.1:" + strconv.Itoa(st.Port)
+}
+
+// appState is what App returns, with the cores the agent keeps.
+func (a *Agent) appState() App {
+	app := a.App()
+	if a.Cores != nil {
+		st := a.Cores.State()
+		app.Cores = &st
+	}
+	return app
 }
 
 // Tell sends the windows an event of their own, such as "quit".
@@ -354,7 +376,7 @@ func (c *client) push(done chan struct{}) {
 		c.mu.Unlock()
 		if dirty {
 			snapshot := c.agent.Model.Snapshot()
-			app := c.agent.App()
+			app := c.agent.appState()
 			c.send(Event{Event: "model", Model: &snapshot, App: &app})
 		}
 		for _, e := range replies {
@@ -443,12 +465,21 @@ func (a *Agent) SetMode(mode string, reply func(bridge.Reply)) {
 			done(bridge.Reply{})
 			return
 		}
-		if h.Installed && !h.Outdated {
+		if h.Installed && !h.Outdated && !h.CorePending {
 			change()
 			return
 		}
 		err := a.installHelper()
 		a.Model.Refresh()
+		if err == nil {
+			// What was installed is asked again: the choice of core may have
+			// changed while the prompt was up.
+			if h := helper.Probe(); h.Problem != nil {
+				err = h.Problem
+			} else if h.CorePending {
+				err = errors.New(say.In(a.Model.Lang, say.New("the helper was installed but does not run the chosen core")))
+			}
+		}
 		switch {
 		case err == nil:
 			change()
@@ -600,7 +631,17 @@ func (a *Agent) handle(c *client, m Message) {
 		if refused(a.InstallHelper != nil) {
 			return
 		}
-		go func() { errReply(a.helperWork(a.installHelper, nil)) }()
+		go func() {
+			errReply(a.helperWork(a.installHelper, func() error {
+				// Installing stops the helper, and the tunnel with its guard: a
+				// helper that only waits for the chosen core is updated with the
+				// connection off.
+				if st := a.Model.Snapshot().Status; st.CorePending && !st.Outdated && st.Mode == helper.ModeTUN && (st.Running || st.Blocked) {
+					return errors.New(say.In(a.Model.Lang, say.New("turn the tunnel off before updating the helper")))
+				}
+				return nil
+			}))
+		}()
 	case "removeHelper":
 		if refused(a.RemoveHelper != nil) {
 			return
@@ -643,6 +684,17 @@ func (a *Agent) handle(c *client, m Message) {
 			return
 		}
 		a.telemetry(m, errReply)
+	case "useCore", "removeCore":
+		if refused(a.Cores != nil) {
+			return
+		}
+		go func() {
+			if m.Action == "useCore" {
+				errReply(a.Cores.Select(context.Background(), m.Text))
+			} else {
+				errReply(a.Cores.Remove(m.Text))
+			}
+		}()
 	case "quit":
 		if !refused(a.Quit != nil) {
 			a.Quit()

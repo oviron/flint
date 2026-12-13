@@ -205,6 +205,7 @@ public sealed class Agent
                 {
                     App = e.App;
                     App.HotKey ??= new();
+                    if (App.Cores != null) App.Cores.Lines ??= new();
                     L.Use(App.Lang);
                 }
                 Changed?.Invoke();
@@ -311,6 +312,10 @@ public sealed class Agent
     /// Fetches the newer release and runs its installer; the app quits for that.
     public Task<Reply> InstallUpdate() => Ask(new Message { Action = "installUpdate" });
     public Task<Reply> SetLogin(bool on) => Ask(new Message { Action = "login", On = on });
+    /// Makes the core of that line the choice, downloading it first if needed:
+    /// the reply waits for the download.
+    public Task<Reply> UseCore(string line) => Ask(new Message { Action = "useCore", Text = line });
+    public Task<Reply> RemoveCore(string line) => Ask(new Message { Action = "removeCore", Text = line });
 
     public Task<Reply> SetConsent(bool? crashes = null, bool? stats = null) => Ask(id =>
     {

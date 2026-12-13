@@ -223,6 +223,10 @@ func (m *Model) Snapshot() Snapshot {
 	if s.History == nil {
 		s.History = [][2]int64{}
 	}
+	// The helper's core matters to the tunnel only.
+	if m.mode() != helper.ModeTUN {
+		s.Status.CorePending = false
+	}
 	// A window reads lists, not their absence.
 	if s.View.Servers == nil {
 		s.View.Servers = []app.Server{}
@@ -245,16 +249,27 @@ func (m *Model) Snapshot() Snapshot {
 
 // helperReady: what the mode needs is there. Only the tunnel needs the
 // helper; the other modes run in the app. While something runs, its mode is
-// the one that counts.
+// the one that counts. A helper that runs another core than the chosen one
+// keeps what runs in the person's hands: it asks to be installed again only
+// for the next start.
 func (m *Model) helperReady() bool {
-	mode := m.view.Mode
-	if (m.status.Running || m.status.Blocked) && m.status.Mode != "" {
-		mode = m.status.Mode
-	}
-	if mode != helper.ModeTUN {
+	if m.mode() != helper.ModeTUN {
 		return true
 	}
-	return m.status.Installed && !m.status.Outdated
+	return m.status.Installed && !m.status.Outdated && (m.active() || !m.status.CorePending)
+}
+
+// active: something runs, or what its mode promised holds after it died.
+func (m *Model) active() bool {
+	return (m.status.Running || m.status.Blocked) && m.status.Mode != ""
+}
+
+// mode is the mode that counts: the one that runs, else the chosen one.
+func (m *Model) mode() string {
+	if m.active() {
+		return m.status.Mode
+	}
+	return m.view.Mode
 }
 
 func (m *Model) changed() {

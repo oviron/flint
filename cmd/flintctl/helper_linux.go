@@ -43,10 +43,11 @@ func copyDir() string { return "/usr/local/libexec/" + build.Slug() }
 // `flintctl helper uninstall` before the files go.
 func cmdHelper(args []string) error {
 	if len(args) == 0 || (args[0] != "install" && args[0] != "uninstall") {
-		return errors.New("usage: sudo flintctl helper install [-uid UID] | uninstall")
+		return errors.New("usage: sudo flintctl helper install [-uid UID] [-core-dir DIR -core-line LINE] | uninstall")
 	}
 	flags := flag.NewFlagSet("helper", flag.ContinueOnError)
 	uidFlag := flags.Int("uid", 0, "the user the helper serves, when neither pkexec nor sudo says it")
+	chosen := addChosenCoreFlags(flags)
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -68,6 +69,13 @@ func cmdHelper(args []string) error {
 		return errors.New("cannot tell which user to serve: run it through pkexec or sudo from your own account, or pass -uid")
 	}
 	dir, err := programDir()
+	if err != nil {
+		return err
+	}
+	// The chosen core is checked before anything stops. It is kept apart
+	// from the programs, under the helper's state, so that a package
+	// install and its clean-up of copyDir leave it alone.
+	program, err := chosen.check()
 	if err != nil {
 		return err
 	}
@@ -115,6 +123,9 @@ func cmdHelper(args []string) error {
 		}
 	}
 	staged = nil
+	if err := placeChosenCore(program); err != nil {
+		return err
+	}
 	if err := writeAtomicFile(unitPath(), []byte(unit(dir, uid)), 0o644); err != nil {
 		return err
 	}

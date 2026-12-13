@@ -556,8 +556,12 @@ func RememberCountry(st *store.Store, id, country string, answered bool) {
 // errNotFound leaves the state as it was.
 var errNotFound = say.New("no such server")
 
-// runCore measures the delay of a server with the core binary that ships
-// next to this program.
+// ChosenCore, when set, names the core to measure with where this process
+// runs no supervisor of its own, as in the command line.
+var ChosenCore func() string
+
+// runCore measures the delay of a server with the chosen core, or the one
+// that ships next to this program.
 func runCore(mode string, server ingest.Server, url string) (int, error) {
 	reply, err := callCore(mode, server, url)
 	return reply.Delay, err
@@ -580,7 +584,16 @@ func callCore(mode string, server ingest.Server, url string) (helper.CoreReply, 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), helper.DelayTimeout+5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(self), CoreName), mode)
+	// The core the person chose, as the app runs it; the one beside this
+	// program where nothing chooses, as in the command line.
+	core := helper.LocalCorePath()
+	if core == "" && ChosenCore != nil {
+		core = ChosenCore()
+	}
+	if core == "" {
+		core = filepath.Join(filepath.Dir(self), CoreName)
+	}
+	cmd := exec.CommandContext(ctx, core, mode)
 	hide(cmd)
 	// The server goes in through stdin: its credentials stay out of the process list.
 	cmd.Stdin = bytes.NewReader(request)

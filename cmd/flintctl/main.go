@@ -40,6 +40,8 @@ const usage = `usage:
   flintctl exit                             ask through the running server what address sites see
   flintctl delay [SERVER...]                measure servers one by one: a connection and a small request
   flintctl helper install | uninstall       set up or remove the privileged helper (run with sudo)
+  flintctl core [list] | use LINE           show the cores, or choose one: compat (built in), mainline, full;
+                                              it runs from the next start, in the tunnel once the helper is installed again
   flintctl config -tun | -local-port N      print the config the core would run (it contains credentials)
   flintctl telemetry status | on [-crashes-only] | off
                                             crash reports and usage statistics: show what is set, send them
@@ -145,6 +147,13 @@ func main() {
 		}
 		return
 	}
+	if os.Args[1] == "core" {
+		if err := cmdCore(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "flintctl:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if os.Args[1] == "helper" {
 		// Runs as root: it must not create the user's store with root as owner.
 		if err := cmdHelper(os.Args[2:]); err != nil {
@@ -152,6 +161,10 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	// Measurements run the chosen core, as the app's do.
+	if m, err := coreManager(false); err == nil {
+		app.ChosenCore = m.Path
 	}
 	command, ok := commands[os.Args[1]]
 	if !ok {

@@ -114,11 +114,23 @@ struct TunnelStatus: Decodable, Equatable {
     var port = 0
     /// The running port is open to the local network too.
     var lan = false
+    /// The helper runs another core than the chosen one: the tunnel takes the
+    /// chosen one once the helper is installed again.
+    var corePending: Bool? = nil
+    /// The core that runs, or that the next start runs when nothing does.
+    var core: CoreID? = nil
 
     enum CodingKeys: String, CodingKey {
-        case installed, outdated, running, captured, server, policy, since, guardProblem, blocked, mode, port, lan
+        case installed, outdated, running, captured, server, policy, since, guardProblem, blocked, mode, port, lan, corePending, core
         case guard_ = "guard"
     }
+}
+
+/// Which core a program is: its line, its mihomo and the hash that tells two apart.
+struct CoreID: Decodable, Equatable {
+    var line: String? = nil
+    var mihomo: String? = nil
+    var sha256: String? = nil
 }
 
 struct ImportResult: Decodable {

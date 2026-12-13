@@ -37,6 +37,24 @@ namespace Flint {
             return node.get_node_type () == Json.NodeType.VALUE && node.get_value_type () == typeof (bool) ? node.get_boolean () : otherwise;
         }
 
+        public double real (Json.Object? o, string name) {
+            if (o == null || !o.has_member (name)) {
+                return 0;
+            }
+            var node = o.get_member (name);
+            if (node.get_node_type () != Json.NodeType.VALUE) {
+                return 0;
+            }
+            var type = node.get_value_type ();
+            if (type == typeof (double)) {
+                return node.get_double ();
+            }
+            if (type == typeof (int64)) {
+                return (double) node.get_int ();
+            }
+            return 0;
+        }
+
         public Json.Object? obj (Json.Object? o, string name) {
             if (o == null || !o.has_member (name)) {
                 return null;
@@ -192,6 +210,19 @@ namespace Flint {
         }
     }
 
+    /// A core: its line, the mihomo it links, and the hash of its program.
+    public class CoreId : Object {
+        public string line;
+        public string mihomo;
+        public string sha256;
+
+        public CoreId.from_json (Json.Object o) {
+            line = J.str (o, "line");
+            mihomo = J.str (o, "mihomo");
+            sha256 = J.str (o, "sha256");
+        }
+    }
+
     public class TunnelStatus : Object {
         public bool installed = true;
         public bool outdated;
@@ -207,6 +238,11 @@ namespace Flint {
         public string guard = "";
         public string guard_problem = "";
         public bool blocked;
+        /// In the tunnel mode the helper runs another core than the chosen
+        /// one and has to be installed again.
+        public bool core_pending;
+        /// The core that runs, or that the next start runs.
+        public CoreId? core;
 
         public TunnelStatus () {}
 
@@ -224,6 +260,9 @@ namespace Flint {
             guard = J.str (o, "guard");
             guard_problem = J.str (o, "guardProblem");
             blocked = J.flag (o, "blocked");
+            core_pending = J.flag (o, "corePending");
+            var c = J.obj (o, "core");
+            core = c != null ? new CoreId.from_json (c) : null;
         }
 
         /// One line for people: what is true right now. Only the tunnel needs
@@ -445,12 +484,55 @@ namespace Flint {
         }
     }
 
+    /// A build of mihomo the person can choose, as internal/cores lists it.
+    public class CoreLine : Object {
+        public string id;
+        public bool built_in;
+        public string mihomo;
+        /// "ready", "absent" or "downloading".
+        public string state;
+        /// While downloading, from 0 to 1.
+        public double progress;
+        public int64 size;
+        /// The last download that failed, until the next try.
+        public string error;
+
+        public CoreLine.from_json (Json.Object o) {
+            id = J.str (o, "id");
+            built_in = J.flag (o, "builtIn");
+            mihomo = J.str (o, "mihomo");
+            state = J.str (o, "state");
+            progress = J.real (o, "progress");
+            size = J.num (o, "size");
+            error = J.str (o, "error");
+        }
+    }
+
+    public class CoresState : Object {
+        /// The line the person chose.
+        public string selected;
+        /// The line the next start runs: the chosen one once it is there.
+        public string active;
+        /// False in a copy built by hand: only the built-in line is there.
+        public bool can_download;
+        public GenericArray<CoreLine> lines = new GenericArray<CoreLine> ();
+
+        public CoresState.from_json (Json.Object o) {
+            selected = J.str (o, "selected");
+            active = J.str (o, "active");
+            can_download = J.flag (o, "canDownload");
+            J.each_obj (o, "lines", (it) => lines.add (new CoreLine.from_json (it)));
+        }
+    }
+
     public class AppInfo : Object {
         public string lang = "";
         public bool login;
         public string version = "";
         public UpdateState? update;
         public TelemetryState? telemetry;
+        /// Null where the host offers no choice of core.
+        public CoresState? cores;
 
         public AppInfo () {}
 
@@ -462,6 +544,8 @@ namespace Flint {
             update = u != null ? new UpdateState.from_json (u) : null;
             var t = J.obj (o, "telemetry");
             telemetry = t != null ? new TelemetryState.from_json (t) : null;
+            var c = J.obj (o, "cores");
+            cores = c != null ? new CoresState.from_json (c) : null;
         }
     }
 

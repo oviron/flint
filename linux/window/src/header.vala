@@ -372,6 +372,12 @@ public class Flint.StatusHeader : Object {
             text = L.t ("The system helper is from another version of Flint and has to be installed again. A tunnel that is on will stop for a moment.");
             action = L.t ("Update Helper…");
             enabled = !installing;
+        } else if (!s.helper_ready && st.core_pending) {
+            // The helper is of this version but runs a core the person no
+            // longer chose: installing it again hands it the chosen one.
+            text = L.t ("The system helper runs another core than the chosen one and has to be installed again.");
+            action = L.t ("Update Helper…");
+            enabled = !installing;
         } else if (st.blocked) {
             text = st.mode == "system"
                 ? L.t ("The system still points at Flint, so apps that follow the system proxy are offline until it is back. They do not go out directly.")

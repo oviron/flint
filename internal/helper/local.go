@@ -56,6 +56,28 @@ func RunLocal(corePath, home string) error {
 	return nil
 }
 
+// PickLocalCore makes each core the app starts the one pick names: the
+// person's choice of core. "" is the core RunLocal was given.
+func PickLocalCore(pick func() string) {
+	if l := localSupervisor(); l != nil {
+		l.mu.Lock()
+		l.PickCore = pick
+		l.mu.Unlock()
+	}
+}
+
+// LocalCorePath is the core the app's next start runs; "" when the app
+// runs none, as in the command line.
+func LocalCorePath() string {
+	l := localSupervisor()
+	if l == nil {
+		return ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.corePath()
+}
+
 // OnLocalCoreDied tells died how a core the app runs ended when it was not
 // asked to, with the last of what it wrote.
 func OnLocalCoreDied(died func(state *os.ProcessState, output []byte)) {
@@ -217,16 +239,33 @@ type HelperState struct {
 	// installed again: before it takes this app's requests, or to run this
 	// version's core.
 	Outdated bool
+	// CorePending: the helper is current but runs another core than the
+	// one the app would run (ExpectedCore): it has to be installed again for
+	// the tunnel to run the chosen core. Unlike Outdated it does not keep
+	// what runs from being turned off.
+	CorePending bool
+	// Core is the core the helper runs, or starts next.
+	Core *CoreID
 	// Problem: the helper is there but did not answer.
 	Problem error
 }
+
+// ExpectedCore, when set, gives the SHA-256 of the core the app would have
+// the tunnel run; "" when it cannot tell. The app sets it at start.
+var ExpectedCore func() string
 
 // Probe asks the helper whether it is there and current.
 func Probe() HelperState {
 	resp, err := remote(Request{Op: OpStatus}, 10*time.Second)
 	switch {
 	case err == nil:
-		return HelperState{Installed: true, Outdated: !resp.Status.Current()}
+		h := HelperState{Installed: true, Outdated: !resp.Status.Current(), Core: resp.Status.Core}
+		if ExpectedCore != nil && !h.Outdated && h.Core != nil && h.Core.SHA256 != "" {
+			if want := ExpectedCore(); want != "" && want != h.Core.SHA256 {
+				h.CorePending = true
+			}
+		}
+		return h
 	case IsNotInstalled(err):
 		return HelperState{}
 	}

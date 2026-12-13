@@ -36,6 +36,10 @@ type Supervisor struct {
 	// CorePath is the core binary; it reads frames on stdin and answers on a
 	// descriptor of its own.
 	CorePath string
+	// PickCore, when set, names the core each start runs, asked anew every
+	// time: the person's choice, for the proxy modes the app runs. "" or
+	// unset is CorePath.
+	PickCore func() string
 	// Captured reports whether the tunnel device exists; replaced in tests.
 	Captured func() bool
 	// Resolvers reads the resolvers of the network the host is on; replaced in tests.
@@ -109,6 +113,18 @@ type Supervisor struct {
 	inited, stopping bool
 	// closeAfterStart releases what only the start of a core needed.
 	closeAfterStart func()
+	// started is the program of the core that runs, or ran last.
+	started string
+}
+
+// corePath is the core the next start runs.
+func (s *Supervisor) corePath() string {
+	if s.PickCore != nil {
+		if path := s.PickCore(); path != "" {
+			return path
+		}
+	}
+	return s.CorePath
 }
 
 // Serve answers requests until the listener is closed.
@@ -254,6 +270,11 @@ func (s *Supervisor) Status() Status {
 	if st.guardErr != nil {
 		st.GuardProblem = st.guardErr.Error()
 	}
+	path := s.corePath()
+	if st.Running && s.started != "" {
+		path = s.started
+	}
+	st.Core = identify(path)
 	return st
 }
 
@@ -497,6 +518,7 @@ func (s *Supervisor) release() {
 // start launches the core: with the rights to make the tunnel device, or as
 // the user for a proxy. Caller holds mu.
 func (s *Supervisor) start(tunnel bool) error {
+	s.started = s.corePath()
 	cmd, err := s.coreCommand(tunnel)
 	if err != nil {
 		return err

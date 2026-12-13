@@ -53,10 +53,10 @@ func FlintStart(lang *C.char, emit C.FlintEmit) {
 		m := model.New(language)
 		mdl = m
 		a := &agent.Agent{
-			Model:         m,
-			InstallHelper: installHelper,
-			RemoveHelper:  removeHelper,
+			Model:        m,
+			RemoveHelper: removeHelper,
 		}
+		a.InstallHelper = func() error { return installHelper(a.CoreArgs()) }
 		a.App = func() agent.App {
 			info := agent.App{Lang: language, Version: build.Version, Telemetry: a.TelemetryState()}
 			if a.Updater != nil {
@@ -66,6 +66,9 @@ func FlintStart(lang *C.char, emit C.FlintEmit) {
 			return info
 		}
 		a.StartTelemetry(language)
+		if self, err := os.Executable(); err == nil {
+			a.StartCores(filepath.Dir(self))
+		}
 		startUpdater(a, language)
 		local, _ = a.Local(func(event []byte) {
 			text := C.CString(string(event))
@@ -111,10 +114,17 @@ func startLocal() {
 }
 
 // installHelper installs the helper through the system's administrator
-// prompt and waits for it.
-func installHelper() error {
-	return asAdministrator("helper install -uid " + strconv.Itoa(os.Getuid()))
+// prompt and waits for it; extra hands it the chosen core.
+func installHelper(extra []string) error {
+	args := "helper install -uid " + strconv.Itoa(os.Getuid())
+	for _, arg := range extra {
+		args += " " + shellQuote(arg)
+	}
+	return asAdministrator(args)
 }
+
+// shellQuote makes s one word of the shell.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // removeHelper removes the helper and what it keeps, the same way.
 func removeHelper() error { return asAdministrator("helper uninstall") }
@@ -127,8 +137,7 @@ func asAdministrator(args string) error {
 		return err
 	}
 	tool := filepath.Join(filepath.Dir(self), "flintctl")
-	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-	command := quote(tool) + " " + args
+	command := shellQuote(tool) + " " + args
 	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(command)
 	cmd := exec.Command("/usr/bin/osascript", "-e", `do shell script "`+escaped+`" with administrator privileges`)
 	var stderr strings.Builder

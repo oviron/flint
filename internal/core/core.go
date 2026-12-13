@@ -15,8 +15,11 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/adapter"
+	tlsC "github.com/metacubex/mihomo/component/tls"
+	mconfig "github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 
 	"github.com/oviron/flint/internal/helper"
@@ -34,12 +37,41 @@ func Apply(homeDir string, config []byte) error {
 		return err
 	}
 	C.SetHomeDir(homeDir)
-	parsed, err := executor.ParseWithBytes(config)
+	raw, err := mconfig.UnmarshalRawConfig(config)
+	if err != nil {
+		return say.Errorf("the core refused the config: %w", err)
+	}
+	for _, proxy := range raw.Proxy {
+		adaptFingerprint(proxy)
+	}
+	parsed, err := mconfig.ParseRawConfig(raw)
 	if err != nil {
 		return say.Errorf("the core refused the config: %w", err)
 	}
 	executor.ApplyConfig(parsed, true)
 	return nil
+}
+
+// adaptFingerprint lets a core of another line run what Flint's import
+// writes for the built-in one. The import names the fork's fingerprints,
+// such as chrome155 where a server asked for chrome; a core whose mihomo
+// lacks the name gets the one it was made from, chrome, and says so in its
+// log. A name with no such counterpart is left for the core to refuse.
+func adaptFingerprint(proxy map[string]any) {
+	name, _ := proxy["client-fingerprint"].(string)
+	if name == "" || name == "none" || knownFingerprint(name) {
+		return
+	}
+	base := strings.TrimRight(name, "0123456789")
+	if base != name && knownFingerprint(base) {
+		proxy["client-fingerprint"] = base
+		log.Warnln("[Flint] this core has no fingerprint %s; %v uses %s", name, proxy["name"], base)
+	}
+}
+
+func knownFingerprint(name string) bool {
+	_, ok := tlsC.GetFingerprint(name)
+	return ok
 }
 
 // Stop closes the listeners and connections of the core.
@@ -162,6 +194,7 @@ func (l *link) fail(err error) error {
 }
 
 func through(proxy map[string]any, rawURL string, timeout time.Duration) (*link, error) {
+	adaptFingerprint(proxy)
 	p, err := adapter.ParseProxy(proxy)
 	if err != nil {
 		return nil, say.Errorf("the core refused the server: %w", err)

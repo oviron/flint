@@ -141,6 +141,7 @@ func main() {
 		}
 	}()
 	h.agent.StartTelemetry(lang)
+	h.agent.StartCores(h.dir)
 	h.model.OnChange(h.keepOn)
 	// The host connects by itself, not the model, which tries once: started
 	// again after an upgrade, what was on before decides; otherwise the
@@ -339,21 +340,22 @@ func (h *host) app() agent.App {
 
 // installHelper installs the helper, through the system's password prompt.
 func (h *host) installHelper() error {
-	return h.elevated("install", say.Errorf("the helper was not installed; to see why, run %s as administrator", "flintctl helper install"))
+	// The chosen core, if it is not the built-in one.
+	return h.elevated("install", h.agent.CoreArgs(), say.Errorf("the helper was not installed; to see why, run %s as administrator", "flintctl helper install"))
 }
 
 // removeHelper removes the helper and what it keeps, through the system's
 // password prompt.
 func (h *host) removeHelper() error {
-	return h.elevated("uninstall", say.Errorf("the helper was not removed; to see why, run %s as administrator", "flintctl helper uninstall"))
+	return h.elevated("uninstall", nil, say.Errorf("the helper was not removed; to see why, run %s as administrator", "flintctl helper uninstall"))
 }
 
 // elevated runs the command line's helper command as root through polkit
 // and waits for it. failed says what did not happen, with the command to run
 // by hand.
-func (h *host) elevated(verb string, failed error) error {
+func (h *host) elevated(verb string, extra []string, failed error) error {
 	flintctl := filepath.Join(h.dir, "flintctl")
-	cmd := exec.Command("pkexec", flintctl, "helper", verb)
+	cmd := exec.Command("pkexec", append([]string{flintctl, "helper", verb}, extra...)...)
 	// Keep pkexec's own stderr in English so we can distinguish a missing
 	// authentication agent or a dismissed KDE prompt on non-English desktops;
 	// the polkit agent dialog runs in the session daemon's own locale.

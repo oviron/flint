@@ -39,7 +39,7 @@
 
 Flint pairs a single shared Go engine with a genuine native window on each OS: **AppKit** on macOS, **WPF** (.NET Framework 4.8) on Windows, and **GTK 4 with libadwaita** on Linux. No Electron, no embedded browser, no bundled runtime. Closing the window releases its memory while Flint stays in the menu bar, notification area or tray.
 
-Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.com/oviron/mihomo), the same core as the companion Android app, [oviron/flint-android](https://github.com/oviron/flint-android).
+Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.com/oviron/mihomo) (mihomo v1.19.35), the same core as the companion Android app, [oviron/flint-android](https://github.com/oviron/flint-android). **Settings › System › Core** can switch to upstream mihomo or the `full` layer instead.
 
 ## Features
 
@@ -51,6 +51,7 @@ Under the hood, Flint runs the `compat` layer of [oviron/mihomo](https://github.
 - **Routing policies & visual editor:** switch between built-in policies (*Russia direct*, *Local addresses direct*, *Everything through the server*) or write your own using domain lists, GeoSite/GeoIP rule sets, and raw mihomo rules.
 - **Real latency & exit inspection:** measures warm-connection response times, detects each server's actual exit country and IP, tracks live upload/download throughput, and lets you inspect or close individual connections.
 - **Subscriptions & backups:** scheduled subscription updates with traffic quota display (`Subscription-Userinfo`), plus full JSON backups. A backup holds your server keys and is not encrypted: Flint saves it readable only by your user, so keep it where file permissions are enforced (not, for example, on a FAT or exFAT USB stick or a drive that ignores ownership).
+- **Choice of core:** the built-in core is `compat`; each release also publishes `mainline` (upstream mihomo as released) and `full` (`compat` plus the fork's Xray client features) for every system. Flint downloads them only from the release of its own version and only when the release's Ed25519 and ML-DSA-65 signatures check; see [Cores](#cores).
 - **Optional reports:** crash reports and usage statistics are off until you agree, and are cleaned of your servers, keys and addresses; see [PRIVACY.md](PRIVACY.md).
 - **Built for daily desktop use:** quick controls in the menu bar or tray, global connect shortcut (macOS and Windows), launch at login, optional LAN sharing with Basic/SOCKS5 authentication, English & Russian UI, and an optional **Captain Flint** pirate icon in Settings.
 
@@ -206,6 +207,18 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 - **Window on demand:** on Windows and Linux the window is a separate process that starts when you open it and exits when you close it; the engine and the tray icon stay in `Flint.exe` or `flint`.
 - **CLI included:** `flintctl` drives server import, listing, selection, policies, latency checks, and TUN control from the terminal. Run `flintctl` with no arguments for usage.
 
+## Cores
+
+| Line | mihomo | What it is |
+| :--- | :--- | :--- |
+| `compat` *(built in, recommended)* | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.35-compat.2` | Current browser TLS fingerprints (Chrome 155, Firefox 158) and fixes for Xray-core servers |
+| `mainline` | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) `v1.19.35` | Upstream mihomo as released. It has no Chrome 155 fingerprint, which Flint writes for servers that ask for `chrome`; this core runs them as `chrome` (Chrome 133) and says so in its log |
+| `full` | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.35-full.1` | `compat` plus the fork's Xray client features (Finalmask, Mux.Cool, MASQUE, XDRIVE). Flint's import does not write their settings yet, so for imported servers it runs as `compat` |
+
+- **Choosing:** **Settings › System › Core**, or `flintctl core use mainline | full | compat`. The choice takes effect at the next connection; Flint does not drop a running connection, and with it the leak guard, to switch. In TUN the helper has to be installed again with the chosen core, which Flint asks for before the tunnel starts; until then the tunnel runs the core the helper has, also when started another way, as by `flintctl on`.
+- **Where the cores come from:** the release workflow builds each line for every system from this repository (`scripts/cores.sh`, the module files in `internal/cores/lines`) as `Flint-<version>-core-<line>-<os>-<arch>.gz`, listed in the signed `SHA256SUMS`. A core speaks Flint's own protocol, so Flint takes one only from the release of its own version and downloads it again after an update. A build made by hand has only the built-in core.
+- **Checks:** before keeping a download, Flint checks both signatures of `SHA256SUMS` against the keys built into the app, the file's hash, and that the program says it is that line of that version. For TUN, the helper installer runs as administrator and checks the download again on its own before it copies it where only the system can change it; the helper falls back to the built-in core whenever that copy is not of its own version, as after an upgrade.
+
 ## Building from Source
 
 <details>
@@ -253,6 +266,7 @@ Flint is a small set of focused repositories. The apps and Android JNI bridge ar
 ```mermaid
 flowchart LR
   FD["<b>oviron/flint</b><br/>macOS · Windows · Linux"] --> MH
+  FD -. "mainline core" .-> UP
   FA["<b>oviron/flint-android</b><br/>Android app"] --> LM["<b>oviron/libmihomo-android</b><br/>Android JNI .aar"]
   LM -. "stable: upstream" .-> UP["MetaCubeX/mihomo"]
   LM -. "compat/full builds" .-> MH["<b>oviron/mihomo</b><br/>temporary patchset"]

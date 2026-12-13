@@ -65,6 +65,9 @@ final class Model {
     /// A send or a discard of the kept crashes is on its way; every banner reads it.
     private(set) var crashesBusy = false
 
+    /// The cores to choose from; nil where the host offers none.
+    private(set) var cores: CoresState?
+
     var selectedServer: Server? { view.servers.first { $0.id == view.selected } }
 
     /// What waits for a reply, by the ID of its message.
@@ -89,6 +92,7 @@ final class Model {
     fileprivate struct AppInfo: Decodable {
         var update: UpdateState? = nil
         var telemetry: TelemetryState? = nil
+        var cores: CoresState? = nil
     }
 
     fileprivate struct Snapshot: Decodable {
@@ -124,6 +128,10 @@ final class Model {
         }
         if let telemetry = event.app?.telemetry, telemetry != self.telemetry {
             self.telemetry = telemetry
+            NotificationCenter.default.post(name: .modelChanged, object: self)
+        }
+        if let cores = event.app?.cores, cores != self.cores {
+            self.cores = cores
             NotificationCenter.default.post(name: .modelChanged, object: self)
         }
         if let snapshot = event.model { take(snapshot) }
@@ -319,6 +327,17 @@ final class Model {
     /// quits for that. Nil is no error.
     func installUpdate(then done: @escaping (String?) -> Void) { send("installUpdate") { done($0.error) } }
 
+    /// Chooses the core of a line, downloading it first when it is not here:
+    /// the reply comes once it is chosen, which can take a while. Nil is no error.
+    func useCore(_ line: String, then done: @escaping (String?) -> Void) {
+        send("useCore", ["text": line]) { done($0.error) }
+    }
+
+    /// Deletes a downloaded core that is not chosen; nil is no error.
+    func removeCore(_ line: String, then done: @escaping (String?) -> Void) {
+        send("removeCore", ["text": line]) { done($0.error) }
+    }
+
     /// Sets the given switches; the first answer marks the question answered.
     /// A switch left nil stays as it is.
     func setConsent(crashes: Bool? = nil, stats: Bool? = nil, then done: ((String?) -> Void)? = nil) {
@@ -405,6 +424,33 @@ struct TelemetryCrash: Decodable, Equatable {
     var kind = ""
     var time: Int64 = 0
     var summary = ""
+}
+
+/// The cores to choose from, as internal/cores keeps them.
+struct CoresState: Decodable, Equatable {
+    /// The line the person chose.
+    var selected = ""
+    /// The line the next start runs: the chosen one once it is downloaded,
+    /// the built-in one until then.
+    var active = ""
+    /// A release copy: it can download the lines it does not carry.
+    var canDownload = false
+    var lines: [CoreLine] = []
+}
+
+struct CoreLine: Decodable, Equatable {
+    /// "compat", "mainline" or "full".
+    var id = ""
+    var builtIn: Bool? = nil
+    /// The version of mihomo it links; "" for a moment at start.
+    var mihomo = ""
+    /// "ready", "absent" or "downloading".
+    var state = ""
+    /// While downloading, from 0 to 1.
+    var progress: Double? = nil
+    var size: Int64? = nil
+    /// Why the last download failed, until the next try.
+    var error: String? = nil
 }
 
 extension TunnelStatus {

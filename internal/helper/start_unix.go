@@ -39,7 +39,7 @@ func (s *Supervisor) coreCommand(tunnel bool) (*exec.Cmd, error) {
 			credential = &syscall.Credential{Uid: uint32(s.UserUID), Gid: uint32(gid), NoSetGroups: true}
 		}
 	}
-	cmd := exec.Command(s.CorePath, "-home", home)
+	cmd := exec.Command(s.started, "-home", home)
 	if credential != nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: credential}
 	}

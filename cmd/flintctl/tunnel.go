@@ -55,6 +55,9 @@ func cmdStatus(_ *store.Store, _ []string) error {
 		text += " (the tunnel; the local port and the system proxy are shown in the app)"
 	}
 	fmt.Println(text)
+	if c := status.Core; c != nil && c.Line != "" {
+		fmt.Printf("core: %s, mihomo %s\n", c.Line, c.Mihomo)
+	}
 	return nil
 }
 

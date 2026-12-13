@@ -9,7 +9,7 @@ lets an attacker do.
 
 Only the latest release is fixed. Problems of the core itself belong to
 [mihomo](https://github.com/MetaCubeX/mihomo) unless they come from the
-`compat` layer of [oviron/mihomo](https://github.com/oviron/mihomo).
+`compat` or `full` layer of [oviron/mihomo](https://github.com/oviron/mihomo).
 
 ## What runs with privileges
 
@@ -20,7 +20,19 @@ named pipe that only the system and the user it was installed for may open;
 on Linux it also asks the kernel who connected (`SO_PEERCRED`) and lets in
 only that user and root. It does not take a config:
 it takes a server and rules, builds the core's config itself and runs the core
-it was installed with. A server must have the shape the importer writes: a
+it was installed with.
+
+That core is the built-in one, or a core of another line the person chose
+(see [Cores](README.md#cores)). The app downloads such a core only from the
+release of its own version, with `SHA256SUMS` signed by both the Ed25519 and
+the ML-DSA-65 release keys, whose private halves never reach CI. The helper
+installer, running as administrator, does not trust the app's copy: it reads
+the downloaded archive and the signed sums once, checks both signatures
+against the keys built into it, that the sums name this version's file of
+that line for this system and that the archive has their hash, and writes
+the unpacked program where only the system can change it. The helper runs
+that copy only when it says it is of the helper's own version, and the
+built-in core otherwise. A server must have the shape the importer writes: a
 known type, an address, a valid port, and no field outside the importer's list.
 Rules go through the same parser as an imported policy, and a rule it does not
 know is refused.
