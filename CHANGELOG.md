@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.1] - 2026-12-13
+
+Fixes of the windows on Linux and Windows.
 
 - Linux: on a Wayland desktop without the settings portal, as sway or a bare compositor, Settings and the sidebar are no longer squeezed to their narrowest width: GTK reported no resolution there, and libadwaita sized its columns from it.
 - Linux: the buttons under **Reports and statistics** no longer spill over the Backup group when the window is wide; they share one line, or wrap and make the row taller.
