@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2] - 2026-12-17
+
+Log scrollbar fix.
+
+- Windows: the Log page now shows a vertical scrollbar when the log overflows, instead of scrolling only with the mouse wheel.
+- Linux: the Log page now keeps its vertical scrollbar visible instead of auto-hiding it as an overlay.
+
 ## [0.3.1] - 2026-12-13
 
 Fixes of the windows on Linux and Windows.

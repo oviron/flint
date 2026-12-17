@@ -62,6 +62,7 @@ public class Flint.LogView : Object, Flint.Page {
         scroller = new Gtk.ScrolledWindow ();
         scroller.add_css_class ("undershoot-top");
         scroller.hscrollbar_policy = Gtk.PolicyType.NEVER;
+        scroller.overlay_scrolling = false;
         scroller.vexpand = true;
         scroller.child = text_view;
 

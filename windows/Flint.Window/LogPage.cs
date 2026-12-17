@@ -12,7 +12,16 @@ public sealed class LogPage : IPage
 {
     readonly MainWindow window;
     readonly Grid root = new();
-    readonly RichTextBox text = new() { IsReadOnly = true, IsReadOnlyCaretVisible = false, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12, Padding = new Thickness(24, 4, 18, 12) };
+    readonly RichTextBox text = new()
+    {
+        IsReadOnly = true,
+        IsReadOnlyCaretVisible = false,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+        FontSize = 12,
+        Padding = new Thickness(24, 4, 18, 12),
+    };
     readonly Ui.Empty empty = new("");
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(2) };
     string raw = "";
