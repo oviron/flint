@@ -129,11 +129,14 @@ public class Flint.Importer : Object {
         }
     }
 
-    /// The text when it is one web address and nothing more.
+    /// The text when it is one web address or happ://add/ link and nothing more.
     public static string? subscription_url (string text) {
         var trimmed = text.strip ();
         if (trimmed == "" || "\n" in trimmed || "\r" in trimmed) {
             return null;
+        }
+        if (trimmed.down ().has_prefix ("happ://add/") && trimmed.length > "happ://add/".length) {
+            return trimmed;
         }
         try {
             var uri = Uri.parse (trimmed, UriFlags.NONE);

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -53,7 +54,11 @@ func subscriptions(state store.State) []Subscription {
 
 // The client a provider sees. Providers pick the format by this name; one
 // they do not know gets the plain list of links, which is what is read here.
-const subscriptionAgent = "Flint/0.1"
+const (
+	subscriptionAgent = "Flint/0.1"
+	happAgent         = "Happ/3.6.0"
+	happHWIDHeader    = "x-hwid"
+)
 
 // defaultHours is how often a subscription is read when the provider did not say.
 const defaultHours = 12
@@ -66,7 +71,55 @@ type fetched struct {
 	used, total, expire int64
 }
 
-func fetch(address, agent string) (fetched, error) {
+// fetchSubscription reads a subscription. When no custom client name is set, it
+// tries the honest Flint agent and the Happ client identity concurrently,
+// keeping the response with more valid servers (and the honest one on a tie).
+func fetchSubscription(st *store.Store, address, agent string) (fetched, error) {
+	if agent != "" {
+		return fetchOne(address, agent, "")
+	}
+	hwid, hwidErr := st.EnsureHWID()
+	var (
+		honestRes, happRes fetched
+		honestErr, happErr error
+		wg                 sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		honestRes, honestErr = fetchOne(address, subscriptionAgent, "")
+	}()
+	if hwidErr == nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			happRes, happErr = fetchOne(address, happAgent, hwid)
+		}()
+	} else {
+		happErr = hwidErr
+	}
+	wg.Wait()
+
+	if happErr == nil {
+		happServers, _, _ := ingest.ParseAll(happRes.body)
+		if honestErr != nil {
+			if len(happServers) > 0 {
+				return happRes, nil
+			}
+			return fetched{}, honestErr
+		}
+		honestServers, _, _ := ingest.ParseAll(honestRes.body)
+		if len(happServers) > len(honestServers) {
+			return happRes, nil
+		}
+	}
+	if honestErr == nil {
+		return honestRes, nil
+	}
+	return fetched{}, honestErr
+}
+
+func fetchOne(address, agent, hwid string) (fetched, error) {
 	if agent == "" {
 		agent = subscriptionAgent
 	}
@@ -76,6 +129,9 @@ func fetch(address, agent string) (fetched, error) {
 		return out, say.New("the address does not read as one")
 	}
 	req.Header.Set("User-Agent", agent)
+	if hwid != "" {
+		req.Header.Set(happHWIDHeader, hwid)
+	}
 	client := http.Client{Timeout: 20 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -177,9 +233,13 @@ func cleanTitle(s string) string {
 // AddSubscription names an address as the source of a new group and reads it.
 // A subscription that gave no server is not kept.
 func AddSubscription(st *store.Store, name, address string) (ImportResult, error) {
-	name, address = strings.TrimSpace(name), strings.TrimSpace(address)
-	u, err := url.Parse(address)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+	name = strings.TrimSpace(name)
+	resolved, err := ingest.ResolveSubscriptionURL(address)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	u, err := url.Parse(resolved)
+	if err != nil {
 		return ImportResult{}, say.New("a subscription address starts with https://")
 	}
 	taken := func(state store.State, candidate string) error {
@@ -205,7 +265,7 @@ func AddSubscription(st *store.Store, name, address string) (ImportResult, error
 		}
 	}
 	// The provider is asked with nothing held: it may take a while.
-	got, err := fetch(address, "")
+	got, err := fetchSubscription(st, resolved, "")
 	if err != nil {
 		return ImportResult{Imported: []Server{}, Failed: []Failure{}}, err
 	}
@@ -220,7 +280,7 @@ func AddSubscription(st *store.Store, name, address string) (ImportResult, error
 		if err := taken(*state, name); err != nil {
 			return err
 		}
-		state.Subscriptions = append(state.Subscriptions, store.Subscription{Name: name, URL: address})
+		state.Subscriptions = append(state.Subscriptions, store.Subscription{Name: name, URL: resolved})
 		result, err = update(state, len(state.Subscriptions)-1, got)
 		return err
 	})
@@ -245,7 +305,7 @@ func UpdateSubscription(st *store.Store, name string) (ImportResult, error) {
 	asked := state.Subscriptions[i]
 	// The provider is asked with nothing held, and what it gave goes into
 	// the state as it is then: a change saved meanwhile stays.
-	got, fetchErr := fetch(asked.URL, asked.Agent)
+	got, fetchErr := fetchSubscription(st, asked.URL, asked.Agent)
 	var result ImportResult
 	var readErr error
 	err = st.Update(func(state *store.State) error {
@@ -314,10 +374,11 @@ func UpdateDue(st *store.Store) (int, error) {
 func EditSubscription(st *store.Store, name, address, agent string, every int, skip string) (ImportResult, error) {
 	address, agent = strings.TrimSpace(address), strings.TrimSpace(agent)
 	if address != "" {
-		u, err := url.Parse(address)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			return ImportResult{}, say.New("a subscription address starts with https://")
+		resolved, err := ingest.ResolveSubscriptionURL(address)
+		if err != nil {
+			return ImportResult{}, err
 		}
+		address = resolved
 	}
 	if every < 0 || every > 24*30 {
 		return ImportResult{}, say.New("the interval is a number of hours, up to a month")

@@ -35,6 +35,11 @@ func ParseAll(text string) (servers []Server, refused []Refusal, entries int) {
 		return servers, refused, len(proxies)
 	}
 	if items, ok := jsonOutbounds(text); ok {
+		for _, raw := range items {
+			if isFullXrayConfig(raw) {
+				return parseXrayConfigs(items)
+			}
+		}
 		for i, raw := range items {
 			server, err := FromThrone(string(raw))
 			if err != nil {
@@ -76,8 +81,11 @@ func jsonOutbounds(text string) ([]json.RawMessage, bool) {
 		}
 		return nil, false
 	}
-	if trimmed[0] == '{' && strings.Contains(trimmed, "\n") && json.Valid([]byte(trimmed)) {
-		return []json.RawMessage{json.RawMessage(trimmed)}, true
+	if trimmed[0] == '{' && json.Valid([]byte(trimmed)) {
+		raw := json.RawMessage(trimmed)
+		if strings.Contains(trimmed, "\n") || isFullXrayConfig(raw) {
+			return []json.RawMessage{raw}, true
+		}
 	}
 	return nil, false
 }

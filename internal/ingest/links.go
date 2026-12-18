@@ -23,6 +23,11 @@ func Parse(text string) (Server, error) {
 	switch strings.ToLower(scheme) {
 	case "throne":
 		return FromThrone(text)
+	case "happ":
+		if strings.HasPrefix(strings.ToLower(text), happCryptPrefix) {
+			return Server{}, say.New("encrypted happ://crypt links are not supported")
+		}
+		return Server{}, say.Errorf("links of the kind %s:// are not supported", scheme)
 	case "vless":
 		return fromURL(text, vlessLink)
 	case "trojan":
@@ -40,17 +45,25 @@ func Parse(text string) (Server, error) {
 }
 
 // IsSubscriptionBody reports whether text is what a subscription serves: one
-// base64 blob holding a link per line. It returns the lines when it is.
+// base64 blob holding a link per line or a JSON document. It returns the
+// decoded payload when it is.
 func IsSubscriptionBody(text string) (string, bool) {
 	compact := strings.Join(strings.Fields(text), "")
-	if compact == "" || strings.Contains(compact, "://") || strings.HasPrefix(compact, "{") {
+	if compact == "" || strings.Contains(compact, "://") || strings.HasPrefix(compact, "{") || strings.HasPrefix(compact, "[") {
 		return "", false
 	}
 	decoded, err := decodeBase64(compact)
-	if err != nil || !strings.Contains(decoded, "://") {
+	if err != nil {
 		return "", false
 	}
-	return decoded, true
+	trimmed := strings.TrimSpace(decoded)
+	if strings.Contains(decoded, "://") {
+		return decoded, true
+	}
+	if (strings.HasPrefix(trimmed, "[") || strings.HasPrefix(trimmed, "{")) && json.Valid([]byte(trimmed)) {
+		return trimmed, true
+	}
+	return "", false
 }
 
 func decodeBase64(text string) (string, error) {

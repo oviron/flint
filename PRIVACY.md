@@ -77,6 +77,18 @@ too. The cleaning works by patterns, the same as in
 Flint for Android, and an unusual name can slip past it; this is why the log
 goes with a problem report only when you choose so.
 
+## Subscriptions
+
+When fetching a subscription without a custom **Client name**, Flint (since
+`0.4.0`) sends two requests to your subscription URL in parallel: one with
+`User-Agent: Flint/0.1`, and one with `User-Agent: Happ/3.6.0` and an `x-hwid`
+header containing a random RFC 4122 v4 UUID generated once per install and
+saved locally in `state.json`. This allows panels gated behind the Happ client
+to return their server list. If both responses return the same number of valid
+servers, Flint keeps the `Flint/0.1` response. Setting a custom **Client name**
+in the subscription's settings sends only that name and omits `x-hwid`. The
+`x-hwid` UUID is never sent to Flint's crash-reporting or statistics servers.
+
 ## Reporting a problem
 
 **Settings › System › Report a Problem…** sends your text to the developers

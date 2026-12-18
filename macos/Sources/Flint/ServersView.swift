@@ -602,8 +602,11 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
 
     private static func subscriptionURL(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains("\n"), !trimmed.contains("\r"),
-              let url = URL(string: trimmed),
+        guard !trimmed.isEmpty, !trimmed.contains("\n"), !trimmed.contains("\r") else { return nil }
+        if trimmed.lowercased().hasPrefix("happ://add/"), trimmed.count > "happ://add/".count {
+            return trimmed
+        }
+        guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty else { return nil }
