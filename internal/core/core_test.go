@@ -61,3 +61,24 @@ func TestTheCoreTakesWhatTheImporterWrites(t *testing.T) {
 		_ = proxy.Close()
 	}
 }
+
+func TestThroughNormalizesJSONFloat64Numbers(t *testing.T) {
+	// Simulates json.Unmarshal of helper.CoreDelay.Proxy containing float64(1000000).
+	proxy := map[string]any{
+		"name":    "xhttp-json",
+		"type":    "vless",
+		"server":  "a.example",
+		"port":    float64(443),
+		"uuid":    "11111111-2222-3333-4444-555555555555",
+		"network": "xhttp",
+		"xhttp-opts": map[string]any{
+			"path":                   "/",
+			"sc-max-each-post-bytes": float64(1000000),
+		},
+	}
+	p, err := parseProxy(proxy)
+	if err != nil {
+		t.Fatalf("the core refused normalized proxy: %v", err)
+	}
+	_ = p.Close()
+}

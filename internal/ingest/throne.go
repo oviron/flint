@@ -315,6 +315,25 @@ func isRange(v any) bool {
 	return false
 }
 
+func canonicalRange(v any) string {
+	switch t := v.(type) {
+	case int:
+		return strconv.Itoa(t)
+	case float64:
+		return strconv.FormatInt(int64(t), 10)
+	case string:
+		parts := strings.Split(t, "-")
+		for i, p := range parts {
+			if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil {
+				parts[i] = strconv.Itoa(n)
+			}
+		}
+		return strings.Join(parts, "-")
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
 // isZero says whether a value of extra is 0, or a range from 0 to 0.
 func isZero(v any) bool {
 	switch t := v.(type) {
@@ -396,6 +415,9 @@ func xhttpOpts(x *object) map[string]any {
 			// pads with nothing.
 			if zeroMeansDefault[from] && isZero(v) {
 				continue
+			}
+			if rangeKeys[from] {
+				v = canonicalRange(v)
 			}
 			opts[to] = v
 		}
