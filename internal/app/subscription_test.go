@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -246,12 +247,11 @@ func TestBackup(t *testing.T) {
 // gave goes into the state as it is when the answer comes.
 func TestSubscriptionReadKeepsChangesMadeMeanwhile(t *testing.T) {
 	release := make(chan struct{})
-	first := true
+	var hold atomic.Bool
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !first {
+		if hold.Load() {
 			<-release
 		}
-		first = false
 		_, _ = w.Write([]byte("hy2://p@b.example:443#two\n"))
 	}))
 	defer provider.Close()
@@ -259,6 +259,7 @@ func TestSubscriptionReadKeepsChangesMadeMeanwhile(t *testing.T) {
 	if _, err := AddSubscription(st, "work", provider.URL); err != nil {
 		t.Fatal(err)
 	}
+	hold.Store(true)
 	done := make(chan error)
 	go func() {
 		_, err := UpdateSubscription(st, "work")
