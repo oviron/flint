@@ -242,6 +242,58 @@ proxy-groups: []
 	}
 }
 
+func TestClashConfigEdgeCases(t *testing.T) {
+	t.Run("proxies-only YAML", func(t *testing.T) {
+		servers, refused, n := ParseAll(`proxies:
+  - name: Node A
+    type: vless
+    server: example.com
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+`)
+		if n != 1 || len(servers) != 1 || len(refused) != 0 {
+			t.Fatalf("got %d entries, %d servers, %+v", n, len(servers), refused)
+		}
+		if servers[0].Name != "Node A" {
+			t.Fatalf("got name %q", servers[0].Name)
+		}
+	})
+
+	t.Run("full Clash YAML with proxy-groups and rules", func(t *testing.T) {
+		servers, refused, n := ParseAll(`proxies:
+  - name: Node B
+    type: ss
+    server: example.com
+    port: 8388
+    cipher: aes-256-gcm
+    password: pw
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [Node B]
+rules:
+  - MATCH,PROXY
+`)
+		if n != 1 || len(servers) != 1 || len(refused) != 0 {
+			t.Fatalf("got %d entries, %d servers, %+v", n, len(servers), refused)
+		}
+	})
+
+	t.Run("empty proxies list", func(t *testing.T) {
+		servers, refused, n := ParseAll("proxies: []\n")
+		if n != 0 || len(servers) != 0 || len(refused) != 0 {
+			t.Fatalf("got %d entries, %d servers, %+v", n, len(servers), refused)
+		}
+	})
+
+	t.Run("invalid YAML under proxies", func(t *testing.T) {
+		servers, refused, n := ParseAll("proxies:\n  - [broken\n")
+		if n == 0 || len(servers) != 0 || len(refused) == 0 {
+			t.Fatalf("expected refusals for invalid YAML, got n=%d servers=%d refused=%+v", n, len(servers), refused)
+		}
+	})
+}
+
 func TestCipherWarning(t *testing.T) {
 	weak := []map[string]any{
 		{"type": "ss", "cipher": "aes-128-gcm"},

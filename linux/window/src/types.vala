@@ -608,8 +608,10 @@ namespace Flint {
     /// An engine request: the fields left null are not sent.
     public class Request : Object {
         public string op;
+        public string? group;
         public string? text;
         public string? server;
+        public string[] servers = {};
         public string? policy;
         public string? name;
         public string? direct;
@@ -627,12 +629,19 @@ namespace Flint {
         public void write (Json.Builder b) {
             b.begin_object ();
             b.set_member_name ("op").add_string_value (op);
-            string?[] values = { text, server, policy, name, direct, proxy, block, rest, agent, every, skip };
-            string[] names = { "text", "server", "policy", "name", "direct", "proxy", "block", "rest", "agent", "every", "skip" };
+            string?[] values = { group, text, server, policy, name, direct, proxy, block, rest, agent, every, skip };
+            string[] names = { "group", "text", "server", "policy", "name", "direct", "proxy", "block", "rest", "agent", "every", "skip" };
             for (int i = 0; i < names.length; i++) {
                 if (values[i] != null) {
                     b.set_member_name (names[i]).add_string_value (values[i]);
                 }
+            }
+            if (servers.length > 0) {
+                b.set_member_name ("servers").begin_array ();
+                foreach (var id in servers) {
+                    b.add_string_value (id);
+                }
+                b.end_array ();
             }
             b.end_object ();
         }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0] - 2026-12-18
+
+Collapsible server groups, manual server folders, and Clash YAML import parity.
+
+- All systems: collapsible group headers on the **All Servers** tab with native disclosure chevrons, click and keyboard (`Enter`/`Space`) toggling, hidden server counts when collapsed, persisted UI preferences, temporary reveal during active search, and always-expanded single-group tabs across macOS, Windows, and Linux.
+- All systems: manual server folders via **Move to Group…** (single and multi-selection) in the server context menu and `flintctl group [-to NAME] SERVER...`, preserving server IDs and the active selection, disambiguating name collisions, and refusing subscription-owned servers or subscription group names.
+- All systems: expanded Clash YAML import parity tests covering `proxies:`-only YAML, full Clash configs, empty `proxies: []`, and invalid YAML on import and subscription refresh.
+
 ## [0.4.0] - 2026-12-18
 
 Happ-gated subscriptions and full Xray JSON configs.

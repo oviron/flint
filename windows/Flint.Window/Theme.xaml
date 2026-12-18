@@ -279,12 +279,29 @@
           <Grid>
             <ToggleButton Style="{StaticResource ComboToggle}" Focusable="False" ClickMode="Press"
                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" />
-            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+            <ContentPresenter x:Name="content" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                               Margin="11,5,34,6" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" RecognizesAccessKey="False">
               <ContentPresenter.Resources>
                 <Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis" /></Style>
               </ContentPresenter.Resources>
             </ContentPresenter>
+            <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" IsReadOnly="{TemplateBinding IsReadOnly}"
+                     Margin="1,1,30,1" Padding="10,4,4,5" BorderThickness="0" Background="Transparent"
+                     Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}"
+                     CaretBrush="{DynamicResource Text1}" SelectionBrush="{DynamicResource Accent}"
+                     VerticalContentAlignment="Center" HorizontalAlignment="Stretch" FocusVisualStyle="{x:Null}">
+              <TextBox.Template>
+                <ControlTemplate TargetType="TextBox">
+                  <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                    <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
+                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                  HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                  </Border>
+                </ControlTemplate>
+              </TextBox.Template>
+            </TextBox>
+            <Border x:Name="focusLine" Height="2" VerticalAlignment="Bottom" CornerRadius="0,0,4,4"
+                    Background="{DynamicResource Accent}" Visibility="Collapsed" IsHitTestVisible="False" />
             <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True"
                    Focusable="False" PopupAnimation="Fade">
               <Border Background="{DynamicResource Flyout}" BorderBrush="{DynamicResource FlyoutStroke}" BorderThickness="1" CornerRadius="8"
@@ -297,6 +314,18 @@
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
+            <Trigger Property="IsEditable" Value="True">
+              <Setter Property="IsTabStop" Value="False" />
+              <Setter TargetName="content" Property="Visibility" Value="Collapsed" />
+              <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsEditable" Value="True" />
+                <Condition Property="IsKeyboardFocusWithin" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="focusLine" Property="Visibility" Value="Visible" />
+            </MultiTrigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

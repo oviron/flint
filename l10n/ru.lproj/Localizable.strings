@@ -299,3 +299,8 @@
 "Other cores come with the releases on GitHub; this copy was built by hand." = "Другие ядра приходят с релизами на GitHub; эта копия собрана вручную.";
 "The system helper runs another core than the chosen one and has to be installed again." = "Системный помощник запускает не то ядро, что выбрано, его нужно установить заново.";
 "The core was not changed" = "Ядро не сменилось";
+"Move to Group…" = "Переместить в группу…";
+"Move to Group" = "Переместить в группу";
+"Group name" = "Название группы";
+"Move" = "Переместить";
+"Choose an existing group or type a new name. Leave empty for Added by Hand." = "Выберите существующую группу или введите новое название. Оставьте пустым для «Добавлены вручную».";

@@ -24,6 +24,7 @@ const usage = `usage:
   flintctl list                             show servers and policies
   flintctl select SERVER [-policy NAME]     choose the server (ID or name) and, optionally, the policy;
                                               a running tunnel moves to the new choice
+  flintctl group [-to NAME] SERVER...       move manual servers to a group (omit -to for Added by Hand)
   flintctl policy import NAME FILE          add a routing policy from a rules file
   flintctl policy remove NAME               delete an imported policy
   flintctl on | off | status                turn the tunnel (mode tun) on or off through the helper, or show it;
@@ -58,6 +59,7 @@ func main() {
 		"import": cmdImport,
 		"list":   cmdList,
 		"select": cmdSelect,
+		"group":  cmdGroup,
 		"policy": cmdPolicy,
 		"config": cmdConfig,
 		"on":     cmdOn,
@@ -274,6 +276,48 @@ func cmdSelect(st *store.Store, args []string) error {
 		return errors.New("name a server, a policy, or both")
 	}
 	return app.Select(st, ref, *policyName)
+}
+
+func cmdGroup(st *store.Store, args []string) error {
+	flags := flag.NewFlagSet("group", flag.ContinueOnError)
+	to := flags.String("to", "", "target group (empty for Added by Hand)")
+	var refs []string
+	var flagArgs []string
+	for i := 0; i < len(args); i++ {
+		if args[i] == "-to" || args[i] == "--to" {
+			flagArgs = append(flagArgs, args[i])
+			if i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+			continue
+		}
+		if strings.HasPrefix(args[i], "-to=") || strings.HasPrefix(args[i], "--to=") {
+			flagArgs = append(flagArgs, args[i])
+			continue
+		}
+		refs = append(refs, args[i])
+	}
+	if err := flags.Parse(flagArgs); err != nil {
+		return err
+	}
+	refs = append(refs, flags.Args()...)
+	if len(refs) == 0 {
+		return errors.New("usage: flintctl group [-to NAME] SERVER...")
+	}
+	state, err := st.Load()
+	if err != nil {
+		return err
+	}
+	ids := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		entry, err := state.Find(ref)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, entry.ID)
+	}
+	return app.SetGroup(st, ids, *to)
 }
 
 func cmdSub(st *store.Store, args []string) error {
