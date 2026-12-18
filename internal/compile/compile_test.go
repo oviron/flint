@@ -1,12 +1,14 @@
 package compile
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/metacubex/mihomo/config"
 	// config links to a function that only this package defines.
 	_ "github.com/metacubex/mihomo/hub/executor"
+	"gopkg.in/yaml.v3"
 
 	"github.com/oviron/flint/internal/ingest"
 	"github.com/oviron/flint/internal/policy"
@@ -85,8 +87,15 @@ func TestCoreAcceptsTheTUNConfig(t *testing.T) {
 			t.Fatalf("%s: dns-mode is %q", os, tun.DNSMode)
 		}
 		linux := os == "linux"
-		if (tun.Device == LinuxDevice) != linux || (tun.IPRoute2TableIndex == LinuxRouteTable) != linux || (tun.IPRoute2RuleIndex == LinuxRuleIndex) != linux {
-			t.Fatalf("%s: the device and its routing rules are named for Linux only: %+v", os, tun)
+		windows := os == "windows"
+		wantDevice := ""
+		if linux {
+			wantDevice = LinuxDevice
+		} else if windows {
+			wantDevice = WindowsDevice
+		}
+		if tun.Device != wantDevice || (tun.IPRoute2TableIndex == LinuxRouteTable) != linux || (tun.IPRoute2RuleIndex == LinuxRuleIndex) != linux {
+			t.Fatalf("%s: unexpected device or Linux routing rules: %+v", os, tun)
 		}
 		if parsed.General.MixedPort != 0 || parsed.General.IPv6 || !parsed.DNS.Enable {
 			t.Fatalf("%s: a TUN config opens no local port, keeps IPv6 off and runs DNS", os)
@@ -195,5 +204,68 @@ func TestLANAuthAndDNS(t *testing.T) {
 		if err := CheckDNS(good); err != nil {
 			t.Errorf("%q: %v", good, err)
 		}
+	}
+}
+
+// Numbers in Server.Proxy become float64 after json.Unmarshal (state.json and
+// helper JSON RPC). Config must write them as plain integers, never 1e+06.
+func TestJSONRoundTripIntegersNotScientific(t *testing.T) {
+	srv := ingest.Server{
+		Name: "xhttp-node",
+		Proxy: map[string]any{
+			"type":            "vless",
+			"server":          "a.example",
+			"port":            443,
+			"uuid":            "11111111-2222-3333-4444-555555555555",
+			"network":         "xhttp",
+			"packet-encoding": "xudp",
+			"xhttp-opts": map[string]any{
+				"path":                   "/",
+				"mode":                   "packet-up",
+				"sc-max-each-post-bytes": 1000000,
+				"reuse-settings": map[string]any{
+					"h-keep-alive-period": 0,
+					"max-connections":     10000000,
+				},
+			},
+		},
+	}
+	rawJSON, err := json.Marshal(srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded ingest.Server
+	if err := json.Unmarshal(rawJSON, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	pol, _ := policy.Builtin("all")
+	rawYAML, err := Config(Input{Server: loaded, Policy: pol, LocalPort: 7890})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(rawYAML)
+	if strings.Contains(text, "1e+") || strings.Contains(text, "1E+") {
+		t.Fatalf("scientific notation in compiled YAML:\n%s", text)
+	}
+	var parsedYAML struct {
+		Proxies []struct {
+			XHTTPOpts struct {
+				MaxEachPostBytes any `yaml:"sc-max-each-post-bytes"`
+				ReuseSettings    struct {
+					KeepAlivePeriod any `yaml:"h-keep-alive-period"`
+					MaxConnections  any `yaml:"max-connections"`
+				} `yaml:"reuse-settings"`
+			} `yaml:"xhttp-opts"`
+		} `yaml:"proxies"`
+	}
+	if err := yaml.Unmarshal(rawYAML, &parsedYAML); err != nil {
+		t.Fatal(err)
+	}
+	xo := parsedYAML.Proxies[0].XHTTPOpts
+	if xo.MaxEachPostBytes != 1000000 || xo.ReuseSettings.KeepAlivePeriod != 0 || xo.ReuseSettings.MaxConnections != 10000000 {
+		t.Fatalf("unexpected integer values in YAML: %+v", xo)
+	}
+	if _, err := config.Parse(rawYAML); err != nil {
+		t.Fatalf("the core refused the compiled YAML: %v\n%s", err, text)
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/metacubex/mihomo/log"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 
+	"github.com/oviron/flint/internal/compile"
 	"github.com/oviron/flint/internal/helper"
 	"github.com/oviron/flint/internal/say"
 )
@@ -193,11 +194,20 @@ func (l *link) fail(err error) error {
 	return err
 }
 
-func through(proxy map[string]any, rawURL string, timeout time.Duration) (*link, error) {
+func parseProxy(proxy map[string]any) (C.ProxyAdapter, error) {
 	adaptFingerprint(proxy)
-	p, err := adapter.ParseProxy(proxy)
+	normalized, _ := compile.NormalizeNumbers(proxy).(map[string]any)
+	p, err := adapter.ParseProxy(normalized)
 	if err != nil {
 		return nil, say.Errorf("the core refused the server: %w", err)
+	}
+	return p, nil
+}
+
+func through(proxy map[string]any, rawURL string, timeout time.Duration) (*link, error) {
+	p, err := parseProxy(proxy)
+	if err != nil {
+		return nil, err
 	}
 	target, err := url.Parse(rawURL)
 	if err != nil {

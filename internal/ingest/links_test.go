@@ -92,7 +92,7 @@ func TestXHTTPAliases(t *testing.T) {
 
 	// JSON writes a number as 1e+06; the same number in the alias agrees.
 	n := mustParse(t, base+"&extra="+url.QueryEscape(`{"scMaxEachPostBytes":1000000,"noGRPCHeader":true}`)+"&sc_max_each_post_bytes=1000000&no_grpc_header=true#n")
-	if no := n.Proxy["xhttp-opts"].(map[string]any); no["sc-max-each-post-bytes"] != 1000000 || no["no-grpc-header"] != true {
+	if no := n.Proxy["xhttp-opts"].(map[string]any); no["sc-max-each-post-bytes"] != "1000000" || no["no-grpc-header"] != true {
 		t.Fatalf("got %#v", no)
 	}
 

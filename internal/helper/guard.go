@@ -115,20 +115,51 @@ func connectedNetworks() []string {
 	return out
 }
 
-// tunName finds the tunnel device by its address. On Linux the device has a
-// name of its own as well, and another tunnel on the same addresses is not it.
+type tunIface struct {
+	name  string
+	flags net.Flags
+	addrs []netip.Addr
+}
+
+// tunName finds the tunnel device by its address. On Linux and Windows the
+// device has a name of its own as well, so another tunnel on the same addresses
+// is not taken for Flint's.
 func tunName() string {
-	interfaces, _ := net.Interfaces()
-	for _, iface := range interfaces {
-		if runtime.GOOS == "linux" && iface.Name != compile.LinuxDevice {
-			continue
-		}
+	raw, _ := net.Interfaces()
+	ifaces := make([]tunIface, 0, len(raw))
+	for _, iface := range raw {
 		addrs, _ := iface.Addrs()
+		var parsed []netip.Addr
 		for _, a := range addrs {
 			if ipnet, ok := a.(*net.IPNet); ok {
-				if addr, ok := netip.AddrFromSlice(ipnet.IP); ok && tunPrefix.Contains(addr.Unmap()) {
-					return iface.Name
+				if addr, ok := netip.AddrFromSlice(ipnet.IP); ok {
+					parsed = append(parsed, addr.Unmap())
 				}
+			}
+		}
+		ifaces = append(ifaces, tunIface{name: iface.Name, flags: iface.Flags, addrs: parsed})
+	}
+	return tunNameFrom(runtime.GOOS, ifaces)
+}
+
+func tunNameFrom(goos string, ifaces []tunIface) string {
+	for _, iface := range ifaces {
+		if iface.flags&net.FlagUp == 0 {
+			continue
+		}
+		switch goos {
+		case "linux":
+			if iface.name != compile.LinuxDevice {
+				continue
+			}
+		case "windows":
+			if iface.name != compile.WindowsDevice {
+				continue
+			}
+		}
+		for _, addr := range iface.addrs {
+			if tunPrefix.Contains(addr) {
+				return iface.name
 			}
 		}
 	}

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1] - 2026-12-18
+
+YAML integer serialization fix and dedicated Windows TUN adapter.
+
+- All systems: normalize whole-number `float64` values (from `state.json` and helper JSON RPC) to `int64` in `compile.Proxy` and before `adapter.ParseProxy` in `core`, preventing `yaml.v3` from emitting scientific notation (`1e+06`) on large values such as `xhttp-opts.sc-max-each-post-bytes`; also store canonical decimal strings for XHTTP range keys on import.
+- Windows: name Flint's TUN adapter `Flint` (`tun.device: Flint`) instead of the default `Meta`, and require both `net.FlagUp` and exact device-name matching on Windows (`Flint`) and Linux (`flint`) in `tunName()` so third-party TUN adapters in `198.18.0.0/16` are never misidentified as Flint's tunnel.
+
 ## [0.5.0] - 2026-12-18
 
 Collapsible server groups, manual server folders, and Clash YAML import parity.
