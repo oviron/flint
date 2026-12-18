@@ -27,6 +27,8 @@ func WriteBackup(st *store.Store, path string) error {
 		return err
 	}
 	doc := backup{Format: 1, State: state, Policies: map[string]string{}}
+	// HWID is per-install and must not travel to another machine in a backup.
+	doc.State.HWID = ""
 	names, err := st.PolicyNames()
 	if err != nil {
 		return err
@@ -116,7 +118,9 @@ func ReadBackup(st *store.Store, path string) error {
 		doc.State.Policy = "all"
 	}
 	return st.Update(func(state *store.State) error {
+		keepHWID := state.HWID
 		*state = doc.State
+		state.HWID = keepHWID
 		return nil
 	})
 }

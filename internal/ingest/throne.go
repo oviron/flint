@@ -102,6 +102,12 @@ func xrayVless(o *object) map[string]any {
 				if enc := u.str("encryption"); enc != "" && enc != "none" {
 					p["encryption"] = enc
 				}
+				if u.has("level") {
+					u.num("level")
+				}
+				if u.has("email") {
+					u.str("email")
+				}
 			}
 		}
 	} else {
@@ -143,7 +149,7 @@ func xrayVless(o *object) map[string]any {
 			r.fail("publicKey", say.New("a REALITY profile needs the public key"))
 		}
 		opts := map[string]any{"public-key": key}
-		if sid := r.str("shortId"); sid != "" {
+		if sid := r.strOrInt("shortId"); sid != "" {
 			opts["short-id"] = sid
 		}
 		if carriesMLKEM[fp] {
@@ -190,7 +196,30 @@ func xrayVless(o *object) map[string]any {
 		p["xhttp-opts"] = xhttpOpts(st.obj("xhttpSettings"))
 	case "grpc":
 		p["network"] = "grpc"
-		p["grpc-opts"] = map[string]any{"grpc-service-name": st.obj("grpcSettings").str("serviceName")}
+		g := st.obj("grpcSettings")
+		p["grpc-opts"] = map[string]any{"grpc-service-name": g.str("serviceName")}
+		if g.has("authority") {
+			if auth := g.str("authority"); auth != "" {
+				g.fail("authority", say.New("grpc authority is not supported"))
+			}
+		}
+		if g.has("multiMode") && g.boolean("multiMode") {
+			g.fail("multiMode", say.New("grpc multiMode is not supported"))
+		}
+		if v, ok := g.get("mode"); ok {
+			switch m := v.(type) {
+			case bool:
+				if m {
+					g.fail("mode", say.New("grpc multi-mode is not supported"))
+				}
+			case string:
+				if m != "" && m != "gun" {
+					g.fail("mode", say.Errorf("grpc mode %q is not supported", m))
+				}
+			default:
+				g.fail("mode", say.New("expected true/false or a mode name"))
+			}
+		}
 	case "ws":
 		p["network"] = "ws"
 		w := st.obj("wsSettings")
@@ -216,6 +245,18 @@ func xrayVless(o *object) map[string]any {
 		p["ws-opts"] = opts
 	case "", "raw", "tcp":
 		p["network"] = "tcp"
+		for _, key := range []string{"rawSettings", "tcpSettings"} {
+			if !st.has(key) {
+				continue
+			}
+			raw := st.obj(key)
+			if raw.has("header") {
+				h := raw.obj("header")
+				if ht := h.str("type"); ht != "" && ht != "none" {
+					h.fail("type", say.Errorf("tcp header %q is not supported", ht))
+				}
+			}
+		}
 	default:
 		st.fail("network", say.Errorf("transport %q is not supported", network))
 	}
@@ -324,7 +365,7 @@ func xhttpOpts(x *object) map[string]any {
 		"h-max-reusable-secs": "1800-3000",
 		"h-keep-alive-period": 0,
 	}
-	if x.has("extra") {
+	if _, ok := x.get("extra"); ok {
 		e := x.obj("extra")
 		// Throne repeats host and mode inside extra.
 		same := func(key, top string) string {
@@ -482,6 +523,23 @@ func (o *object) str(key string) string {
 		o.fail(key, say.New("expected a string"))
 	}
 	return s
+}
+
+func (o *object) strOrInt(key string) string {
+	v, ok := o.get(key)
+	if !ok {
+		return ""
+	}
+	switch t := v.(type) {
+	case string:
+		return t
+	case float64:
+		if t == float64(int(t)) {
+			return strconv.Itoa(int(t))
+		}
+	}
+	o.fail(key, say.New("expected a string or whole number"))
+	return ""
 }
 
 func (o *object) num(key string) int {

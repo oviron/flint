@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -57,6 +58,9 @@ type State struct {
 	// Unprotected turns the full guard off: traffic may then leave past the
 	// tunnel, and does when the core dies. Protection is what a new setup gets.
 	Unprotected bool `json:"unprotected,omitempty"`
+	// HWID is a random RFC 4122 v4 UUID generated once per install and sent
+	// as x-hwid when fetching Happ-gated subscriptions.
+	HWID string `json:"hwid,omitempty"`
 }
 
 // Subscription is a group of servers that comes from an address and is read
@@ -279,6 +283,37 @@ func newID() string {
 		panic(err)
 	}
 	return hex.EncodeToString(b[:])
+}
+
+func newUUIDv4() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// EnsureHWID returns the persistent per-install UUID, generating and saving
+// it on first use.
+func (s *Store) EnsureHWID() (string, error) {
+	state, err := s.Load()
+	if err != nil {
+		return "", err
+	}
+	if state.HWID != "" {
+		return state.HWID, nil
+	}
+	var hwid string
+	err = s.Update(func(st *State) error {
+		if st.HWID == "" {
+			st.HWID = newUUIDv4()
+		}
+		hwid = st.HWID
+		return nil
+	})
+	return hwid, err
 }
 
 // Find takes an ID or a name; a name several groups share is ambiguous.

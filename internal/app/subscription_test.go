@@ -4,8 +4,11 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,9 +47,17 @@ func TestSubscription(t *testing.T) {
 	body := ""
 	status := http.StatusOK
 	wantAgent := subscriptionAgent
+	var mu sync.Mutex
+	var sawWanted bool
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("User-Agent") != wantAgent {
-			t.Errorf("got the agent %q", r.Header.Get("User-Agent"))
+		gotAgent := r.Header.Get("User-Agent")
+		mu.Lock()
+		if gotAgent == wantAgent {
+			sawWanted = true
+		}
+		mu.Unlock()
+		if gotAgent != wantAgent && !(wantAgent == subscriptionAgent && gotAgent == happAgent) {
+			t.Errorf("got the agent %q", gotAgent)
 		}
 		w.Header().Set("Profile-Update-Interval", "6")
 		w.Header().Set("Subscription-Userinfo", "upload=100; download=900; total=5000; expire=2000000000")
@@ -61,6 +72,12 @@ func TestSubscription(t *testing.T) {
 	if err != nil || len(result.Imported) != 3 || len(result.Failed) != 1 {
 		t.Fatalf("got %+v, %v", result, err)
 	}
+	mu.Lock()
+	if !sawWanted {
+		mu.Unlock()
+		t.Fatal("honest agent request never arrived")
+	}
+	mu.Unlock()
 	if got := names(t, st, "work"); got != "one,two,two (2)" {
 		t.Fatalf("got %q", got)
 	}
@@ -230,12 +247,11 @@ func TestBackup(t *testing.T) {
 // gave goes into the state as it is when the answer comes.
 func TestSubscriptionReadKeepsChangesMadeMeanwhile(t *testing.T) {
 	release := make(chan struct{})
-	first := true
+	var hold atomic.Bool
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !first {
+		if hold.Load() {
 			<-release
 		}
-		first = false
 		_, _ = w.Write([]byte("hy2://p@b.example:443#two\n"))
 	}))
 	defer provider.Close()
@@ -243,6 +259,7 @@ func TestSubscriptionReadKeepsChangesMadeMeanwhile(t *testing.T) {
 	if _, err := AddSubscription(st, "work", provider.URL); err != nil {
 		t.Fatal(err)
 	}
+	hold.Store(true)
 	done := make(chan error)
 	go func() {
 		_, err := UpdateSubscription(st, "work")
@@ -300,5 +317,159 @@ func TestSubscriptionTitleFromHeaders(t *testing.T) {
 				t.Fatalf("got %+v, want name %q", view.Subscriptions, tc.want)
 			}
 		})
+	}
+}
+
+func TestHappGatedSubscriptionAndParallelFetch(t *testing.T) {
+	var mu sync.Mutex
+	var seenHWID []string
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/sub" || r.URL.Query().Get("token") != "SECRET" {
+			http.NotFound(w, r)
+			return
+		}
+		ua := r.Header.Get("User-Agent")
+		hwid := r.Header.Get("x-hwid")
+		mu.Lock()
+		if hwid != "" {
+			seenHWID = append(seenHWID, hwid)
+		}
+		mu.Unlock()
+		if ua == happAgent && hwid != "" {
+			w.Header().Set("Profile-Title", "Happ Panel")
+			w.Header().Set("Profile-Update-Interval", "6")
+			w.Header().Set("Subscription-Userinfo", "upload=10; download=20; total=100; expire=1800000000")
+			_, _ = w.Write([]byte(`[{"remarks":"Edge Node","outbounds":[{"tag":"proxy","protocol":"vless","settings":{"vnext":[{"address":"198.51.100.1","port":443,"users":[{"id":"11111111-2222-3333-4444-555555555555"}]}]},"streamSettings":{"network":"tcp","security":"none"}}]}]`))
+			return
+		}
+		// Honest UA gets an HTML instruction page (0 servers).
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<html><body>Open in Happ</body></html>"))
+	}))
+	defer provider.Close()
+
+	st := open(t)
+	wrapped := "happ://add/" + url.PathEscape(provider.URL+"/happ?token=SECRET")
+	res, err := AddSubscription(st, "", wrapped)
+	if err != nil {
+		t.Fatalf("AddSubscription failed: %v", err)
+	}
+	if len(res.Imported) != 1 || res.Imported[0].Name != "Edge Node" {
+		t.Fatalf("unexpected imported: %+v", res.Imported)
+	}
+	state, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.HWID == "" || len(seenHWID) != 1 || seenHWID[0] != state.HWID {
+		t.Fatalf("HWID mismatch: state=%q seen=%v", state.HWID, seenHWID)
+	}
+	if state.Subscriptions[0].URL != provider.URL+"/api/sub?token=SECRET" {
+		t.Fatalf("stored URL = %q, want /api/sub?token=SECRET", state.Subscriptions[0].URL)
+	}
+	if state.Subscriptions[0].Name != "Happ Panel" || state.Subscriptions[0].Hours != 6 || state.Subscriptions[0].Used != 30 {
+		t.Fatalf("metadata not preserved: %+v", state.Subscriptions[0])
+	}
+}
+
+func TestHappFetchTieKeepsHonestAndCustomAgentIsSingleRequest(t *testing.T) {
+	var mu sync.Mutex
+	var agents []string
+	var hwids []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		agents = append(agents, r.Header.Get("User-Agent"))
+		hwids = append(hwids, r.Header.Get("x-hwid"))
+		mu.Unlock()
+		if r.Header.Get("User-Agent") == happAgent {
+			w.Header().Set("Profile-Title", "From Happ")
+		} else {
+			w.Header().Set("Profile-Title", "From Honest")
+		}
+		_, _ = w.Write([]byte("hy2://pw@a.example:443#one\n"))
+	}))
+	defer srv.Close()
+
+	st := open(t)
+	if _, err := AddSubscription(st, "", srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	view, _ := Snapshot(st)
+	if view.Subscriptions[0].Name != "From Honest" {
+		t.Fatalf("tie should keep honest response, got name %q", view.Subscriptions[0].Name)
+	}
+
+	mu.Lock()
+	agents, hwids = nil, nil
+	mu.Unlock()
+	if _, err := EditSubscription(st, "From Honest", "", "custom-client/1.0", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(agents) != 1 || agents[0] != "custom-client/1.0" || hwids[0] != "" {
+		t.Fatalf("custom agent should send single request without x-hwid, got agents=%v hwids=%v", agents, hwids)
+	}
+}
+
+func TestHappFetchErrorHandlingAndCryptRejection(t *testing.T) {
+	// Honest fails with 403, Happ succeeds -> Happ wins.
+	srvHappFallback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("User-Agent") == happAgent {
+			_, _ = w.Write([]byte("hy2://pw@a.example:443#one\n"))
+			return
+		}
+		http.Error(w, "forbidden", http.StatusForbidden)
+	}))
+	defer srvHappFallback.Close()
+	st := open(t)
+	if _, err := AddSubscription(st, "fb", srvHappFallback.URL); err != nil {
+		t.Fatalf("expected Happ fallback to succeed, got %v", err)
+	}
+
+	// Both fail -> honest error (403) surfaces, not Happ error (500), and token is not leaked.
+	srvBothFail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("User-Agent") == happAgent {
+			http.Error(w, "happ err", http.StatusInternalServerError)
+			return
+		}
+		http.Error(w, "honest err", http.StatusForbidden)
+	}))
+	defer srvBothFail.Close()
+	if _, err := AddSubscription(st, "fail", srvBothFail.URL+"?token=TOPSECRET"); err == nil || !strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "TOPSECRET") {
+		t.Fatalf("expected 403 without token leak, got %v", err)
+	}
+
+	if _, err := AddSubscription(st, "crypt", "happ://crypt3/abc"); err == nil || !strings.Contains(err.Error(), "happ://crypt") {
+		t.Fatalf("expected happ://crypt error, got %v", err)
+	}
+
+	// Backup must strip HWID and restore must keep the destination's HWID.
+	hwid, err := st.EnsureHWID()
+	if err != nil || hwid == "" {
+		t.Fatalf("EnsureHWID: %q, %v", hwid, err)
+	}
+	backupPath := t.TempDir() + "/backup.json"
+	if err := WriteBackup(st, backupPath); err != nil {
+		t.Fatal(err)
+	}
+	rawBackup, err := os.ReadFile(backupPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawBackup), hwid) {
+		t.Fatal("WriteBackup must not include HWID")
+	}
+	other := open(t)
+	otherHWID, err := other.EnsureHWID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ReadBackup(other, backupPath); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := other.Load()
+	if err != nil || restored.HWID != otherHWID {
+		t.Fatalf("ReadBackup overwrote HWID: got %q, want %q (%v)", restored.HWID, otherHWID, err)
 	}
 }

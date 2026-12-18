@@ -469,6 +469,7 @@ public sealed class ServersPage : IPage
     {
         var trimmed = text.Trim();
         if (trimmed.Length == 0 || trimmed.IndexOfAny(new[] { '\r', '\n' }) >= 0) return null;
+        if (trimmed.StartsWith("happ://add/", StringComparison.OrdinalIgnoreCase) && trimmed.Length > "happ://add/".Length) return trimmed;
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return null;
         if ((uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) || string.IsNullOrEmpty(uri.Host)) return null;
         return trimmed;

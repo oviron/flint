@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0] - 2026-12-18
+
+Happ-gated subscriptions and full Xray JSON configs.
+
+- All systems: subscriptions without a custom client name now fetch concurrently with `User-Agent: Flint/0.1` and `User-Agent: Happ/3.6.0` plus a random per-install `x-hwid` UUID (stored locally in `state.json` and disclosed in [PRIVACY.md](PRIVACY.md)), picking the response with more valid servers and keeping the honest response on a tie.
+- All systems: subscription import and editing now resolve `happ://add/<url>` wrapper links and `http(s)://<host>/happ?token|id=...` web launcher URLs (`/api/sub?...`) across macOS, Windows, Linux, and `flintctl`. Encrypted `happ://crypt*` links are explicitly refused.
+- All systems: `ParseAll` now imports full Xray JSON config objects and arrays (`{"remarks": "...", "outbounds": [...]}`), including base64-wrapped JSON subscriptions, skipping non-proxy outbounds (`freedom`, `blackhole`, `dns`, `loopback`), deduplicating identical endpoints, and still refusing any unknown field on proxy outbounds.
+
 ## [0.3.2] - 2026-12-17
 
 Log scrollbar fix.
