@@ -4,11 +4,17 @@ namespace Flint {
         /// A heading names a group; a server row holds a server.
         public string group;
         public Server? server;
+        public bool collapsible;
+        public bool collapsed;
+        public int hidden_count;
         /// Drawn again: a measurement or a subscription changed.
         public signal void changed ();
 
-        public ServerItem.heading (string group) {
+        public ServerItem.heading (string group, bool collapsible = false, bool collapsed = false, int hidden_count = 0) {
             this.group = group;
+            this.collapsible = collapsible;
+            this.collapsed = collapsed;
+            this.hidden_count = hidden_count;
         }
 
         public ServerItem.row (Server server) {
@@ -45,7 +51,9 @@ namespace Flint {
         Gtk.Spinner waiting;
 
         Gtk.Box heading_box;
+        Gtk.Button chevron;
         Gtk.Label heading;
+        Gtk.Label count;
         Gtk.Label about;
         Gtk.Button refresh;
         Gtk.Spinner refreshing;
@@ -86,7 +94,17 @@ namespace Flint {
             server_box.append (delay_box);
             append (server_box);
 
+            chevron = new Gtk.Button.from_icon_name ("pan-down-symbolic");
+            chevron.add_css_class ("flat");
+            chevron.add_css_class ("group-chevron");
+            chevron.valign = Gtk.Align.CENTER;
+            chevron.clicked.connect (() => {
+                if (item != null && item.is_heading && item.collapsible) {
+                    page.toggle_group (item.group);
+                }
+            });
             heading = Ui.label ("", { "heading" });
+            count = Ui.label ("", { "dim-label", "caption", "numeric" });
             about = Ui.label ("", { "dim-label", "caption" });
             about.hexpand = true;
             about.ellipsize = Pango.EllipsizeMode.END;
@@ -104,10 +122,29 @@ namespace Flint {
             refreshing.margin_end = 8;
             heading_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 10);
             heading_box.hexpand = true;
+            heading_box.append (chevron);
             heading_box.append (heading);
+            heading_box.append (count);
             heading_box.append (about);
             heading_box.append (refresh);
             heading_box.append (refreshing);
+            var toggle_click = new Gtk.GestureClick ();
+            toggle_click.button = Gdk.BUTTON_PRIMARY;
+            toggle_click.released.connect ((n, x, y) => {
+                if (item == null || !item.is_heading || !item.collapsible) {
+                    return;
+                }
+                if (x < 0 || y < 0 || x > heading_box.get_width () || y > heading_box.get_height ()) {
+                    return;
+                }
+                var picked = heading_box.pick (x, y, Gtk.PickFlags.DEFAULT);
+                if (picked != null && (picked == refresh || picked.is_ancestor (refresh)
+                    || picked == chevron || picked.is_ancestor (chevron))) {
+                    return;
+                }
+                page.toggle_group (item.group);
+            });
+            heading_box.add_controller (toggle_click);
             append (heading_box);
 
             // The menu is made for the row under the click: a server or a group.
@@ -131,8 +168,14 @@ namespace Flint {
             if (row != null) {
                 if (item.is_heading) {
                     row.add_css_class ("group-heading");
+                    if (item.collapsible) {
+                        row.add_css_class ("collapsible");
+                    } else {
+                        row.remove_css_class ("collapsible");
+                    }
                 } else {
                     row.remove_css_class ("group-heading");
+                    row.remove_css_class ("collapsible");
                 }
             }
             changed_id = item.changed.connect (draw);
@@ -148,6 +191,7 @@ namespace Flint {
             var row = get_parent ();
             if (row != null) {
                 row.remove_css_class ("group-heading");
+                row.remove_css_class ("collapsible");
             }
         }
 
@@ -204,6 +248,16 @@ namespace Flint {
             var name = item.group;
             // "default" is where servers added by hand go; people need not see the word.
             heading.label = name == "default" ? L.t ("Added by Hand") : name;
+            chevron.visible = item.collapsible;
+            if (item.collapsible) {
+                chevron.icon_name = item.collapsed ? "pan-end-symbolic" : "pan-down-symbolic";
+                chevron.update_state (Gtk.AccessibleState.EXPANDED, !item.collapsed, -1);
+                chevron.update_property (Gtk.AccessibleProperty.LABEL, heading.label, -1);
+            }
+            count.visible = item.collapsed;
+            if (item.collapsed) {
+                count.label = L.n ("%d servers", item.hidden_count);
+            }
             var sub = s.view.subscription (name);
             about.visible = sub != null;
             refresh.visible = sub != null && !s.is_updating (name);

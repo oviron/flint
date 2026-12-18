@@ -17,12 +17,13 @@ import (
 
 // Request is one call from a window.
 type Request struct {
-	Op     string `json:"op"`
-	Group  string `json:"group"`
-	Text   string `json:"text"`
-	Server string `json:"server"`
-	Policy string `json:"policy"`
-	Name   string `json:"name"`
+	Op      string   `json:"op"`
+	Group   string   `json:"group"`
+	Text    string   `json:"text"`
+	Server  string   `json:"server"`
+	Servers []string `json:"servers,omitempty"`
+	Policy  string   `json:"policy"`
+	Name    string   `json:"name"`
 	// The lists of a policy, a line per entry, and where the rest goes.
 	Direct string `json:"direct"`
 	Proxy  string `json:"proxy"`
@@ -187,6 +188,14 @@ func Handle(req Request) (out Reply) {
 		}
 	case "remove":
 		if err := app.Remove(st, req.Server); err != nil {
+			return fail(err)
+		}
+	case "setGroup":
+		ids := req.Servers
+		if len(ids) == 0 && req.Server != "" {
+			ids = []string{req.Server}
+		}
+		if err := app.SetGroup(st, ids, req.Group); err != nil {
 			return fail(err)
 		}
 	case "policyImport", "policyWrite":

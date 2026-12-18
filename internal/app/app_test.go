@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/oviron/flint/internal/helper"
+	"github.com/oviron/flint/internal/ingest"
 	"github.com/oviron/flint/internal/policy"
 	"github.com/oviron/flint/internal/store"
 )
@@ -337,5 +338,98 @@ func TestImportWeakCipherWarningNonBlocking(t *testing.T) {
 	}
 	if res.Imported[0].Warning == "" || res.Imported[1].Warning != "" {
 		t.Fatalf("unexpected per-server warnings: %+v", res.Imported)
+	}
+}
+
+func TestSetGroupAndEmptyClashImport(t *testing.T) {
+	st := open(t)
+	if _, err := Import(st, "default", "proxies: []\n"); err == nil {
+		t.Fatal("expected error importing empty proxies: []")
+	}
+
+	res1, err := Import(st, "default", "hy2://p@a.example:443#Alpha\nhy2://p@b.example:443#Beta\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2, err := Import(st, "Work", "hy2://p@c.example:443#Alpha\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idA := res1.Imported[0].ID
+	idB := res1.Imported[1].ID
+	idWorkAlpha := res2.Imported[0].ID
+
+	if err := Select(st, idA, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// Move both manual servers to Work: colliding Alpha becomes Alpha (2), IDs & Selected preserved.
+	if err := SetGroup(st, []string{idA, idB}, "Work"); err != nil {
+		t.Fatal(err)
+	}
+	view, err := Snapshot(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Selected != idA {
+		t.Fatalf("selected changed: got %q, want %q", view.Selected, idA)
+	}
+	byID := map[string]Server{}
+	for _, s := range view.Servers {
+		byID[s.ID] = s
+	}
+	if byID[idA].Group != "Work" || byID[idA].Name != "Alpha (2)" {
+		t.Fatalf("unexpected idA after move: %+v", byID[idA])
+	}
+	if byID[idB].Group != "Work" || byID[idB].Name != "Beta" {
+		t.Fatalf("unexpected idB after move: %+v", byID[idB])
+	}
+	if byID[idWorkAlpha].Group != "Work" || byID[idWorkAlpha].Name != "Alpha" {
+		t.Fatalf("unexpected idWorkAlpha after move: %+v", byID[idWorkAlpha])
+	}
+
+	// Moving to own current group is a no-op.
+	if err := SetGroup(st, []string{idB}, "Work"); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = Snapshot(st)
+	for _, s := range view.Servers {
+		if s.ID == idB && s.Name != "Beta" {
+			t.Fatalf("moving to same group renamed server to %q", s.Name)
+		}
+	}
+
+	// Empty group string returns server to "default".
+	if err := SetGroup(st, []string{idB}, "  "); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = Snapshot(st)
+	for _, s := range view.Servers {
+		if s.ID == idB && s.Group != "default" {
+			t.Fatalf("expected group default, got %q", s.Group)
+		}
+	}
+
+	// Subscription-owned servers and subscription group names are refused.
+	if err := st.Update(func(state *store.State) error {
+		state.Subscriptions = append(state.Subscriptions, store.Subscription{Name: "SubOne", URL: "https://sub.example/list"})
+		state.Put("SubOne", ingest.Server{Name: "SubNode", Proxy: map[string]any{"type": "hy2", "server": "s.example", "port": 443, "password": "pw"}})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetGroup(st, []string{idA}, "SubOne"); err == nil {
+		t.Fatal("expected refusal when targeting a subscription name")
+	}
+	view, _ = Snapshot(st)
+	var subServerID string
+	for _, s := range view.Servers {
+		if s.Group == "SubOne" {
+			subServerID = s.ID
+			break
+		}
+	}
+	if err := SetGroup(st, []string{subServerID}, "Work"); err == nil {
+		t.Fatal("expected refusal when moving a subscription server")
 	}
 }

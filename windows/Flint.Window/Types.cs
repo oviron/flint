@@ -280,6 +280,7 @@ public sealed class Request
     public string? Agent { get; set; }
     public string? Every { get; set; }
     public string? Skip { get; set; }
+    public string[]? Servers { get; set; }
 }
 
 public sealed class Reply
@@ -330,6 +331,7 @@ public sealed class WindowPrefs
     public string ServerTab { get; set; } = "";
     public string ServerOrder { get; set; } = "added";
     public bool PirateIcon { get; set; }
+    public List<string>? CollapsedGroups { get; set; }
 }
 
 /// JSON as the framework reads and writes it, with no library to carry. It

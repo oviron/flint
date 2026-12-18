@@ -2,10 +2,10 @@ import AppKit
 import UniformTypeIdentifiers
 
 /// The servers: one table, filled by importing, pasting or dropping links.
-final class ServersViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation, NSMenuDelegate {
+final class ServersViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation, NSMenuDelegate, NSGestureRecognizerDelegate {
     /// A row is a server or the heading of a group of them.
     private enum Row {
-        case group(String)
+        case group(String, collapsible: Bool, collapsed: Bool, hiddenCount: Int)
         case server(Server)
     }
 
@@ -22,6 +22,9 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
     private var listAtTop: NSLayoutConstraint!
     private var tab = UserDefaults.standard.string(forKey: "serverTab") ?? "" {
         didSet { UserDefaults.standard.set(tab, forKey: "serverTab") }
+    }
+    private var collapsedGroups = Set(UserDefaults.standard.stringArray(forKey: "collapsedGroups") ?? []) {
+        didSet { UserDefaults.standard.set(Array(collapsedGroups).sorted(), forKey: "collapsedGroups") }
     }
 
     private func server(at index: Int) -> Server? {
@@ -195,7 +198,9 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
             // One group: its servers, under the heading only a subscription has,
             // since that heading says how fresh it is and can read it again.
             let members = list.filter { $0.group == current }
-            rows = subscriptions.contains(current) && (needle.isEmpty || !members.isEmpty) ? [.group(current)] : []
+            rows = subscriptions.contains(current) && (needle.isEmpty || !members.isEmpty)
+                ? [.group(current, collapsible: false, collapsed: false, hiddenCount: 0)]
+                : []
             rows += members.map { .server($0) }
         } else if groups.count > 1 || !subscriptions.isEmpty {
             rows = []
@@ -203,8 +208,11 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
                 let members = list.filter { $0.group == group }
                 // While searching, a group with nothing found is not shown.
                 if members.isEmpty, !needle.isEmpty || !subscriptions.contains(group) { continue }
-                rows.append(.group(group))
-                rows += members.map { .server($0) }
+                let collapsed = needle.isEmpty && collapsedGroups.contains(group)
+                rows.append(.group(group, collapsible: true, collapsed: collapsed, hiddenCount: collapsed ? members.count : 0))
+                if !collapsed {
+                    rows += members.map { .server($0) }
+                }
             }
         } else {
             rows = list.map { .server($0) }
@@ -269,7 +277,9 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        if case .group(let name) = rows[row] { return groupCell(name) }
+        if case .group(let name, let collapsible, let collapsed, let hiddenCount) = rows[row] {
+            return groupCell(name, collapsible: collapsible, collapsed: collapsed, hiddenCount: hiddenCount)
+        }
         guard let column = tableColumn, let server = server(at: row) else { return nil }
         let selected = server.id == Model.shared.view.selected
         if column.identifier.rawValue == "mark" { return markCell(selected) }
@@ -287,13 +297,45 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
 
     /// The heading of a group. For a subscription it says how fresh it is and
     /// what the provider told about the account, and has a button to read it again.
-    private func groupCell(_ name: String) -> NSView {
+    private func groupCell(_ name: String, collapsible: Bool, collapsed: Bool, hiddenCount: Int) -> NSView {
         let cell = NSTableCellView()
+        let displayName = name == "default" ? L("Added by Hand") : name
         // "default" is where servers added by hand go; people need not see the word.
-        let title = NSTextField(labelWithString: name == "default" ? L("Added by Hand") : name)
+        let title = NSTextField(labelWithString: displayName)
         title.font = .systemFont(ofSize: 12, weight: .semibold)
         title.textColor = .secondaryLabelColor
-        var views: [NSView] = [title]
+        title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+
+        var views: [NSView] = []
+        if collapsible {
+            let symbol = collapsed ? "chevron.right" : "chevron.down"
+            let chevron = GroupDisclosureButton(
+                image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage(),
+                target: self,
+                action: #selector(toggleGroupClicked(_:))
+            )
+            chevron.isBordered = false
+            chevron.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+            chevron.contentTintColor = .secondaryLabelColor
+            chevron.identifier = .init(name)
+            chevron.setAccessibilityLabel(displayName)
+            chevron.setContentHuggingPriority(.required, for: .horizontal)
+            chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
+            views.append(chevron)
+        }
+        views.append(title)
+
+        if collapsed, hiddenCount > 0 {
+            let count = NSTextField(labelWithString: String.localizedStringWithFormat(L("%d servers"), hiddenCount))
+            count.font = .systemFont(ofSize: 11)
+            count.textColor = .tertiaryLabelColor
+            count.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+            views.append(count)
+        }
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+
         if let subscription = Model.shared.view.subscriptions.first(where: { $0.name == name }) {
             let about = NSTextField(labelWithString: subscriptionAbout(subscription))
             about.font = .systemFont(ofSize: 11)
@@ -301,8 +343,6 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
             about.lineBreakMode = .byTruncatingTail
             about.toolTip = subscription.problem.isEmpty ? subscription.host : subscription.problem
             about.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let spacer = NSView()
-            spacer.setContentHuggingPriority(.init(1), for: .horizontal)
             views += [about, spacer]
             if Model.shared.updating.contains(name) {
                 let spinner = NSProgressIndicator()
@@ -317,7 +357,10 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
                 refresh.identifier = .init(name)
                 views.append(refresh)
             }
+        } else {
+            views.append(spacer)
         }
+
         let line = NSStackView(views: views)
         line.orientation = .horizontal
         line.alignment = .centerY
@@ -330,7 +373,63 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
             line.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
             line.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
+        if collapsible {
+            cell.identifier = .init(name)
+            let click = NSClickGestureRecognizer(target: self, action: #selector(groupHeaderClicked(_:)))
+            click.delegate = self
+            cell.addGestureRecognizer(click)
+        }
         return cell
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: NSGestureRecognizer, shouldAttemptToRecognizeWith event: NSEvent) -> Bool {
+        guard let view = gestureRecognizer.view else { return true }
+        let point = view.convert(event.locationInWindow, from: nil)
+        var hit = view.hitTest(point)
+        while let current = hit {
+            if current is NSButton { return false }
+            if current === view { break }
+            hit = current.superview
+        }
+        return true
+    }
+
+    @objc private func toggleGroupClicked(_ sender: NSButton) {
+        guard let name = sender.identifier?.rawValue else { return }
+        let focused = view.window?.firstResponder === sender
+        toggleGroup(name, restoreFocus: focused)
+    }
+
+    @objc private func groupHeaderClicked(_ sender: NSClickGestureRecognizer) {
+        guard let name = sender.view?.identifier?.rawValue else { return }
+        toggleGroup(name)
+    }
+
+    private func toggleGroup(_ name: String, restoreFocus: Bool = false) {
+        guard query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        if collapsedGroups.contains(name) {
+            collapsedGroups.remove(name)
+        } else {
+            collapsedGroups.insert(name)
+        }
+        reload()
+        if restoreFocus, let rowIndex = rows.firstIndex(where: {
+            if case .group(let rowName, _, _, _) = $0 { return rowName == name }
+            return false
+        }) {
+            if let rowView = table.rowView(atRow: rowIndex, makeIfNecessary: false),
+               let button = Self.findDisclosureButton(in: rowView) {
+                view.window?.makeFirstResponder(button)
+            }
+        }
+    }
+
+    private static func findDisclosureButton(in view: NSView) -> GroupDisclosureButton? {
+        if let button = view as? GroupDisclosureButton { return button }
+        for subview in view.subviews {
+            if let found = findDisclosureButton(in: subview) { return found }
+        }
+        return nil
     }
 
     private static let relative = RelativeDateTimeFormatter()
@@ -375,7 +474,7 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let clicked = table.clickedRow
-        if clicked >= 0, clicked < rows.count, case .group(let name) = rows[clicked] {
+        if clicked >= 0, clicked < rows.count, case .group(let name, _, _, _) = rows[clicked] {
             guard Model.shared.view.subscriptions.contains(where: { $0.name == name }) else { return }
             let update = menu.addItem(withTitle: L("Update Subscription"), action: #selector(updateFromMenu(_:)), keyEquivalent: "")
             update.target = self
@@ -394,6 +493,12 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
         menu.addItem(.separator())
         menu.addItem(withTitle: L("Copy Link"), action: #selector(copyLink(_:)), keyEquivalent: "").target = self
         menu.addItem(withTitle: L("Show QR Code…"), action: #selector(showQR(_:)), keyEquivalent: "").target = self
+        let subscriptions = Set(Model.shared.view.subscriptions.map(\.name))
+        let targets = actionRows
+        if !targets.isEmpty, targets.allSatisfy({ !subscriptions.contains($0.group) }) {
+            menu.addItem(.separator())
+            menu.addItem(withTitle: L("Move to Group…"), action: #selector(moveToGroup(_:)), keyEquivalent: "").target = self
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: L("Delete"), action: #selector(delete(_:)), keyEquivalent: "").target = self
     }
@@ -517,7 +622,46 @@ final class ServersViewController: NSViewController, NSTableViewDataSource, NSTa
         switch menuItem.action {
         case #selector(useSelected(_:)), #selector(copyLink(_:)), #selector(showQR(_:)): return actionRows.count == 1
         case #selector(delete(_:)), #selector(measureSelected(_:)): return !actionRows.isEmpty
+        case #selector(moveToGroup(_:)):
+            let subscriptions = Set(Model.shared.view.subscriptions.map(\.name))
+            let targets = actionRows
+            return !targets.isEmpty && targets.allSatisfy { !subscriptions.contains($0.group) }
         default: return true
+        }
+    }
+
+    @objc private func moveToGroup(_ sender: Any?) {
+        let servers = actionRows
+        guard !servers.isEmpty, let window = view.window else { return }
+        let subscriptions = Set(Model.shared.view.subscriptions.map(\.name))
+        guard servers.allSatisfy({ !subscriptions.contains($0.group) }) else { return }
+
+        var seen = Set<String>()
+        var existingGroups: [String] = []
+        for server in Model.shared.view.servers {
+            if server.group != "default", !subscriptions.contains(server.group), seen.insert(server.group).inserted {
+                existingGroups.append(server.group)
+            }
+        }
+
+        let combo = NSComboBox(frame: NSRect(x: 0, y: 0, width: 320, height: 26))
+        combo.usesDataSource = false
+        combo.completes = true
+        combo.placeholderString = L("Group name")
+        combo.addItems(withObjectValues: existingGroups)
+
+        let alert = NSAlert()
+        alert.messageText = L("Move to Group")
+        alert.informativeText = L("Choose an existing group or type a new name. Leave empty for Added by Hand.")
+        alert.accessoryView = combo
+        alert.addButton(withTitle: L("Move"))
+        alert.addButton(withTitle: L("Cancel"))
+        alert.window.initialFirstResponder = combo
+        let ids = servers.map(\.id)
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            let target = combo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            Model.shared.setGroup(target, servers: ids)
         }
     }
 
@@ -804,5 +948,18 @@ final class EmptyStateView: NSStackView {
         self.text.isHidden = text.isEmpty
         self.button.isHidden = !button
         isHidden = false
+    }
+}
+
+/// Focusable disclosure button for collapsible server group headers.
+private final class GroupDisclosureButton: NSButton {
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 || event.keyCode == 76 {
+            performClick(nil)
+        } else {
+            super.keyDown(with: event)
+        }
     }
 }

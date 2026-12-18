@@ -112,6 +112,8 @@ func TestSubscription(t *testing.T) {
 	for _, broken := range []func(){
 		func() { status = http.StatusBadGateway },
 		func() { status = http.StatusOK; body = "" },
+		func() { status = http.StatusOK; body = "proxies: []\n" },
+		func() { status = http.StatusOK; body = "proxies:\n  - [broken\n" },
 		func() { body = "wireguard://x@c.example:1#three\n" },
 	} {
 		broken()
@@ -153,6 +155,31 @@ func TestSubscription(t *testing.T) {
 	}
 	if view, _ = Snapshot(st); len(view.Subscriptions) != 0 || len(view.Servers) != 0 || view.Selected != "" {
 		t.Fatalf("got %+v", view)
+	}
+}
+
+func TestSubscriptionClashYAMLFormats(t *testing.T) {
+	body := ""
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer provider.Close()
+
+	st := open(t)
+	body = "proxies:\n  - name: NodeOne\n    type: vless\n    server: a.example\n    port: 443\n    uuid: 11111111-2222-3333-4444-555555555555\n"
+	if _, err := AddSubscription(st, "clash", provider.URL); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, st, "clash"); got != "NodeOne" {
+		t.Fatalf("proxies-only sub: got %q", got)
+	}
+
+	body = "proxies:\n  - name: NodeOne\n    type: vless\n    server: a.example\n    port: 443\n    uuid: 11111111-2222-3333-4444-555555555555\n  - name: NodeTwo\n    type: ss\n    server: b.example\n    port: 8388\n    cipher: aes-256-gcm\n    password: pw\nproxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [NodeOne, NodeTwo]\nrules:\n  - MATCH,PROXY\n"
+	if _, err := UpdateSubscription(st, "clash"); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, st, "clash"); got != "NodeOne,NodeTwo" {
+		t.Fatalf("full Clash YAML sub: got %q", got)
 	}
 }
 

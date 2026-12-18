@@ -298,6 +298,7 @@ public class Flint.ServersPage : Object, Flint.Page {
             Ui.toast (L.t ("Copied"));
         }));
         row_action ("qr", () => with_link (menu_rows, (v, link) => Qr.show.begin (v.name, link)));
+        row_action ("move-group", () => move_to_group (menu_rows));
         row_action ("delete", () => delete_rows (menu_rows));
         row_action ("sub-update", () => subscriptions.update (menu_group));
         row_action ("sub-settings", () => subscriptions.edit (menu_group));
@@ -341,10 +342,12 @@ public class Flint.ServersPage : Object, Flint.Page {
             m.append_section (null, bottom);
         } else {
             menu_rows = action_rows (item.server);
+            var can_move = all_manual (menu_rows);
             enable ("use", menu_rows.length == 1);
             enable ("measure", menu_rows.length > 0);
             enable ("copy-link", menu_rows.length == 1);
             enable ("qr", menu_rows.length == 1);
+            enable ("move-group", can_move);
             enable ("delete", menu_rows.length > 0);
             var top = new Menu ();
             top.append (L.t ("Use This Server"), "row.use");
@@ -354,6 +357,9 @@ public class Flint.ServersPage : Object, Flint.Page {
             middle.append (L.t ("Copy Link"), "row.copy-link");
             if (Qr.available) {
                 middle.append (L.t ("Show QR Code…"), "row.qr");
+            }
+            if (can_move) {
+                middle.append (L.t ("Move to Group…"), "row.move-group");
             }
             m.append_section (null, middle);
             var bottom = new Menu ();
@@ -378,12 +384,20 @@ public class Flint.ServersPage : Object, Flint.Page {
         }
     }
 
+    public void toggle_group (string group) {
+        if (query.strip () != "") {
+            return;
+        }
+        window.prefs.toggle_collapsed (group);
+        update (false);
+    }
+
     public void update (bool force) {
         var s = agent.s;
         var all = s.view.servers;
         var needle = query.strip ().casefold ();
         var sb = new StringBuilder ();
-        sb.append_printf ("%s|%s|%s|%s|%s|%s|", s.loaded.to_string (), needle, order, tab, s.view.selected, L.current ());
+        sb.append_printf ("%s|%s|%s|%s|%s|%s|%s|", s.loaded.to_string (), needle, order, tab, s.view.selected, L.current (), window.prefs.collapsed_key ());
         foreach (var v in all) {
             sb.append (v.id).append (v.name).append (v.group).append (v.protocol).append (v.country).append_c (';');
         }
@@ -452,9 +466,12 @@ public class Flint.ServersPage : Object, Flint.Page {
                 if (members.length == 0 && (needle != "" || !(g in subscribed))) {
                     continue;
                 }
-                rows.add (new ServerItem.heading (g));
-                foreach (var v in members) {
-                    rows.add (new ServerItem.row (v));
+                var collapsed = needle == "" && window.prefs.is_collapsed (g);
+                rows.add (new ServerItem.heading (g, true, collapsed, collapsed ? members.length : 0));
+                if (!collapsed) {
+                    foreach (var v in members) {
+                        rows.add (new ServerItem.row (v));
+                    }
                 }
             }
         } else {
@@ -676,6 +693,103 @@ public class Flint.ServersPage : Object, Flint.Page {
     /// Measures every server the list shows, in its order.
     public void measure_all () {
         agent.measure (ids (shown_servers));
+    }
+
+    bool all_manual (Server[] rows) {
+        if (rows.length == 0) {
+            return false;
+        }
+        var view = agent.s.view;
+        foreach (var v in rows) {
+            if (view.subscription (v.group) != null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static void add_group_pill (Gtk.FlowBox pills, Adw.EntryRow entry, string label) {
+        var pill = new Gtk.Button.with_label (label);
+        pill.add_css_class ("group-pill");
+        pill.clicked.connect (() => {
+            entry.text = label;
+            entry.grab_focus ();
+        });
+        var child = new Gtk.FlowBoxChild ();
+        child.focusable = false;
+        child.halign = Gtk.Align.START;
+        child.child = pill;
+        pills.append (child);
+    }
+
+    void move_to_group (Server[] rows) {
+        if (!all_manual (rows)) {
+            return;
+        }
+        var server_ids = ids (rows);
+        var entry = new Adw.EntryRow ();
+        entry.title = L.t ("Group name");
+        entry.activates_default = true;
+
+        string[] choices = {};
+        var view = agent.s.view;
+        foreach (var v in view.servers) {
+            if (v.group != "" && v.group != "default" && view.subscription (v.group) == null && !(v.group in choices)) {
+                choices += v.group;
+            }
+        }
+        bool show_default = false;
+        foreach (var v in rows) {
+            if (v.group != "" && v.group != "default") {
+                show_default = true;
+                break;
+            }
+        }
+
+        Gtk.Widget extra = Ui.boxed ({ entry });
+        if (choices.length > 0 || show_default) {
+            var pills = new Gtk.FlowBox ();
+            pills.selection_mode = Gtk.SelectionMode.NONE;
+            pills.halign = Gtk.Align.FILL;
+            pills.min_children_per_line = 1;
+            pills.max_children_per_line = 6;
+            pills.column_spacing = 6;
+            pills.row_spacing = 6;
+            foreach (var g in choices) {
+                add_group_pill (pills, entry, g);
+            }
+            if (show_default) {
+                var reset_pill = new Gtk.Button.with_label (L.t ("Added by Hand"));
+                reset_pill.add_css_class ("group-pill");
+                reset_pill.clicked.connect (() => {
+                    entry.text = "";
+                });
+                pills.append (reset_pill);
+            }
+            var box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
+            box.append (extra);
+            box.append (pills);
+            extra = box;
+        }
+
+        var dialog = new Adw.AlertDialog (L.t ("Move to Group"), L.t ("Choose an existing group or type a new name. Leave empty for Added by Hand."));
+        dialog.body_use_markup = false;
+        dialog.extra_child = extra;
+        dialog.add_response ("cancel", L.t ("Cancel"));
+        dialog.add_response ("move", L.t ("Move"));
+        dialog.set_response_appearance ("move", Adw.ResponseAppearance.SUGGESTED);
+        dialog.default_response = "move";
+        dialog.close_response = "cancel";
+        Ui.choose.begin (dialog, (obj, res) => {
+            if (Ui.choose.end (res) != "move") {
+                return;
+            }
+            var target = entry.text.strip ();
+            var r = new Request ("setGroup");
+            r.servers = server_ids;
+            r.group = target;
+            agent.do.begin (r, false);
+        });
     }
 
     void delete_rows (Server[]? given) {

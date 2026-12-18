@@ -17,10 +17,13 @@ public sealed class ServersPage : IPage
     readonly Ui.Empty empty = new("");
     readonly Border dropRing = new() { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(2), Margin = new Thickness(6), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     List<string> tabGroups = new();
+    readonly Dictionary<string, int> collapsedCounts = new();
     string tabsLang = "";
     string query = "";
     string key = "";
-    bool fillingTabs, fixing;
+    string activeNeedle = "";
+    string? refocusChevronGroup;
+    bool fillingTabs, fixing, collapsibleGroups;
 
     public static readonly (string, string)[] Orders = { ("added", "As Added"), ("name", "By Name"), ("latency", "By Latency") };
 
@@ -102,6 +105,8 @@ public sealed class ServersPage : IPage
         var needle = query.Trim().ToLowerInvariant();
         var sb = new StringBuilder();
         sb.Append(s.Loaded).Append(needle).Append('|').Append(Order).Append('|').Append(Tab).Append('|').Append(s.View.Selected).Append('|').Append(Ui.Dark).Append('|').Append(L.Lang);
+        if (window.Prefs.CollapsedGroups is { } collapsed && collapsed.Count > 0)
+            sb.Append('|').Append(string.Join("\0", collapsed.OrderBy(x => x, StringComparer.Ordinal)));
         foreach (var v in all) sb.Append(v.Id).Append(v.Name).Append(v.Group).Append(v.Protocol).Append(v.Country).Append(';');
         foreach (var sub in s.View.Subscriptions) sb.Append(sub.Name).Append(sub.Updated).Append(sub.Used).Append(sub.Total).Append(sub.Expire).Append(sub.Problem).Append(';');
         // The order by latency moves rows as results come; other orders do not.
@@ -136,6 +141,9 @@ public sealed class ServersPage : IPage
             if (!groups.Contains(g)) groups.Insert(groups.Count - subscriptions.Count, g);
         UpdateTabs(groups);
         var current = tabGroups.Contains(Tab) ? Tab : "";
+        collapsibleGroups = current.Length == 0 && (groups.Count > 1 || subscriptions.Count > 0);
+        activeNeedle = needle;
+        collapsedCounts.Clear();
         var rows = new List<object>();
         if (current.Length > 0)
         {
@@ -150,7 +158,8 @@ public sealed class ServersPage : IPage
                 var members = shown.Where(v => v.Group == g).ToList();
                 if (members.Count == 0 && (needle.Length > 0 || !subscriptions.Contains(g))) continue;
                 rows.Add(g);
-                rows.AddRange(members);
+                if (needle.Length == 0 && IsCollapsed(g)) collapsedCounts[g] = members.Count;
+                else rows.AddRange(members);
             }
         }
         else rows.AddRange(shown);
@@ -159,19 +168,28 @@ public sealed class ServersPage : IPage
         Updating = string.Join(",", s.Updating);
         fixing = true;
         list.Items.Clear();
+        Button? focusChevron = null;
         foreach (var row in rows)
         {
             var item = row is Server v ? ServerRow(v) : GroupRow((string)row);
             list.Items.Add(item);
             if (row is Server v2 && chosen.Contains(v2.Id)) list.SelectedItems.Add(item);
+            else if (row is string g && g == refocusChevronGroup && item.Content is Grid headerGrid)
+                focusChevron = headerGrid.Children.OfType<Button>().FirstOrDefault(b => (string?)b.Tag == "chevron");
         }
         fixing = false;
+        refocusChevronGroup = null;
 
         list.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (offset > 0)
         {
             list.UpdateLayout();
             Scroller()?.ScrollToVerticalOffset(offset);
+        }
+        if (focusChevron != null)
+        {
+            if (offset <= 0) list.UpdateLayout();
+            focusChevron.Focus();
         }
         if (!s.Loaded) empty.Hide();
         else if (all.Count == 0)
@@ -300,22 +318,63 @@ public sealed class ServersPage : IPage
         }
     }
 
+    bool IsCollapsed(string group) => window.Prefs.CollapsedGroups?.Contains(group) == true;
+
+    void ToggleGroup(string group, bool refocusChevron = false)
+    {
+        if (query.Trim().Length > 0) return;
+        var collapsed = window.Prefs.CollapsedGroups ??= new List<string>();
+        if (!collapsed.Remove(group)) collapsed.Add(group);
+        window.SavePrefs();
+        if (refocusChevron) refocusChevronGroup = group;
+        Update(true);
+    }
+
+    static bool IsInButton(object? source, DependencyObject stop)
+    {
+        var node = source as DependencyObject;
+        while (node != null && node != stop)
+        {
+            if (node is Button) return true;
+            node = node is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(node)
+                : LogicalTreeHelper.GetParent(node);
+        }
+        return false;
+    }
+
     /// The heading of a group. For a subscription it says how fresh it is and
     /// what the provider told about the account, and reads it again.
     ListBoxItem GroupRow(string name)
     {
         var s = A.S;
-        var grid = Ui.Columns(Ui.Auto, -1, Ui.Auto);
+        var titleText = name == "default" ? L.T("Added by Hand") : name;
+        var visuallyCollapsed = collapsibleGroups && activeNeedle.Length == 0 && IsCollapsed(name);
+        var grid = Ui.Columns(Ui.Auto, Ui.Auto, -1, Ui.Auto, Ui.Auto);
         grid.Height = 30;
         grid.Margin = new Thickness(0, 6, 0, 0);
+        if (collapsibleGroups)
+        {
+            var chevron = new Button
+            {
+                Content = Ui.Glyph(visuallyCollapsed ? "\uE76C" : "\uE70D", 10, Ui.Secondary),
+                Padding = new Thickness(4),
+                Style = Ui.Style("SubtleButton"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Tag = "chevron",
+            };
+            System.Windows.Automation.AutomationProperties.SetName(chevron, titleText);
+            chevron.Click += (_, _) => ToggleGroup(name, refocusChevron: chevron.IsKeyboardFocused);
+            grid.Children.Add(chevron);
+        }
         // "default" is where servers added by hand go; people need not see the word.
-        grid.Children.Add(Ui.Text(name == "default" ? L.T("Added by Hand") : name, 12, Ui.Semibold, Ui.Secondary));
+        Ui.Place(grid, Ui.Text(titleText, 12, Ui.Semibold, Ui.Secondary), 1, collapsibleGroups ? 4 : 0);
         var sub = s.View.Subscriptions.FirstOrDefault(x => x.Name == name);
         if (sub != null)
         {
             var about = Ui.Text(About(sub), 11, null, sub.Problem.Length == 0 ? Ui.Tertiary : Ui.Brush(Tint.Orange));
             Ui.Tip(about, sub.Problem.Length == 0 ? sub.Host : sub.Problem);
-            Ui.Place(grid, about, 1, 8);
+            Ui.Place(grid, about, 2, 8);
             FrameworkElement action;
             if (s.Updating.Contains(name)) action = Spinner.Running(16);
             else
@@ -325,9 +384,20 @@ public sealed class ServersPage : IPage
                 refresh.Click += (_, _) => UpdateSubscription(name);
                 action = refresh;
             }
-            Ui.Place(grid, action, 2, 8);
+            Ui.Place(grid, action, 4, 8);
         }
+        if (visuallyCollapsed && collapsedCounts.TryGetValue(name, out var count))
+            Ui.Place(grid, Ui.Text(L.N("%d servers", count), 11, null, Ui.Tertiary), 3, 8);
         var item = new ListBoxItem { Content = grid, Tag = name, Padding = new Thickness(10, 0, 10, 0), MinHeight = 30, Focusable = false };
+        if (collapsibleGroups)
+        {
+            item.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (IsInButton(e.OriginalSource, item)) return;
+                e.Handled = true;
+                ToggleGroup(name);
+            };
+        }
         if (sub != null)
         {
             var menu = new ContextMenu();
@@ -368,14 +438,51 @@ public sealed class ServersPage : IPage
     void ServerMenu(ContextMenu menu, Server clicked)
     {
         var rows = ActionRows(clicked);
+        var subNames = new HashSet<string>(A.S.View.Subscriptions.Select(x => x.Name));
+        bool allManual = rows.Count > 0 && rows.All(v => !subNames.Contains(v.Group));
         menu.Items.Clear();
         menu.Items.Add(Ui.Item(L.T("Use This Server"), () => A.SelectServer(rows[0].Id), enabled: rows.Count == 1));
         menu.Items.Add(Ui.Item(L.T("Test Latency"), () => A.Measure(rows.Select(v => v.Id)), enabled: rows.Count > 0));
         menu.Items.Add(new Separator());
         menu.Items.Add(Ui.Item(L.T("Copy Link"), () => WithLink(rows, (_, link) => CopyLink(link)), enabled: rows.Count == 1));
         menu.Items.Add(Ui.Item(L.T("Show QR Code…"), () => WithLink(rows, (v, link) => _ = QrDialog.Show(v.Name, link)), enabled: rows.Count == 1));
+        if (allManual)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Ui.Item(L.T("Move to Group…"), () => MoveToGroup(rows)));
+        }
         menu.Items.Add(new Separator());
         menu.Items.Add(Ui.Item(L.T("Delete"), () => Delete(clicked), "Del", rows.Count > 0));
+    }
+
+    async void MoveToGroup(List<Server> targets)
+    {
+        if (targets.Count == 0) return;
+        var subNames = new HashSet<string>(A.S.View.Subscriptions.Select(x => x.Name));
+        var groups = A.S.View.Servers
+            .Select(v => v.Group)
+            .Where(g => !string.IsNullOrEmpty(g) && g != "default" && !subNames.Contains(g))
+            .Distinct()
+            .ToList();
+        var combo = new ComboBox { IsEditable = true, MinWidth = 380 };
+        foreach (var g in groups) combo.Items.Add(g);
+        var dialog = new Dialog
+        {
+            Title = L.T("Move to Group"),
+            Content = Ui.Column(10,
+                Ui.Text(L.T("Choose an existing group or type a new name. Leave empty for Added by Hand."), 13, null, Ui.Secondary, wrap: true),
+                combo),
+            Primary = L.T("Move"),
+            Close = L.T("Cancel"),
+        };
+        if (!await Dialogs.Show(dialog)) return;
+        var targetGroup = (combo.Text ?? "").Trim();
+        await A.Do(new Request
+        {
+            Op = "setGroup",
+            Servers = targets.Select(s => s.Id).ToArray(),
+            Group = targetGroup,
+        });
     }
 
     async void CopyLink(string link)

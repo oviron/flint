@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -242,6 +243,97 @@ func remove(state *store.State, id string) error {
 		state.Selected = ""
 	}
 	state.Servers = kept
+	return nil
+}
+
+// SetGroup moves manual servers to group (empty string returns them to
+// "default"). Server IDs and the selected server are preserved; colliding
+// names in the target group are disambiguated. Subscription-owned servers and
+// subscription group names are refused.
+func SetGroup(st *store.Store, ids []string, group string) error {
+	release, err := st.Hold()
+	if err != nil {
+		return err
+	}
+	defer release()
+	return st.Update(func(state *store.State) error {
+		return setGroup(state, ids, group)
+	})
+}
+
+func setGroup(state *store.State, ids []string, group string) error {
+	if len(ids) == 0 {
+		return say.New("no servers selected")
+	}
+	target := strings.TrimSpace(group)
+	if target == "" {
+		target = "default"
+	}
+	isSub := func(name string) bool {
+		for _, sub := range state.Subscriptions {
+			if sub.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	if isSub(target) {
+		return say.Errorf("group %q belongs to a subscription", target)
+	}
+
+	seen := make(map[string]bool, len(ids))
+	order := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			order = append(order, id)
+		}
+	}
+	if len(order) == 0 {
+		return say.New("no servers selected")
+	}
+
+	byID := make(map[string]int, len(state.Servers))
+	for i, e := range state.Servers {
+		byID[e.ID] = i
+	}
+	for _, id := range order {
+		idx, ok := byID[id]
+		if !ok {
+			return say.New("no such server")
+		}
+		if isSub(state.Servers[idx].Group) {
+			return say.New("servers from a subscription cannot be moved")
+		}
+	}
+
+	taken := make(map[string]bool)
+	for _, e := range state.Servers {
+		if e.Group == target {
+			taken[e.Name] = true
+		}
+	}
+
+	for _, id := range order {
+		idx := byID[id]
+		e := &state.Servers[idx]
+		if e.Group == target {
+			continue
+		}
+		name := e.Name
+		if taken[name] {
+			for n := 2; ; n++ {
+				candidate := fmt.Sprintf("%s (%d)", e.Name, n)
+				if !taken[candidate] {
+					name = candidate
+					break
+				}
+			}
+		}
+		e.Group = target
+		e.Name = name
+		taken[name] = true
+	}
 	return nil
 }
 

@@ -190,7 +190,7 @@ final class Model {
     /// what runs, "do" for the rest, "aside" for quick reads beside the
     /// changes, "subscription" for what waits for a provider. A quiet
     /// request's error goes to done alone.
-    private func request(_ line: String, _ request: [String: String], quiet: Bool = false, then done: ((Reply) -> Void)? = nil) {
+    private func request(_ line: String, _ request: [String: Any], quiet: Bool = false, then done: ((Reply) -> Void)? = nil) {
         send(line, ["request": request, "quiet": quiet], then: done)
     }
 
@@ -263,6 +263,10 @@ final class Model {
 
     func remove(servers: [String]) {
         for id in servers { request("do", ["op": "remove", "server": id]) }
+    }
+
+    func setGroup(_ group: String, servers: [String]) {
+        request("do", ["op": "setGroup", "servers": servers, "group": group])
     }
 
     func importServers(_ text: String, then done: @escaping (ImportResult?, String?) -> Void) {

@@ -8,6 +8,7 @@ public class Flint.Prefs : Object {
     public string server_order = "added";
     /// Captain Flint's icon in place of the app's own.
     public bool pirate_icon;
+    public GenericSet<string> collapsed_groups = new GenericSet<string> (str_hash, str_equal);
 
     string path;
 
@@ -34,8 +35,37 @@ public class Flint.Prefs : Object {
                 server_order = order;
             }
             pirate_icon = J.flag (o, "pirateIcon");
+            foreach (var g in J.strings (o, "collapsedGroups")) {
+                if (g != "") {
+                    collapsed_groups.add (g);
+                }
+            }
         } catch (Error e) {
         }
+    }
+
+    public bool is_collapsed (string group) {
+        return collapsed_groups.contains (group);
+    }
+
+    public void toggle_collapsed (string group) {
+        if (collapsed_groups.contains (group)) {
+            collapsed_groups.remove (group);
+        } else {
+            collapsed_groups.add (group);
+        }
+        save ();
+    }
+
+    public string collapsed_key () {
+        var list = new GenericArray<string> ();
+        collapsed_groups.foreach ((g) => list.add (g));
+        list.sort_with_data ((a, b) => strcmp (a, b));
+        var sb = new StringBuilder ();
+        foreach (var g in list) {
+            sb.append (g).append_c ('\n');
+        }
+        return sb.str;
     }
 
     public void save () {
@@ -47,6 +77,9 @@ public class Flint.Prefs : Object {
         b.set_member_name ("serverTab").add_string_value (server_tab);
         b.set_member_name ("serverOrder").add_string_value (server_order);
         b.set_member_name ("pirateIcon").add_boolean_value (pirate_icon);
+        b.set_member_name ("collapsedGroups").begin_array ();
+        collapsed_groups.foreach ((g) => b.add_string_value (g));
+        b.end_array ();
         b.end_object ();
         try {
             DirUtils.create_with_parents (Path.get_dirname (path), 0700);
