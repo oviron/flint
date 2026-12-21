@@ -211,9 +211,9 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 
 | Line | mihomo | What it is |
 | :--- | :--- | :--- |
-| `compat` *(built in, recommended)* | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.35-compat.2` | Current browser TLS fingerprints (Chrome 155, Firefox 158) and fixes for Xray-core servers |
+| `compat` *(built in, recommended)* | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.35-compat.3` | Current browser TLS fingerprints (Chrome 155, Firefox 158) and fixes for Xray-core servers |
 | `mainline` | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) `v1.19.35` | Upstream mihomo as released. It has no Chrome 155 fingerprint, which Flint writes for servers that ask for `chrome`; this core runs them as `chrome` (Chrome 133) and says so in its log |
-| `full` | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.35-full.1` | `compat` plus the fork's Xray client features (Finalmask, Mux.Cool, MASQUE, XDRIVE). Flint's import does not write their settings yet, so for imported servers it runs as `compat` |
+| `full` | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.35-full.2` | `compat` plus the fork's Xray client features (Finalmask, Mux.Cool, MASQUE, XDRIVE). Flint's import does not write their settings yet, so for imported servers it runs as `compat` |
 
 - **Choosing:** **Settings › System › Core**, or `flintctl core use mainline | full | compat`. The choice takes effect at the next connection; Flint does not drop a running connection, and with it the leak guard, to switch. In TUN the helper has to be installed again with the chosen core, which Flint asks for before the tunnel starts; until then the tunnel runs the core the helper has, also when started another way, as by `flintctl on`.
 - **Where the cores come from:** the release workflow builds each line for every system from this repository (`scripts/cores.sh`, the module files in `internal/cores/lines`) as `Flint-<version>-core-<line>-<os>-<arch>.gz`, listed in the signed `SHA256SUMS`. A core speaks Flint's own protocol, so Flint takes one only from the release of its own version and downloads it again after an update. A build made by hand has only the built-in core.
