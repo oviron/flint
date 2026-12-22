@@ -155,4 +155,4 @@ require (
 // The core is the compat layer of the fork; the phone runs the same one.
 replace github.com/metacubex/utls => github.com/oviron/utls v1.9.0-oviron.6
 
-replace github.com/metacubex/mihomo => github.com/oviron/mihomo v1.19.35-full.3
+replace github.com/metacubex/mihomo => github.com/oviron/mihomo v1.19.35-full.4
