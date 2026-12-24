@@ -39,7 +39,7 @@
 
 Flint объединяет общий Go-движок и нативный интерфейс под каждую систему: **AppKit** на macOS, **WPF** (.NET Framework 4.8) на Windows и **GTK 4 с libadwaita** на Linux. Без Electron, WebView и встроенных рантаймов: при закрытии окно освобождает память, а клиент остаётся в строке меню или в трее.
 
-Внутри работает слой `compat` ядра [oviron/mihomo](https://github.com/oviron/mihomo) (mihomo v1.19.35), то же ядро, что и в Android-приложении [oviron/flint-android](https://github.com/oviron/flint-android). В **Настройках › Система › Ядро** можно переключиться на mihomo из основного репозитория или на слой `full`.
+Внутри работает слой `compat` ядра [oviron/mihomo](https://github.com/oviron/mihomo) (mihomo v1.19.36), то же ядро, что и в Android-приложении [oviron/flint-android](https://github.com/oviron/flint-android). В **Настройках › Система › Ядро** можно переключиться на mihomo из основного репозитория или на слой `full`.
 
 ## Возможности
 
@@ -211,9 +211,9 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 
 | Линия | mihomo | Что это |
 | :--- | :--- | :--- |
-| `compat` *(встроенное, рекомендуется)* | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.35-compat.7` | Актуальные TLS-отпечатки браузеров (Chrome 155, Firefox 158) и исправления для серверов Xray-core |
-| `mainline` | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) `v1.19.35` | mihomo в том виде, в каком его выпускают авторы. В нём нет отпечатка Chrome 155, который Flint записывает серверам, просящим `chrome`; это ядро запускает их как `chrome` (Chrome 133) и пишет об этом в журнал |
-| `full` | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.35-full.5` | `compat` и клиентские функции Xray из форка (Finalmask, Mux.Cool, MASQUE, XDRIVE). Импорт Flint пока не записывает их настройки, поэтому импортированные серверы работают как на `compat` |
+| `compat` *(встроенное, рекомендуется)* | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.36-compat.1` | Актуальные TLS-отпечатки браузеров (Chrome 155, Firefox 158) и исправления для серверов Xray-core |
+| `mainline` | [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) `v1.19.36` | mihomo в том виде, в каком его выпускают авторы. В нём нет отпечатка Chrome 155, который Flint записывает серверам, просящим `chrome`; это ядро запускает их как `chrome` (Chrome 133) и пишет об этом в журнал |
+| `full` | [oviron/mihomo](https://github.com/oviron/mihomo) `v1.19.36-full.1` | `compat` и клиентские функции Xray из форка (Finalmask, Mux.Cool, MASQUE, XDRIVE). Импорт Flint пока не записывает их настройки, поэтому импортированные серверы работают как на `compat` |
 
 - **Выбор:** **Настройки › Система › Ядро** или `flintctl core use mainline | full | compat`. Выбор начинает работать со следующего подключения: ради смены ядра Flint не разрывает работающее соединение, а вместе с ним и защиту от утечек. Для TUN помощник нужно установить заново с выбранным ядром, Flint попросит об этом перед запуском туннеля; до этого туннель работает на ядре помощника, в том числе если запустить его иначе, например `flintctl on`.
 - **Откуда берутся ядра:** релизный workflow собирает каждую линию для каждой системы из этого репозитория (`scripts/cores.sh`, файлы модулей в `internal/cores/lines`) как `Flint-<версия>-core-<линия>-<система>-<архитектура>.gz` и вносит в подписанный `SHA256SUMS`. Ядро говорит на собственном протоколе Flint, поэтому Flint берёт его только из релиза своей версии и после обновления скачивает заново. В сборке, сделанной вручную, есть только встроенное ядро.

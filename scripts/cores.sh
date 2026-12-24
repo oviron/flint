@@ -31,7 +31,7 @@ lines_dir="$root/internal/cores/lines"
 # into it. A new fork release is a change of the version here.
 lines=(
 	"mainline -dropreplace=github.com/metacubex/mihomo -dropreplace=github.com/metacubex/utls"
-	"full -replace=github.com/metacubex/mihomo=github.com/oviron/mihomo@v1.19.35-full.5"
+	"full -replace=github.com/metacubex/mihomo=github.com/oviron/mihomo@v1.19.36-full.1"
 )
 
 # The same tags as CORE_TAGS in the Makefile.
