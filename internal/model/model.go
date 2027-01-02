@@ -7,7 +7,9 @@ package model
 
 import (
 	"os"
+	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/flint-proxy/flint/internal/bridge"
 	"github.com/flint-proxy/flint/internal/helper"
 	"github.com/flint-proxy/flint/internal/telemetry"
+	"github.com/flint-proxy/flint/l10n"
 )
 
 // HistoryLength is how many seconds of traffic the graph shows.
@@ -52,6 +55,9 @@ type Snapshot struct {
 	Test bool `json:"test"`
 	// Loaded: the first answers came.
 	Loaded bool `json:"loaded"`
+	// ShareNote is the line under the "Share the tunnel" switch: what sharing
+	// is doing right now, or what it does on this system when idle.
+	ShareNote string `json:"shareNote"`
 }
 
 // Model holds the state and does what the front ends ask.
@@ -221,6 +227,7 @@ func (m *Model) Snapshot() Snapshot {
 		HelperReady: m.helperReady(),
 		Test:        os.Getenv("FLINT_HELPER_SOCK") != "" || os.Getenv("FLINT_HOME") != "",
 		Loaded:      m.haveView && m.haveStatus,
+		ShareNote:   shareNote(m.Lang, runtime.GOOS, m.status),
 	}
 	if s.History == nil {
 		s.History = [][2]int64{}
@@ -238,6 +245,9 @@ func (m *Model) Snapshot() Snapshot {
 	}
 	if s.View.Subscriptions == nil {
 		s.View.Subscriptions = []app.Subscription{}
+	}
+	if s.Status.ShareTargets == nil {
+		s.Status.ShareTargets = []string{}
 	}
 	for id, d := range m.delays {
 		s.Delays[id] = d
@@ -850,4 +860,33 @@ func (m *Model) askExit() {
 			m.Refresh()
 		}
 	})
+}
+
+// shareNote is the subtitle under "Share the tunnel": what sharing does on
+// this system, or what it is doing right now while TUN runs shared.
+func shareNote(lang, goos string, st bridge.Status) string {
+	if st.Running && st.Mode == helper.ModeTUN && st.Share {
+		if st.ShareProblem != "" {
+			return st.ShareProblem
+		}
+		if len(st.ShareTargets) > 0 {
+			return l10n.F(lang, "Active: %@", strings.Join(st.ShareTargets, ", "))
+		}
+		switch goos {
+		case "darwin":
+			return l10n.T(lang, "Waiting for Internet Sharing…")
+		case "windows":
+			return l10n.T(lang, "Waiting for Mobile Hotspot or Internet Connection Sharing…")
+		default:
+			return l10n.T(lang, "Waiting for a hotspot or a shared connection…")
+		}
+	}
+	switch goos {
+	case "darwin":
+		return l10n.T(lang, "Route devices connected through Internet Sharing (Wi-Fi or cable) through TUN, with IPv6 and direct leaks blocked.")
+	case "windows":
+		return l10n.T(lang, "Route devices connected through Mobile Hotspot or Internet Connection Sharing through TUN, with IPv6 and direct leaks blocked.")
+	default:
+		return l10n.T(lang, "Route devices connected through Wi-Fi Hotspot or shared connections through TUN, with IPv6 and direct leaks blocked.")
+	}
 }

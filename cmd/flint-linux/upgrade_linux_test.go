@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -73,7 +74,11 @@ func TestKeepOn(t *testing.T) {
 	for _, s := range []bridge.Status{{}, {Installed: true, Outdated: true}, {Installed: true, Outdated: true, Blocked: true, Mode: "tun"}} {
 		e.set(s)
 		m.RefreshStatus()
-		settle(t, m, "read", func() bool { return m.Snapshot().Status == s })
+		settle(t, m, "read", func() bool {
+			got := m.Snapshot().Status
+			got.ShareTargets = nil
+			return reflect.DeepEqual(got, s)
+		})
 		if !h.on.Load() {
 			t.Fatalf("%+v made it off", s)
 		}

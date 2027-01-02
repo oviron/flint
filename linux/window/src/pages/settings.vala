@@ -14,6 +14,7 @@ public class Flint.SettingsView : Object, Flint.Page {
     Gtk.Stack stack;
     Adw.SwitchRow protect;
     Adw.SwitchRow lan;
+    Adw.SwitchRow share;
     Adw.SwitchRow login;
     Adw.SwitchRow auto_connect;
     Adw.SwitchRow pirate;
@@ -68,6 +69,7 @@ public class Flint.SettingsView : Object, Flint.Page {
         stack = null;
         protect = null;
         lan = null;
+        share = null;
         login = null;
         auto_connect = null;
         pirate = null;
@@ -149,7 +151,9 @@ public class Flint.SettingsView : Object, Flint.Page {
                 apply.begin ("dns", value);
             }
         });
-        network_page.add (group ({ field_row (L.t ("DNS in TUN mode"), L.t ("Resolves names for what goes through the tunnel."), dns.entry) }));
+        share = switch_row (L.t ("Share the tunnel"), null,
+            (on) => apply.begin ("share", on ? "on" : "off"));
+        network_page.add (group ({ field_row (L.t ("DNS in TUN mode"), L.t ("Resolves names for what goes through the tunnel."), dns.entry), share }));
 
         login = switch_row (L.t ("Launch at Login"), null, (on) => {
             agent.set_login.begin (on, (obj, res) => {
@@ -483,6 +487,9 @@ public class Flint.SettingsView : Object, Flint.Page {
         auth_row.sensitive = s.view.lan && !s.busy;
         show_field (dns, s.view.dns);
         dns.entry.sensitive = !s.busy;
+        share.active = s.view.share;
+        share.sensitive = !s.busy;
+        share.subtitle = s.share_note;
         show_update ();
         cores.update ();
         show_telemetry ();

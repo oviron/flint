@@ -88,11 +88,27 @@ menu of Windows and Linux (`internal/tray`).
   helper accepts only the server shape `ingest` produces and rules `policy`
   produces. A new server field or rule type has to be added to those checks.
 - "On" means the tunnel device exists, not that the core accepted a config.
+- Sharing the tunnel (`Share`) works in `tun` only; elsewhere it is kept but
+  inert, like DNS. The guard takes `GuardOptions` (the device, protection,
+  sharing and the shared interfaces the helper finds every 3 s) and is
+  declarative on every system: `Engage` brings the rules, forwarding and the
+  system's sharing to what the options say, and `Release` undoes what Flint
+  set from the state it wrote under `StateDir()`, also after a crash (on
+  macOS it turns IPv4 forwarding back off only if it turned it on and
+  Internet Sharing is no longer active). While
+  the core runs, shared devices leave only through the tunnel, with
+  protection or without; with it they stay blocked while the core is down.
+  A problem of the sharing alone does not fail the guard: the shared devices
+  are blocked and `ShareReporter` says why.
+- A change to the helper's protocol or guard raises `helper.Version`, so the
+  apps ask to install the helper again.
+- A setting the tunnel runs with is named in `control` of `internal/agent`
+  too, or `flintctl` changes it without the window reading the result.
 - While connected, a change made through `app.change` (the chosen server and
-  policy, mode, port, LAN, auth, DNS, protection) is kept only after what runs
-  has taken it: an edit the core refuses, such as a port another program
-  holds, is not written, or the next change of anything would apply it
-  unasked. The rules of the policy in use (`WritePolicy`) go the same way.
+  policy, mode, port, LAN, auth, DNS, protection, sharing) is kept only after
+  what runs has taken it: an edit the core refuses, such as a port another
+  program holds, is not written, or the next change of anything would apply
+  it unasked. The rules of the policy in use (`WritePolicy`) go the same way.
   Settings of the app alone, such as connecting at launch, are written
   directly.
 - Every step that changes what runs and what is kept holds the store
@@ -130,6 +146,8 @@ menu of Windows and Linux (`internal/tray`).
   code. The Linux parts are here too: the nftables guard (`table inet
   flint`), the system proxy of GNOME and KDE, which the app sets as the user,
   and the check of who connects to the socket (`SO_PEERCRED`).
+  `share_*.go` find the interfaces the system shares its connection on
+  and, per system, turn on forwarding, ICS and the routing rules for them.
 - `internal/store` — state on disk (`~/.config/flint` on Linux); `$FLINT_HOME`
   overrides the directory and marks the windows as a test, and a file named
   `portable` beside the program puts it in `data\` next to it.
@@ -260,7 +278,8 @@ with `GDK_BACKEND=wayland`; `weston-screenshooter` takes the picture, and the
 window's actions are reachable on that bus (`org.gtk.Actions` of
 `io.github.oviron.flint` at `/io/github/oviron/flint/window/1`).
 `TestNftAcceptsTheRules` checks the guard with `nft -c` and runs only as root
-with `nft` installed; CI skips it.
+with `nft` installed, and `TestPfAcceptsTheRules` does it with `pfctl -n` on
+macOS; CI runs both as root.
 
 CI (`.github/workflows/ci.yml`) runs on `main` and pull requests into
 it, but not for changes to the READMEs, `LICENSE` or `docs/` alone. It runs
@@ -272,6 +291,11 @@ and the metainfo, runs lintian on the deb, and installs each x64 package in a
 clean Ubuntu, Fedora and Arch container, runs `flintctl version` and
 `flint-window --help`, checks the files and removes it. Nothing there starts
 the host, the window or the helper service.
+
+Builds of a pull request to try by hand: give it the label `test builds`, and
+`test-builds.yml` makes Flint Dev for macOS arm64, Windows x64 and Linux x64,
+with the released Concord core beside the built-in one, as artifacts of its
+run, again after each push while the label is there.
 
 A `v*` tag runs `release.yml`: the version comes from the tag, the notes from
 the tag's section in `CHANGELOG.md` (rename `[Unreleased]` to the version

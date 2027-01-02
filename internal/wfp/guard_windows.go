@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"runtime"
+	"slices"
 	"sync"
 	"unsafe"
 
@@ -34,6 +35,22 @@ type Rules struct {
 	// LocalV4 and LocalV6 are where traffic may go without the tunnel.
 	LocalV4 []netip.Prefix
 	LocalV6 []netip.Prefix
+	// ShareLUIDs are the interfaces the host shares its connection on.
+	// Nothing they send is forwarded but what ShareAllow lets into the
+	// tunnel device; their IPv6 is never forwarded.
+	ShareLUIDs []uint64
+	// ShareAllow forwards between ShareLUIDs and the tunnel device. It is
+	// set only once forwarding and sharing are in place, so a half-made
+	// share stays closed.
+	ShareAllow bool
+}
+
+// closesDNS says whether names are kept from the resolvers outside the tunnel:
+// under the full guard, and while the tunnel is shared. Windows answers the
+// names of the shared devices itself and asks the resolvers of every adapter
+// for them, so without this they would leave past the tunnel from the host.
+func (r Rules) closesDNS() bool {
+	return r.Full || r.TunLUID != 0 && len(r.ShareLUIDs) > 0
 }
 
 // Guard holds one set of rules at a time.
@@ -112,6 +129,10 @@ func openSession() (uintptr, error) {
 }
 
 func install(session uintptr, r Rules) error {
+	// Condition values are addresses kept as integers: what they point at
+	// must neither move nor go until the transaction is done.
+	var pinner runtime.Pinner
+	defer pinner.Unpin()
 	bo := &baseObjects{}
 	var err error
 	if bo.provider, err = windows.GenerateGUID(); err != nil {
@@ -132,9 +153,15 @@ func install(session uintptr, r Rules) error {
 		return wrapErr(err)
 	}
 
-	layers := []windows.GUID{cFWPM_LAYER_ALE_AUTH_CONNECT_V6}
+	// closed are the layers where what no filter permits is refused; layers
+	// are all those with filters.
+	closed := []windows.GUID{cFWPM_LAYER_ALE_AUTH_CONNECT_V6}
 	if r.Full {
-		layers = append(layers, cFWPM_LAYER_ALE_AUTH_CONNECT_V4)
+		closed = append(closed, cFWPM_LAYER_ALE_AUTH_CONNECT_V4)
+	}
+	layers := closed
+	if !r.Full && r.closesDNS() {
+		layers = append(slices.Clone(closed), cFWPM_LAYER_ALE_AUTH_CONNECT_V4)
 	}
 
 	// The core goes anywhere: it carries the tunnel.
@@ -155,19 +182,17 @@ func install(session uintptr, r Rules) error {
 		return err
 	}
 	if r.TunLUID != 0 {
-		luid := r.TunLUID
 		device := []wtFwpmFilterCondition0{{
 			fieldKey:       cFWPM_CONDITION_IP_LOCAL_INTERFACE,
 			matchType:      cFWP_MATCH_EQUAL,
-			conditionValue: wtFwpConditionValue0{_type: cFWP_UINT64, value: uintptr(unsafe.Pointer(&luid))},
+			conditionValue: wtFwpConditionValue0{_type: cFWP_UINT64, value: pinned(&pinner, r.TunLUID)},
 		}}
 		if err := add(session, bo, "Permit the tunnel device", layers, 15, cFWP_ACTION_PERMIT, device); err != nil {
 			return err
 		}
-		runtime.KeepAlive(&luid)
 	}
 
-	if r.Full {
+	if r.closesDNS() {
 		// Names are resolved inside the tunnel or by the core, never by the
 		// resolver of the local network: a name is a leak too.
 		dns := []wtFwpmFilterCondition0{
@@ -179,6 +204,8 @@ func install(session uintptr, r Rules) error {
 		if err := add(session, bo, "Block DNS past the tunnel", layers, 14, cFWP_ACTION_BLOCK, dns); err != nil {
 			return err
 		}
+	}
+	if r.Full {
 		var v4 []wtFwpV4AddrAndMask
 		for _, p := range r.LocalV4 {
 			if !p.Addr().Is4() {
@@ -190,6 +217,7 @@ func install(session uintptr, r Rules) error {
 			})
 		}
 		if len(v4) > 0 {
+			pinner.Pin(&v4[0])
 			conditions := make([]wtFwpmFilterCondition0, len(v4))
 			for i := range v4 {
 				conditions[i] = wtFwpmFilterCondition0{
@@ -216,6 +244,7 @@ func install(session uintptr, r Rules) error {
 		v6 = append(v6, wtFwpV6AddrAndMask{addr: p.Masked().Addr().As16(), prefixLength: uint8(p.Bits())})
 	}
 	if len(v6) > 0 {
+		pinner.Pin(&v6[0])
 		conditions := make([]wtFwpmFilterCondition0, len(v6))
 		for i := range v6 {
 			conditions[i] = wtFwpmFilterCondition0{
@@ -236,8 +265,71 @@ func install(session uintptr, r Rules) error {
 		return err
 	}
 
+	for _, f := range shareFilters(r) {
+		if err := addForward(session, bo, &pinner, f); err != nil {
+			return err
+		}
+	}
+
 	// The rest is refused: IPv6 always, IPv4 under the full guard.
-	return add(session, bo, "Block the rest", layers, 0, cFWP_ACTION_BLOCK, nil)
+	return add(session, bo, "Block the rest", closed, 0, cFWP_ACTION_BLOCK, nil)
+}
+
+// forwardFilter is one filter of the forwarding layers: packets that arrive
+// on one interface and, when nexthop is set, leave on another.
+type forwardFilter struct {
+	name    string
+	layer   windows.GUID
+	weight  uint8
+	action  wtFwpActionType
+	arrival uint64
+	nexthop uint64 // 0: any
+}
+
+// shareFilters are the filters that keep the shared devices in the tunnel:
+// to and from the tunnel device they pass once sharing is allowed, the rest
+// they send is dropped.
+func shareFilters(r Rules) []forwardFilter {
+	var out []forwardFilter
+	for _, share := range r.ShareLUIDs {
+		if r.TunLUID != 0 && r.ShareAllow {
+			out = append(out,
+				forwardFilter{"Permit shared devices into the tunnel", cFWPM_LAYER_IPFORWARD_V4, 15, cFWP_ACTION_PERMIT, share, r.TunLUID},
+				forwardFilter{"Permit the tunnel to shared devices", cFWPM_LAYER_IPFORWARD_V4, 15, cFWP_ACTION_PERMIT, r.TunLUID, share})
+		}
+		out = append(out,
+			forwardFilter{"Block the rest of shared devices (IPv4)", cFWPM_LAYER_IPFORWARD_V4, 0, cFWP_ACTION_BLOCK, share, 0},
+			forwardFilter{"Block the rest of shared devices (IPv6)", cFWPM_LAYER_IPFORWARD_V6, 0, cFWP_ACTION_BLOCK, share, 0})
+	}
+	return out
+}
+
+// addForward adds one forwarding filter. The forwarding layers know the
+// arrival and next-hop interfaces only as the physical ones; the adapters of
+// Mobile Hotspot and of the tunnel are physical to Windows.
+func addForward(session uintptr, bo *baseObjects, pinner *runtime.Pinner, f forwardFilter) error {
+	conditions := []wtFwpmFilterCondition0{{
+		fieldKey:       cFWPM_CONDITION_IP_PHYSICAL_ARRIVAL_INTERFACE,
+		matchType:      cFWP_MATCH_EQUAL,
+		conditionValue: wtFwpConditionValue0{_type: cFWP_UINT64, value: pinned(pinner, f.arrival)},
+	}}
+	if f.nexthop != 0 {
+		conditions = append(conditions, wtFwpmFilterCondition0{
+			fieldKey:       cFWPM_CONDITION_IP_PHYSICAL_NEXTHOP_INTERFACE,
+			matchType:      cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{_type: cFWP_UINT64, value: pinned(pinner, f.nexthop)},
+		})
+	}
+	return add(session, bo, f.name, []windows.GUID{f.layer}, f.weight, f.action, conditions)
+}
+
+// pinned puts a copy of a LUID where it neither moves nor goes until the
+// pinner is unpinned, and returns its address for a condition value.
+func pinned(pinner *runtime.Pinner, luid uint64) uintptr {
+	p := new(uint64)
+	*p = luid
+	pinner.Pin(p)
+	return uintptr(unsafe.Pointer(p))
 }
 
 func add(session uintptr, bo *baseObjects, name string, layers []windows.GUID, weight uint8, action wtFwpActionType, conditions []wtFwpmFilterCondition0) error {

@@ -80,6 +80,25 @@ func TestStates(t *testing.T) {
 	}
 }
 
+// Sharing is told in every way it can stand, and only while a tunnel runs.
+func TestSharingIsTold(t *testing.T) {
+	s := bridge.Status{Installed: true, Running: true, Captured: true, Mode: "tun", Server: "a", Share: true}
+	for want, set := range map[string]func(*bridge.Status){
+		"sharing waits":                    func(*bridge.Status) {},
+		"shared with br0 (192.168.2.0/24)": func(s *bridge.Status) { s.ShareTargets = []string{"br0 (192.168.2.0/24)"} },
+		"not shared (pf is busy)":          func(s *bridge.Status) { s.ShareProblem = "pf is busy" },
+	} {
+		s := s
+		set(&s)
+		if got := toStatus(s); !got.Share || !strings.Contains(got.sentence(), want) {
+			t.Errorf("%s: %+v, %s", want, got, got.sentence())
+		}
+	}
+	if got := toStatus(bridge.Status{Installed: true}); got.Share || strings.Contains(got.sentence(), "shar") {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestServersAreFound(t *testing.T) {
 	s := Setup{Servers: []app.Server{{ID: "1", Name: "a"}, {ID: "2", Name: "b"}, {ID: "3", Name: "b"}}}
 	if got, err := s.server("a"); err != nil || got.ID != "1" {

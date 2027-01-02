@@ -1,0 +1,116 @@
+name: test-builds
+
+# Builds of a pull request to try by hand, made while it carries the label
+# "test builds": Flint Dev for macOS arm64, Windows x64 and Linux x64, which
+# runs beside an installed Flint with data and a helper of its own. They are
+# artifacts of the run, not a release: no copy of Flint is offered them. The
+# Concord core goes in beside the built-in one, since a copy without a release
+# downloads no core.
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+concurrency:
+  group: test-builds-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'test builds' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The patch release too: the runners' cached Go may lag behind a security fix.
+  GO_VERSION: '1.27.5'
+
+jobs:
+  build:
+    if: >-
+      contains(github.event.pull_request.labels.*.name, 'test builds') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'test builds')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: macos-arm64, runner: macos-26 }
+          - { system: windows-x64, runner: windows-latest, exe: .exe }
+          - { system: linux-x64, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The branch itself, so that the version names a commit of it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      # The core of the release the source stands at, which another revision of
+      # Concord would not be.
+      - name: The Concord core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="core-$(scripts/cores.sh release)"
+          mkdir concord-core
+          gh release download "$tag" -R flint-proxy/flint -D concord-core \
+            -p SHA256SUMS -p "Flint-$tag-concord-*-${{ matrix.system }}.gz"
+          cd concord-core
+          file=$(ls Flint-*.gz)
+          want=$(awk -v f="$file" '$2 == f || $2 == "*" f { print $1 }' SHA256SUMS)
+          got=$(openssl dgst -sha256 -r "$file" | cut -d' ' -f1)
+          if [ -z "$want" ] || [ "$want" != "$got" ]; then echo "::error::$file is not what SHA256SUMS says"; exit 1; fi
+          gzip -dc "$file" > "../flint-core-concord${{ matrix.exe }}"
+          cd ..
+          chmod +x "flint-core-concord${{ matrix.exe }}"
+          rm -r concord-core
+
+      - name: Build for macOS
+        if: runner.os == 'macOS'
+        run: |
+          make -j4 app-dev
+          codesign --verify --deep --strict "dist/Flint Dev.app"
+          "dist/Flint Dev.app/Contents/MacOS/flintctl" version
+          mkdir -p out dmg
+          ditto "dist/Flint Dev.app" "dmg/Flint Dev.app"
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Flint Dev" -srcfolder dmg -fs HFS+ -format UDZO out/Flint-Dev-macos-arm64.dmg
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          windows\build.ps1 -Arch x64 -Channel dev
+          & 'dist\windows\Flint Dev\flintctl.exe' version
+          if ($LASTEXITCODE -ne 0) { throw 'flintctl does not run' }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Compress-Archive -Path 'dist\windows\Flint Dev' -DestinationPath out\Flint-Dev-windows-x64.zip
+
+      - name: Build for Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            valac meson ninja-build pkg-config libgtk-4-dev libadwaita-1-dev \
+            libjson-glib-dev libqrencode-dev libzbar-dev
+          linux/build.sh --channel dev
+          dist/linux/flint-dev/flintctl version
+          mkdir -p out
+          # The archive keeps the programs executable, which an artifact does not.
+          tar -czf out/Flint-Dev-linux-x64.tar.gz -C dist/linux flint-dev
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Flint-Dev-${{ matrix.system }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 90

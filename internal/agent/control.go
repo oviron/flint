@@ -75,7 +75,7 @@ func (a *Agent) control(m Message, reply func(bridge.Reply)) {
 		a.Model.Turn(req.Op == "on", reply)
 	case "mode":
 		a.SetMode(req.Text, reply)
-	case "select", "port", "protect", "lan", "auth", "dns", "policyWrite", "policyWriteLists", "policyRemove":
+	case "select", "port", "protect", "lan", "share", "auth", "dns", "policyWrite", "policyWriteLists", "policyRemove":
 		a.Model.Change(req, true, reply)
 	case "delay", "exit", "log", "link", "stats", "close":
 		a.Model.Aside(req, reply)

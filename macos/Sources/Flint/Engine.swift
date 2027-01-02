@@ -43,6 +43,8 @@ struct EngineView: Decodable, Equatable {
     var auth = ""
     /// The resolver used under the tunnel.
     var dns = ""
+    /// In TUN mode, the devices Internet Sharing serves go through the tunnel.
+    var share = false
 }
 
 /// A group of servers that is read from an address. The address itself stays
@@ -124,6 +126,12 @@ struct TunnelStatus: Decodable, Equatable {
     var port = 0
     /// The running port is open to the local network too.
     var lan = false
+    /// The tunnel is shared with the devices on `shareTargets`, the shared
+    /// interfaces found ("bridge104 (192.168.2.0/24)"); none found means it
+    /// waits for Internet Sharing. `shareProblem` says why they are blocked.
+    var share = false
+    var shareTargets: [String] = []
+    var shareProblem = ""
     /// The helper runs another core than the chosen one: the tunnel takes the
     /// chosen one once the helper is installed again.
     var corePending: Bool? = nil
@@ -132,6 +140,7 @@ struct TunnelStatus: Decodable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case installed, outdated, running, captured, server, policy, since, guardProblem, blocked, mode, port, lan, corePending, core
+        case share, shareTargets, shareProblem
         case guard_ = "guard"
     }
 }

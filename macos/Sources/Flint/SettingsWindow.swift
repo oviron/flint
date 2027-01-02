@@ -215,6 +215,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let lan = NSSwitch()
     private let auth = NSTextField()
     private let dns = NSTextField()
+    private let share = NSSwitch()
+    private let shareNote = WrappingLabel(text: "")
     private let hotKey = HotKeyRecorder()
     private let removeHelper = NSButton(title: L("Remove"), target: nil, action: nil)
     private var removing = false
@@ -278,6 +280,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         dns.action = #selector(dnsChanged)
         (dns.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
         dns.widthAnchor.constraint(equalToConstant: 215).isActive = true
+        share.target = self
+        share.action = #selector(shareChanged)
+        shareNote.stringValue = Model.shared.shareNote
         removeHelper.target = self
         removeHelper.action = #selector(removeHelperClicked)
         updateButton.target = self
@@ -324,6 +329,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             ]),
             group([
                 row(L("DNS in TUN mode"), L("Resolves names for what goes through the tunnel."), dns),
+                row(WrappingLabel(text: L("Share the tunnel")), shareNote, share),
             ]),
         ])
         let backupButtons = NSStackView(views: [saveBackupButton, restoreBackupButton])
@@ -486,7 +492,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         (NSApp.delegate as? NSWindowDelegate)?.windowWillClose?(notification)
     }
-
     /// One row: what it is, a note under it when it needs one, and its control.
     private func row(_ title: String, _ note: String?, _ control: NSView) -> NSView {
         row(WrappingLabel(text: title), note.map { WrappingLabel(text: $0) }, control)
@@ -622,6 +627,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             sentDNS = nil
         }
         dns.isEnabled = !Model.shared.busy
+        share.state = Model.shared.view.share ? .on : .off
+        share.isEnabled = !Model.shared.busy
+        shareNote.stringValue = Model.shared.shareNote
         saveBackupButton.isEnabled = !Model.shared.busy
         restoreBackupButton.isEnabled = !Model.shared.busy
         updateUpdate()
@@ -813,6 +821,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         sentAuth = value
         Model.shared.setAuth(value)
     }
+
+    @objc private func shareChanged() { Model.shared.setShare(share.state == .on) }
 
     @objc private func dnsChanged() {
         let value = dns.stringValue.trimmingCharacters(in: .whitespaces)

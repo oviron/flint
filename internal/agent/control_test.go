@@ -105,6 +105,26 @@ func TestControlTakesTurns(t *testing.T) {
 	}
 }
 
+// A setting the tunnel runs with is a change: what runs is read again after
+// it, so that the window shows what came of it.
+func TestControlReadsWhatRunsAfterASetting(t *testing.T) {
+	for _, op := range []string{"select", "port", "protect", "lan", "share", "auth", "dns"} {
+		read := make(chan struct{}, 8)
+		do := controlled(t, "", func(req bridge.Request) bridge.Reply {
+			if req.Op == "status" {
+				read <- struct{}{}
+			}
+			return bridge.Reply{Status: &bridge.Status{}}
+		})
+		do(bridge.Request{Op: op, Text: "on"})
+		select {
+		case <-read:
+		case <-time.After(3 * time.Second):
+			t.Errorf("%s: the status was not read again", op)
+		}
+	}
+}
+
 // A portable copy and an installed one keep data of their own: a command for
 // one is not done in the other.
 func TestControlRefusesOtherData(t *testing.T) {

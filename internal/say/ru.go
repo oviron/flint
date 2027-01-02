@@ -221,6 +221,15 @@ var ru = map[string]string{
 	"the connection to the server closed between requests": "соединение с сервером закрылось между запросами",
 	"the connection is gone already":                       "соединение уже закрыто",
 
+	// Sharing the tunnel.
+	"the shared networks could not be looked up: %w":                                                            "не удалось узнать, какие сети раздаёт система: %w",
+	"IPv4 forwarding could not be turned on: %w":                                                                "не удалось включить пересылку IPv4: %w",
+	"the firewall of this Mac does not apply \"com.apple/*\" translation rules, so the tunnel cannot be shared": "брандмауэр этого Mac не применяет правила трансляции «com.apple/*», поэтому раздать туннель нельзя",
+	"the routing rule for the shared network could not be added: %w":                                            "не удалось добавить правило маршрутизации для раздаваемой сети: %w",
+	"the reverse path check on %s could not be relaxed: %w":                                                     "не удалось ослабить проверку обратного пути на %s: %w",
+	"Internet Connection Sharing could not be set up: %w":                                                       "не удалось настроить общий доступ к подключению к интернету: %w",
+	"Internet Connection Sharing already serves another connection, so the tunnel is not shared":                "общий доступ к подключению к интернету уже занят другим подключением, поэтому туннель не раздаётся",
+
 	// Crash reports and statistics.
 	"this copy sends nothing: only Flint's own builds send reports": "эта копия ничего не отправляет: отчёты отправляют только собственные сборки Flint",
 	"there is nowhere to send reports from this copy":               "этой копии некуда отправлять отчёты",

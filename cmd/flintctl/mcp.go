@@ -397,20 +397,20 @@ var mcpTools = []tool{
 	},
 	{
 		Name: "flint_settings", Title: "Change settings",
-		Description: "Changes the settings that are given; flint_list shows them. protect keeps traffic from leaving past the tunnel; lan opens the local port to the local network; dns is the resolver in tun mode, empty for the default.",
-		InputSchema: object(`"port":{"type":"integer","minimum":1,"maximum":65535},"protect":{"type":"boolean"},"lan":{"type":"boolean"},` +
+		Description: "Changes the settings that are given; flint_list shows them. protect keeps traffic from leaving past the tunnel; lan opens the local port to the local network; share sends the devices the system shares its connection with (a hotspot) through the tunnel, in tun mode only; dns is the resolver in tun mode, empty for the default.",
+		InputSchema: object(`"port":{"type":"integer","minimum":1,"maximum":65535},"protect":{"type":"boolean"},"lan":{"type":"boolean"},"share":{"type":"boolean"},` +
 			`"dns":{"type":"string","description":"An IP address, https://… or tls://…"},"autoConnect":{"type":"boolean","description":"Connect when the app starts"}`),
 		Annotations: hints{Idempotent: true},
 		run: with(func(a struct {
-			Port                      *int
-			Protect, LAN, AutoConnect *bool
-			DNS                       *string
+			Port                             *int
+			Protect, LAN, Share, AutoConnect *bool
+			DNS                              *string
 		}) (any, error) {
 			var changes []bridge.Request
 			if a.Port != nil {
 				changes = append(changes, bridge.Request{Op: "port", Text: fmt.Sprint(*a.Port)})
 			}
-			for op, on := range map[string]*bool{"protect": a.Protect, "lan": a.LAN, "autoConnect": a.AutoConnect} {
+			for op, on := range map[string]*bool{"protect": a.Protect, "lan": a.LAN, "share": a.Share, "autoConnect": a.AutoConnect} {
 				if on != nil {
 					changes = append(changes, bridge.Request{Op: op, Text: map[bool]string{true: "on", false: "off"}[*on]})
 				}

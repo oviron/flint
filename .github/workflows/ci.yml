@@ -92,6 +92,14 @@ jobs:
       - run: go vet ./...
       - name: go test (-race)
         run: go test -race ./...
+      # nft reads the rules of the guard as root, and loads none.
+      - name: nftables accepts the rules
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends nftables
+          go test -c -o helper.test ./internal/helper
+          sudo ./helper.test -test.run 'TestNftAcceptsTheRules' -test.v | tee nft.log
+          grep -q -- '--- PASS: TestNftAcceptsTheRules' nft.log
+          sudo rm -f helper.test nft.log
       # govulncheck for the Linux and Windows builds runs here in a few seconds.
       - name: govulncheck (linux and windows, amd64 and arm64)
         run: |
@@ -210,6 +218,13 @@ jobs:
         run: |
           go test ./...
           go test -race ./internal/helper/...
+      # pf reads the rules of the guard as root, and loads none.
+      - name: pf accepts the rules
+        run: |
+          go test -c -o helper.test ./internal/helper
+          sudo ./helper.test -test.run 'TestPfAcceptsTheRules' -test.v | tee pf.log
+          grep -q -- '--- PASS: TestPfAcceptsTheRules' pf.log
+          rm -f helper.test pf.log
       # The macOS app links the engine through cgo (./bridge), so darwin is
       # scanned on a Mac.
       - name: govulncheck (darwin/arm64)

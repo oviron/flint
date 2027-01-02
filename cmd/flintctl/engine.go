@@ -109,7 +109,13 @@ type Status struct {
 	Guard string `json:"guard,omitempty"`
 	// GuardProblem is why the guard is less than asked for.
 	GuardProblem string `json:"guardProblem,omitempty"`
-	Core         string `json:"core,omitempty"`
+	// Share: the tunnel is shared with the devices on ShareTargets, the
+	// networks the system shares; with none it waits for one. ShareProblem is
+	// why their devices are kept offline.
+	Share        bool     `json:"share,omitempty"`
+	ShareTargets []string `json:"shareTargets,omitempty"`
+	ShareProblem string   `json:"shareProblem,omitempty"`
+	Core         string   `json:"core,omitempty"`
 	// Helper is what the tunnel needs: "ready", "missing" or "outdated".
 	Helper string `json:"helper"`
 	App    bool   `json:"app"` // the app is open
@@ -148,6 +154,7 @@ func toStatus(s bridge.Status) Status {
 	}
 	out.Mode, out.Server, out.Policy, out.Since = s.Mode, s.Server, s.Policy, s.Since
 	out.LAN, out.Guard, out.GuardProblem = s.LAN, s.Guard, s.GuardProblem
+	out.Share, out.ShareTargets, out.ShareProblem = s.Share, s.ShareTargets, s.ShareProblem
 	if s.Port != 0 {
 		out.Proxy = localAddress(s.Port)
 	}
@@ -219,6 +226,7 @@ type Setup struct {
 	LAN           bool               `json:"lan"`
 	Password      bool               `json:"password"` // others on the network are asked for one
 	DNS           string             `json:"dns"`
+	Share         bool               `json:"share"` // the devices the system shares its connection with use the tunnel
 	AutoConnect   bool               `json:"autoConnect"`
 }
 
@@ -232,7 +240,7 @@ func readSetup() (Setup, error) {
 
 func toSetup(v app.View) Setup {
 	out := Setup{Servers: v.Servers, Selected: v.Selected, Policies: v.Policies, Policy: v.Policy, Mode: v.Mode, Port: v.Port,
-		Protect: v.Protect, LAN: v.LAN, Password: v.Auth != "", DNS: shownDNS(v.DNS), AutoConnect: v.AutoConnect,
+		Protect: v.Protect, LAN: v.LAN, Password: v.Auth != "", DNS: shownDNS(v.DNS), Share: v.Share, AutoConnect: v.AutoConnect,
 		Subscriptions: []app.Subscription{}}
 	for _, s := range v.Subscriptions {
 		out.Subscriptions = append(out.Subscriptions, withoutTokens(s))

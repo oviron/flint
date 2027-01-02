@@ -45,7 +45,7 @@ Under the hood, Flint runs [flint-proxy/mihomo](https://github.com/flint-proxy/m
 - **Three connection modes:**
   - **Port Only** *(default)* — local HTTP/SOCKS5 mixed port (`127.0.0.1:7890`), leaving OS settings untouched.
   - **System Proxy** — local port plus OS proxy settings pointed at it, restored automatically on disconnect. On Linux this works in GNOME and KDE Plasma.
-  - **TUN** — whole-host tunnel with an optional kill-switch guard (`pf` on macOS, WFP on Windows, nftables on Linux) that blocks leaks including IPv6, even if the core crashes.
+  - **TUN** — whole-host tunnel with an optional kill-switch guard (`pf` on macOS, WFP on Windows, nftables on Linux) that blocks leaks including IPv6, even if the core crashes. The tunnel can also carry devices on the computer's hotspot — see [Share the Tunnel](#share-the-tunnel).
 - **Routing policies & visual editor:** switch between built-in policies (*Russia direct*, *Local addresses direct*, *Everything through the server*) or write your own using domain lists, GeoSite/GeoIP rule sets, and raw mihomo rules.
 - **Real latency & exit inspection:** measures warm-connection response times, detects each server's actual exit country and IP, tracks live upload/download throughput, and lets you inspect or close individual connections.
 - **Subscriptions & server groups:** scheduled subscription updates with traffic quota, reset date, announcement and support link of the provider (`Subscription-Userinfo`, `Subscription-Refill-Date`, `Announce`, `Support-Url`), support for Happ-gated subscriptions and `happ://add/` wrapper links (excluding encrypted `happ://crypt*`), collapsible group headers on All Servers, manual server folders (*Move to Group…* and `flintctl group`), plus full JSON backups. A backup holds your server keys and is not encrypted: Flint saves it readable only by your user, so keep it where file permissions are enforced (not, for example, on a FAT or exFAT USB stick or a drive that ignores ownership).
@@ -193,6 +193,20 @@ gh attestation verify Flint-<version>-macos-arm64.dmg -R flint-proxy/flint
 ```
 
 Files up to `0.8.0` were built before the repository moved here from `oviron`: for them, give `--owner oviron` in place of `-R flint-proxy/flint`.
+
+## Share the Tunnel
+
+In TUN mode Flint can carry other devices too: a phone, a TV, a console or a car's head unit connected to this computer's own hotspot or connection sharing goes through the tunnel under the same routing policy.
+
+- **Turn it on:** Settings → Network → *Share the tunnel* (next to *DNS in TUN mode*), or `flintctl share on | off`. The setting is kept in every mode but works only in TUN.
+- **Sharing itself is the system's:** Flint does not create hotspots. Turn on the system's sharing separately, before or after Flint connects; Flint notices it within a few seconds and shows the shared interface in Settings and in `flintctl status`.
+  - **macOS:** Internet Sharing (System Settings → General → Sharing), over Wi-Fi or a cable.
+  - **Windows:** Mobile Hotspot (Settings → Network & internet), or Internet Connection Sharing on an adapter. Flint points the sharing at the tunnel; if it already serves another connection, Flint leaves it alone and says so.
+  - **Linux:** a Wi-Fi hotspot, or a NetworkManager connection whose IPv4 method is *Shared to other computers* (`shared`).
+- **No leaks:** shared devices reach the internet only through the tunnel, never directly or through the uplink's router and DNS. Their IPv6 is dropped, and DNS queries that go into the tunnel are answered by the tunnel's DNS; queries to the hotspot's own address are answered by this computer's resolver. With *Let nothing go past Flint* on, they stay offline while the core is down, until the tunnel is back or Flint is turned off. With Flint off, the system's sharing works as it did before.
+- **The first seconds:** Flint looks for the system's sharing every three seconds. A device that connects the moment you turn sharing on may go out directly until Flint notices it; to avoid that, connect the devices once Settings shows the shared interface.
+- **Fits over Wi-Fi and mobile links:** while sharing, the tunnel's MTU is 1380, and on macOS and Linux TCP MSS from shared devices is clamped to 1340.
+- **Only what the system shares:** bridges of containers and virtual machines (Docker, Podman, libvirt, OrbStack, WSL and Hyper-V) and other VPN interfaces are left untouched.
 
 ## How It Runs
 

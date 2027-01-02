@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/flint-proxy/flint/internal/app"
@@ -124,8 +125,22 @@ func (s Status) sentence() string {
 		if s.Proxy != "" {
 			how += "; proxy on " + s.Proxy + lan
 		}
+		if s.Share {
+			how += "; " + s.sharing()
+		}
 	}
 	return fmt.Sprintf("on: %s, policy %s, since %s; %s", s.Server, s.Policy, time.Unix(s.Since, 0).Format("15:04:05"), how)
+}
+
+// sharing says how the tunnel is shared right now.
+func (s Status) sharing() string {
+	switch {
+	case s.ShareProblem != "":
+		return "not shared (" + s.ShareProblem + ")"
+	case len(s.ShareTargets) > 0:
+		return "shared with " + strings.Join(s.ShareTargets, ", ")
+	}
+	return "sharing waits for a hotspot of the system"
 }
 
 type importResult app.ImportResult
